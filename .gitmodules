@@ -1,0 +1,3 @@
+[submodule "external/libraryloader"]
+	path = external/libraryloader
+	url = https://github.com/andyzhang0429/LibraryLoader.git
