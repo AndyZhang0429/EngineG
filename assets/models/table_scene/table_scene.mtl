@@ -1,0 +1,80 @@
+newmtl wood
+Kd 0.5500 0.3600 0.2200
+Ks 0.0350 0.0300 0.0250
+Ns 45.0
+d 1.0000
+map_Kd textures/wood_albedo.bmp
+map_Bump textures/wood_normal.bmp
+
+newmtl ceramic
+Kd 0.8600 0.8400 0.7800
+Ks 0.0400 0.0400 0.0400
+Ns 88.0
+d 1.0000
+map_Kd textures/ceramic_albedo.bmp
+map_Bump textures/ceramic_normal.bmp
+
+newmtl coffee
+Kd 0.1000 0.0500 0.0200
+Ks 0.0400 0.0300 0.0200
+Ns 88.0
+d 1.0000
+map_Kd textures/coffee_albedo.bmp
+map_Bump textures/coffee_normal.bmp
+
+newmtl glass
+Kd 0.5500 0.7800 0.8600
+Ks 0.0400 0.0400 0.0450
+Ns 96.5
+d 0.0350
+map_Kd textures/glass_albedo.bmp
+map_Bump textures/glass_normal.bmp
+
+newmtl metal
+Kd 0.0300 0.0300 0.0300
+Ks 0.7800 0.7000 0.5000
+Ns 82.0
+d 1.0000
+map_Kd textures/metal_albedo.bmp
+map_Bump textures/metal_normal.bmp
+
+newmtl plastic
+Kd 0.4000 0.6200 0.8000
+Ks 0.0400 0.0450 0.0500
+Ns 62.0
+d 1.0000
+map_Kd textures/plastic_albedo.bmp
+map_Bump textures/plastic_normal.bmp
+
+newmtl rubber
+Kd 0.0900 0.0900 0.0900
+Ks 0.0200 0.0200 0.0200
+Ns 14.0
+d 1.0000
+map_Kd textures/rubber_albedo.bmp
+map_Bump textures/rubber_normal.bmp
+
+newmtl silicone
+Kd 0.7200 0.5000 0.5400
+Ks 0.0400 0.0400 0.0400
+Ns 62.0
+d 1.0000
+map_Kd textures/silicone_albedo.bmp
+map_Bump textures/silicone_normal.bmp
+
+newmtl lubricant
+Kd 0.9000 0.9500 1.0000
+Ks 0.0400 0.0400 0.0400
+Ns 98.0
+d 0.0200
+map_Kd textures/lubricant_albedo.bmp
+map_Bump textures/lubricant_normal.bmp
+
+newmtl leather
+Kd 0.2800 0.1600 0.0900
+Ks 0.0250 0.0200 0.0150
+Ns 42.0
+d 1.0000
+map_Kd textures/leather_albedo.bmp
+map_Bump textures/leather_normal.bmp
+

@@ -1,0 +1,10 @@
+wood albedo=textures/wood_albedo.bmp normal=textures/wood_normal.bmp orm=textures/wood_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.035,0.030,0.025
+ceramic albedo=textures/ceramic_albedo.bmp normal=textures/ceramic_normal.bmp orm=textures/ceramic_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.040,0.040,0.040
+coffee albedo=textures/coffee_albedo.bmp normal=textures/coffee_normal.bmp orm=textures/coffee_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.040,0.030,0.020
+glass albedo=textures/glass_albedo.bmp normal=textures/glass_normal.bmp orm=textures/glass_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=0.035 reflection=0.040,0.040,0.045
+metal albedo=textures/metal_albedo.bmp normal=textures/metal_normal.bmp orm=textures/metal_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.780,0.700,0.500
+plastic albedo=textures/plastic_albedo.bmp normal=textures/plastic_normal.bmp orm=textures/plastic_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.040,0.045,0.050
+rubber albedo=textures/rubber_albedo.bmp normal=textures/rubber_normal.bmp orm=textures/rubber_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.020,0.020,0.020
+silicone albedo=textures/silicone_albedo.bmp normal=textures/silicone_normal.bmp orm=textures/silicone_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.040,0.040,0.040
+lubricant albedo=textures/lubricant_albedo.bmp normal=textures/lubricant_normal.bmp orm=textures/lubricant_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=0.020 reflection=0.040,0.040,0.040
+leather albedo=textures/leather_albedo.bmp normal=textures/leather_normal.bmp orm=textures/leather_orm.bmp metallic=1.0 roughness=1.0 normalScale=1.0 alpha=1.000 reflection=0.025,0.020,0.015

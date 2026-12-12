@@ -1,0 +1,4 @@
+{
+    "vertex": "mesh.vert.spv",
+    "fragment": "mesh.frag.spv"
+}
