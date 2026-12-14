@@ -26,7 +26,7 @@ newmtl glass
 Kd 0.5500 0.7800 0.8600
 Ks 0.0400 0.0400 0.0450
 Ns 96.5
-d 0.0350
+d 0.0513
 map_Kd textures/glass_albedo.bmp
 map_Bump textures/glass_normal.bmp
 
@@ -37,6 +37,14 @@ Ns 82.0
 d 1.0000
 map_Kd textures/metal_albedo.bmp
 map_Bump textures/metal_normal.bmp
+
+newmtl mirror
+Kd 0.9800 0.9800 0.9800
+Ks 0.9800 0.9800 0.9800
+Ns 99.5
+d 1.0000
+map_Kd textures/mirror_albedo.bmp
+map_Bump textures/mirror_normal.bmp
 
 newmtl plastic
 Kd 0.4000 0.6200 0.8000

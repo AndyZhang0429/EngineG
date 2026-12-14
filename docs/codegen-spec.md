@@ -1,7 +1,7 @@
 # EngineG 生成代码规范（v2）
 
-> 状态：v2 草案（2026-12-12）。
-> 上游：[编辑器设计](editor-design.md) · [项目结构](project-structure.md)
+> 状态：v2 草案（2026-12-12；脚本部分 2026-12-14 对齐[脚本设计](script-design.md)）。
+> 上游：[编辑器设计](editor-design.md) · [项目结构](project-structure.md) · [脚本设计](script-design.md)
 > 本文是 `engineg_codegen` 的实现契约：输入 JSON、命名规则、文件模板、再生成策略与校验。生成器与编辑器必须共同遵守。
 
 ## 1. 范围
@@ -9,7 +9,7 @@
 生成器把"工程模型"编译成可编译的 C++：
 
 ```text
-project.engineg + scenes/*.scene.json + scripts/*.hpp
+project.engineg + scenes/*.scene.json + <scriptDir>/*.hpp
         └── engineg_codegen ──> generated/objects/*.hpp|.cpp
                                  generated/Scene_*.hpp|.cpp
                                  generated/main.cpp
@@ -43,7 +43,7 @@ project.engineg + scenes/*.scene.json + scripts/*.hpp
 | `target` | 是 | CMake 目标名：`[A-Za-z_][A-Za-z0-9_]*`，工程内唯一 |
 | `startScene` | 是 | 相对工程根、`/` 分隔 |
 | `window` | 否 | 缺省 1600×900，标题取 `name` |
-| `scriptDir` / `generatedDir` | 否 | 默认 `scripts` / `generated` |
+| `scriptDir` / `generatedDir` | 否 | 默认 `scripts` / `generated`；`scriptDir` 相对工程根解析，允许 `../SharedScripts` 这类工程外目录；生成器把它作为脚本 include 根 |
 
 ### 2.2 `scenes/*.scene.json`
 
@@ -187,7 +187,7 @@ Shader ShaderProp MonoBehavior Vec2 Vec3 Vec4 Face SubMesh MeshMaterial AlphaMod
 #include <engine/objects/properties/Mesh.hpp>
 #include <engine/objects/properties/Shader.hpp>
 
-#include "scripts/Spin.hpp"
+#include "Spin.hpp"
 
 class Table final :
     public BasicObject,
@@ -208,7 +208,7 @@ public:
 - 基类顺序固定：`BasicObject`，然后 `Mesh`、`Shader`、`Camera`、`Light`，最后按 JSON `scripts` 顺序；
 - 有脚本时才生成 `using BasicObject::onUpdate/onRender` 与析构函数；
 - `group` 没有属性基类，但挂了脚本时同样生成 `using` 与析构；
-- 脚本头文件按类名字母序 include（输出稳定），基类顺序仍按 JSON；
+- 脚本头文件按类名字母序 `#include "<Name>.hpp"`（`scriptDir` 是 include 根），基类顺序仍按 JSON；
 - 没有脚本时不生成任何 behavior 相关代码，也不生成析构函数。
 
 ### 4.2 物体实现文件
@@ -231,7 +231,7 @@ Table::Table() {
 }
 ```
 
-有脚本时，构造函数末尾注册 behavior 并触发 `onStart`，析构函数开头触发 `onDestroy`：
+有脚本时，构造函数只注册 behavior；`onStart` 由 Engine 在首帧前统一触发，析构只做幂等兜底：
 
 ```cpp
 Table::Table() {
@@ -241,18 +241,18 @@ Table::Table() {
     spin->setOwner(this);
     registerBehavior(spin);
 
-    startBehaviors();
+    // 不调用 startBehaviors()：Engine 构造末尾会 attach + start
 }
 
 Table::~Table() {
-    destroyBehaviors();
+    destroyBehaviors();        // 幂等；正常退出时 Engine 已调用过
 }
 ```
 
 - 多个 behavior 时按 JSON `scripts` 顺序逐个 `setOwner`、`registerBehavior`；
 - `Spin` 非虚继承 `MonoBehavior`，所以每个 behavior 有独立基类副本；`static_cast<Spin*>(this)` 后转 `MonoBehavior*` 无歧义；
 - 不要在生成类上直接 `static_cast<MonoBehavior*>`（多 behavior 时歧义）；
-- `startBehaviors` 在所有基类构造完成后调用；`destroyBehaviors` 在 behavior 子对象销毁前调用。
+- `onStart` 的时机是 `Engine` 构造末尾（首帧前，层级已挂接、`engine()` 有效）；`onDestroy` 在 `Engine` 析构内（engine 仍有效）；生成类析构的 `destroyBehaviors()` 只是幂等兜底。
 
 ### 4.3 相机/灯光/空节点实现片段
 
@@ -451,8 +451,9 @@ void Spin::onUpdate(double deltaSeconds){
 | `registerProperty` 宏 | `BasicObject.hpp` | 已有 |
 | `MeshProp`/`ShaderProp`/`CameraProp`/`LightProp` | 现有 | 已有 |
 | `Mesh::sourcePath` + `loadModel` | 需新增字段 | **待加** |
-| `MonoBehavior` 基类（`owner()`、`setOwner`、四个虚钩子） | 需新增 | **待加** |
-| `BasicObject` 的 `behaviors_`、`onUpdate/onRender`、`registerBehavior/startBehaviors/destroyBehaviors` | 需新增 | **待加** |
+| `MonoBehavior` 基类（`owner()`、`engine()`、四个虚钩子） | 需新增 | **待加** |
+| `BasicObject` 的 `behaviors_`、`onUpdate/onRender`、幂等 `startBehaviors/destroyBehaviors`、`attachEngine/detachEngine` | 需新增 | **待加** |
+| `Engine` 构造末尾 `attach + start`、析构内 `destroy + detach` | 需改 | **待加** |
 | `Engine::update()` 的 dt 与对象 `onUpdate` 遍历 | 需改 | **待加** |
 | `Engine::render()` 收集渲染项前的 `onRender` 遍历 | 需改 | **待加** |
 

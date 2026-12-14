@@ -188,6 +188,24 @@ def make_metal():
     return albedo, normal_from_height(height, 0.6), orm
 
 
+def make_mirror():
+    albedo = []
+    normal = []
+    orm = []
+    for y in range(SIZE):
+        albedo_row = []
+        normal_row = []
+        orm_row = []
+        for x in range(SIZE):
+            albedo_row.append((0.98, 0.98, 0.98, 1.0))
+            normal_row.append((0.5, 0.5, 1.0, 1.0))
+            orm_row.append((1.0, 0.005, 1.0, 1.0))
+        albedo.append(albedo_row)
+        normal.append(normal_row)
+        orm.append(orm_row)
+    return albedo, normal, orm
+
+
 def make_plastic():
     albedo = []
     height = []
@@ -296,8 +314,9 @@ MATERIALS = [
     ("wood", make_wood(), 0.55, 0.36, 0.22, 1.0, 1.0),
     ("ceramic", make_ceramic(), 0.86, 0.84, 0.78, 1.0, 1.0),
     ("coffee", make_coffee(), 0.10, 0.05, 0.02, 1.0, 1.0),
-    ("glass", make_glass(), 0.55, 0.78, 0.86, 0.035, 1.0),
+    ("glass", make_glass(), 0.55, 0.78, 0.86, 0.0513, 1.0),
     ("metal", make_metal(), 0.03, 0.03, 0.03, 1.0, 1.0),
+    ("mirror", make_mirror(), 0.98, 0.98, 0.98, 1.0, 1.0),
     ("plastic", make_plastic(), 0.40, 0.62, 0.80, 1.0, 1.0),
     ("rubber", make_rubber(), 0.09, 0.09, 0.09, 1.0, 1.0),
     ("silicone", make_silicone(), 0.72, 0.50, 0.54, 1.0, 1.0),
@@ -312,6 +331,7 @@ REFLECTION = {
     "coffee": (0.040, 0.030, 0.020),
     "glass": (0.040, 0.040, 0.045),
     "metal": (0.780, 0.700, 0.500),
+    "mirror": (0.980, 0.980, 0.980),
     "plastic": (0.040, 0.045, 0.050),
     "rubber": (0.020, 0.020, 0.020),
     "silicone": (0.040, 0.040, 0.040),
@@ -325,11 +345,17 @@ ROUGHNESS = {
     "coffee": 0.12,
     "glass": 0.035,
     "metal": 0.18,
+    "mirror": 0.005,
     "plastic": 0.38,
     "rubber": 0.86,
     "silicone": 0.38,
     "lubricant": 0.020,
     "leather": 0.58,
+}
+
+IOR = {
+    "glass": 1.50,
+    "lubricant": 1.45,
 }
 
 
@@ -443,6 +469,91 @@ def add_cylinder(builder, center, radius, height, material, segments=32, cap_mat
             else:
                 corners = [(p1, normal, uv1), (p0, normal, uv0), ((cx, y, cz), normal, (0.5, 0.5))]
             builder.face(cap_material, corners)
+
+
+def add_hollow_cylinder(
+    builder,
+    center,
+    outer_radius,
+    height,
+    wall_thickness,
+    bottom_thickness,
+    material,
+    segments=32
+):
+    """Open-top tapered glass vessel with an outer wall, inner wall and base."""
+    cx, cy, cz = center
+    outer_bottom_radius = outer_radius * 0.9
+    outer_top_radius = outer_radius
+    inner_top_radius = max(0.001, outer_top_radius - wall_thickness)
+    inner_bottom_radius = max(0.001, outer_bottom_radius - wall_thickness)
+    bottom = cy
+    inner_bottom = cy + bottom_thickness
+    top = cy + height
+
+    for i in range(segments):
+        a0 = 2.0 * math.pi * i / segments
+        a1 = 2.0 * math.pi * (i + 1) / segments
+        x0, z0 = math.cos(a0), math.sin(a0)
+        x1, z1 = math.cos(a1), math.sin(a1)
+        u0, u1 = i / segments, (i + 1) / segments
+
+        builder.face(material, [
+            ((cx + outer_bottom_radius * x0, bottom, cz + outer_bottom_radius * z0), (x0, 0, z0), (u0, 0)),
+            ((cx + outer_top_radius * x0, top, cz + outer_top_radius * z0), (x0, 0, z0), (u0, 1)),
+            ((cx + outer_top_radius * x1, top, cz + outer_top_radius * z1), (x1, 0, z1), (u1, 1)),
+            ((cx + outer_bottom_radius * x1, bottom, cz + outer_bottom_radius * z1), (x1, 0, z1), (u1, 0)),
+        ])
+
+        # Inner wall, facing the cavity.
+        builder.face(material, [
+            ((cx + inner_bottom_radius * x0, inner_bottom, cz + inner_bottom_radius * z0), (-x0, 0, -z0), (u0, 0)),
+            ((cx + inner_bottom_radius * x1, inner_bottom, cz + inner_bottom_radius * z1), (-x1, 0, -z1), (u1, 0)),
+            ((cx + inner_top_radius * x1, top, cz + inner_top_radius * z1), (-x1, 0, -z1), (u1, 1)),
+            ((cx + inner_top_radius * x0, top, cz + inner_top_radius * z0), (-x0, 0, -z0), (u0, 1)),
+        ])
+
+    # Outer base, facing down.
+    for i in range(segments):
+        a0 = 2.0 * math.pi * i / segments
+        a1 = 2.0 * math.pi * (i + 1) / segments
+        p0 = (cx + outer_bottom_radius * math.cos(a0), bottom, cz + outer_bottom_radius * math.sin(a0))
+        p1 = (cx + outer_bottom_radius * math.cos(a1), bottom, cz + outer_bottom_radius * math.sin(a1))
+        uv0 = (0.5 + 0.5 * math.cos(a0), 0.5 + 0.5 * math.sin(a0))
+        uv1 = (0.5 + 0.5 * math.cos(a1), 0.5 + 0.5 * math.sin(a1))
+        builder.face(material, [
+            (p1, (0, -1, 0), uv1),
+            (p0, (0, -1, 0), uv0),
+            ((cx, bottom, cz), (0, -1, 0), (0.5, 0.5)),
+        ])
+
+    # Inner base, facing up into the cup.
+    for i in range(segments):
+        a0 = 2.0 * math.pi * i / segments
+        a1 = 2.0 * math.pi * (i + 1) / segments
+        p0 = (cx + inner_bottom_radius * math.cos(a0), inner_bottom, cz + inner_bottom_radius * math.sin(a0))
+        p1 = (cx + inner_bottom_radius * math.cos(a1), inner_bottom, cz + inner_bottom_radius * math.sin(a1))
+        uv0 = (0.5 + 0.5 * math.cos(a0), 0.5 + 0.5 * math.sin(a0))
+        uv1 = (0.5 + 0.5 * math.cos(a1), 0.5 + 0.5 * math.sin(a1))
+        builder.face(material, [
+            (p0, (0, 1, 0), uv0),
+            (p1, (0, 1, 0), uv1),
+            ((cx, inner_bottom, cz), (0, 1, 0), (0.5, 0.5)),
+        ])
+
+    # Top rim, connecting outer and inner walls.
+    for i in range(segments):
+        a0 = 2.0 * math.pi * i / segments
+        a1 = 2.0 * math.pi * (i + 1) / segments
+        x0, z0 = math.cos(a0), math.sin(a0)
+        x1, z1 = math.cos(a1), math.sin(a1)
+        u0, u1 = i / segments, (i + 1) / segments
+        builder.face(material, [
+            ((cx + outer_top_radius * x0, top, cz + outer_top_radius * z0), (0, 1, 0), (u0, 1)),
+            ((cx + outer_top_radius * x1, top, cz + outer_top_radius * z1), (0, 1, 0), (u1, 1)),
+            ((cx + inner_top_radius * x1, top, cz + inner_top_radius * z1), (0, 1, 0), (u1, 0)),
+            ((cx + inner_top_radius * x0, top, cz + inner_top_radius * z0), (0, 1, 0), (u0, 0)),
+        ])
 
 
 def add_ellipsoid(builder, center, radii, material, segments=32, rings=20):
@@ -594,10 +705,11 @@ def build():
     add_cylinder(builder, (-1.35, 0.30, -0.10), 0.185, 0.012, "coffee", 32, "coffee")
     add_handle(builder, (-1.14, 0.17, -0.10), 0.105, 0.022, "ceramic", 20, 10)
 
-    # Insulated glass bottle with metal lid.
-    add_cylinder(builder, (-0.55, 0.0, 0.25), 0.16, 0.56, "glass", 32, "glass")
-    add_cylinder(builder, (-0.55, 0.56, 0.25), 0.18, 0.12, "metal", 32, "metal")
-    add_cylinder(builder, (-0.55, 0.68, 0.25), 0.12, 0.025, "metal", 24, "metal")
+    # Open-top glass cup with a real wall cavity and a glass handle.
+    add_hollow_cylinder(builder, (-0.55, 0.0, 0.25), 0.16, 0.56, 0.014, 0.025, "glass", 32)
+
+    # Thin metal mirror sheet behind the glass cup.
+    add_box(builder, (-0.72, 0.30, -0.52), (0.72, 0.60, 0.020), "mirror", uv_scale=1.0)
 
     # Plastic and rubber mats.
     add_box(builder, (-0.15, 0.01, 0.65), (1.0, 0.02, 0.55), "plastic", uv_scale=1.5)
@@ -638,7 +750,8 @@ def build():
                 f"normal=textures/{name}_normal.bmp "
                 f"orm=textures/{name}_orm.bmp "
                 f"metallic=1.0 roughness=1.0 normalScale=1.0 alpha={alpha:.3f} "
-                f"reflection={REFLECTION[name][0]:.3f},{REFLECTION[name][1]:.3f},{REFLECTION[name][2]:.3f}\n"
+                f"reflection={REFLECTION[name][0]:.3f},{REFLECTION[name][1]:.3f},{REFLECTION[name][2]:.3f} "
+                f"ior={IOR.get(name, 0.0):.3f}\n"
             )
 
     print(f"wrote {obj_path}")

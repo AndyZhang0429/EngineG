@@ -4,6 +4,8 @@
 #include "../Utils.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -20,19 +22,43 @@ enum class AlphaMode {
 struct MeshMaterial {
     std::string name;
     // Texture paths relative to the model file. Empty means untextured.
+    // Used by file based models (OBJ/glTF/...).
     std::string albedoPath;
     std::string normalPath;
     // Occlusion (R), roughness (G), metalness (B), glTF-style ORM.
     std::string ormPath;
+    // Texture indices into Mesh::textures for self-contained models (.egm).
+    // -1 means the material is untextured through that slot.
+    int albedoTexture = -1;
+    int normalTexture = -1;
+    int ormTexture = -1;
     // Absorption/albedo tint and reflection/gloss tint (F0).
     Vec4 baseColor = {1.0, 1.0, 1.0, 1.0};
     Vec4 reflectionColor = {0.04, 0.04, 0.04, 1.0};
     float metallic = 0.0f;
     float roughness = 0.5f;
     float normalScale = 1.0f;
+    // Intrinsic refractive index of the material (0 = unspecified).
+    float ior = 0.0f;
     AlphaMode alphaMode = AlphaMode::Opaque;
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
+};
+
+// An image stored inside a self-contained model file. The bytes are still
+// encoded (PNG today); the engine decodes them through stb_image.
+struct MeshTexture {
+    std::string name;
+    std::string container;
+    std::string colorSpace;
+    std::string role;
+    std::string hash;
+    int width = 0;
+    int height = 0;
+    // Dedup key used by the engine's texture caches.
+    std::string key;
+    // Shared so copying a Mesh does not copy the image payloads.
+    std::shared_ptr<const std::vector<uint8_t>> encoded;
 };
 
 struct SubMesh {
@@ -54,6 +80,13 @@ class Mesh {
         // Empty subMeshes means one implicit submesh covering all faces.
         std::vector<SubMesh> subMeshes;
         std::vector<MeshMaterial> materials;
+
+        // Images embedded in a self-contained model file (.egm); empty for
+        // file based models, which reference external textures by path.
+        std::vector<MeshTexture> textures;
+
+        // Path the geometry was loaded from, empty for procedural meshes.
+        std::string sourcePath;
 
         // Base color in linear RGB, used for an implicit untextured submesh.
         Vec3 color = {0.85, 0.52, 0.28};

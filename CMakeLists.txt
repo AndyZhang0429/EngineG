@@ -21,6 +21,8 @@ load_package(cgltf 1.14 NONE)
 load_package(ufbx 0.18 NONE)
 load_package(assimp 5.4.3 NONE)
 load_package(stb NONE NONE)
+# Container decompression for the .egm loader (src/engine/objects/EgmModel.cpp).
+load_package(zlib NONE NONE)
 
 # The Assimp package builds zlib internally but does not expose it through its
 # imported target, so link the bundled static archive explicitly.
@@ -67,6 +69,8 @@ set(SHADER_SOURCES
     flat.frag
     oit_composite.vert
     oit_composite.frag
+    rt.comp
+    rt_composite.frag
 )
 
 set(SHADER_OUTPUTS "")
@@ -105,13 +109,23 @@ add_custom_target(shaders ALL DEPENDS ${SHADER_OUTPUTS})
 
 include_directories("${PROJECT_SOURCE_DIR}/src")
 
-add_executable(test src/test/main.cpp)
+add_executable(test
+    src/test/main.cpp
+    src/test/scripts/CameraOrbit.cpp
+)
 add_dependencies(test shaders)
-add_library(engineg src/engine/Engine.cpp src/engine/objects/properties/Mesh.cpp src/engine/objects/ModelLoader.cpp)
+target_include_directories(test PRIVATE "${PROJECT_SOURCE_DIR}/src/test/scripts")
+add_library(engineg
+    src/engine/Engine.cpp
+    src/engine/objects/BasicObject.cpp
+    src/engine/objects/EgmModel.cpp
+    src/engine/objects/ModelLoader.cpp
+    src/engine/objects/properties/Mesh.cpp
+)
 
 link_packages(
     engineg PRIVATE
-    icu glm glfw vulkan cgltf ufbx assimp stb
+    icu glm glfw vulkan cgltf ufbx assimp stb zlib
 )
 
 if(ASSIMP_ZLIB_TARGET)
@@ -121,10 +135,13 @@ copy_package_dlls(engineg)
 apply_warnings(engineg)
 install_layout(engineg)
 
+find_package(Threads REQUIRED)
+
 target_link_libraries(
     test PRIVATE
     engineg
     glm::glm
+    Threads::Threads
 )
 copy_package_dlls(test)
 apply_warnings(test)

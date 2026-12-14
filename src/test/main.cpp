@@ -2,14 +2,78 @@
 
 #include "objects/TestRoot.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <functional>
+#include <thread>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+
+void logicFrameLoop(Engine& engine){
+    constexpr double fixedDelta = 1.0 / 60.0;
+    constexpr int maxCatchUpSteps = 8;
+
+    auto previous = std::chrono::steady_clock::now();
+    auto nextReport = previous + std::chrono::seconds(1);
+    double accumulator = 0.0;
+    int updatesThisSecond = 0;
+
+    while(!engine.shouldClose()){
+        const auto now = std::chrono::steady_clock::now();
+        double frameSeconds = std::chrono::duration<double>(now - previous).count();
+        previous = now;
+        frameSeconds = std::min(frameSeconds, 0.25);
+        accumulator += frameSeconds;
+
+        int steps = 0;
+
+        while(accumulator >= fixedDelta && steps < maxCatchUpSteps){
+            engine.update(fixedDelta);
+            accumulator -= fixedDelta;
+            ++steps;
+            ++updatesThisSecond;
+        }
+
+        if(steps == maxCatchUpSteps){
+            accumulator = 0.0;
+        }
+
+        engine.updateScene([]{
+            // Scene mutations for this logical frame belong here.
+        });
+
+        if(now >= nextReport){
+            std::printf("logic: %d fps\n", updatesThisSecond);
+            std::fflush(stdout);
+            updatesThisSecond = 0;
+            nextReport = now + std::chrono::seconds(1);
+        }
+
+        const auto sleepTime = std::chrono::duration<double>(
+            std::max(0.0, fixedDelta - accumulator)
+        );
+        std::this_thread::sleep_for(sleepTime);
+    }
+}
+
+void renderFrameLoop(Engine& engine){
+    while(!engine.shouldClose()){
+        const auto renderStart = std::chrono::steady_clock::now();
+        engine.render();
+        const auto renderEnd = std::chrono::steady_clock::now();
+
+        const double renderMilliseconds =
+            std::chrono::duration<double, std::milli>(renderEnd - renderStart).count();
+        std::printf("render: %.3f ms\n", renderMilliseconds);
+        std::fflush(stdout);
+    }
+}
 
 int main(){
     try{
@@ -36,7 +100,7 @@ int main(){
         };
 
         root.light.light.color = {1.0, 0.82, 0.68};
-        root.light.transform.translate = {2.2, 3.2, 2.6};
+        root.light.transform.translate = {2.2, 3.2, -2.6};
         root.light.light.intensity = 4.0;
         root.light.light.range = 20.0;
 
@@ -63,18 +127,24 @@ int main(){
         };
         root.const_children.push_back(&directionalLight);
 
-        root.modelObject.mesh.loadModel("table_scene/table_scene.obj");
+        root.modelObject.mesh.loadModel(
+            std::getenv("ENGINEG_MODEL") != nullptr
+                ? std::getenv("ENGINEG_MODEL")
+                : "table_scene/table_scene.egm"
+        );
         root.modelObject.transform.translate = {0.0, 0.0, 0.0};
         root.modelObject.transform.rotate = {0.0, 0.0, 0.0, 1.0};
         root.modelObject.transform.scale = {1.0, 1.0, 1.0};
         root.modelObject.mesh.color = {1.0, 1.0, 1.0};
 
         Engine engine(&root, 1280, 720, "EngineG - Test");
+        // Set ENGINEG_RASTER=1 to render with the deterministic raster pipeline,
+        // which makes A/B comparisons of two models pixel exact.
+        engine.setRayTracingEnabled(std::getenv("ENGINEG_RASTER") == nullptr);
 
-        while(!engine.shouldClose()){
-            engine.update();
-            engine.render();
-        }
+        std::thread renderThread(renderFrameLoop, std::ref(engine));
+        logicFrameLoop(engine);
+        renderThread.join();
     }catch(const std::exception& exception){
         std::fprintf(stderr, "test: %s\n", exception.what());
         return EXIT_FAILURE;

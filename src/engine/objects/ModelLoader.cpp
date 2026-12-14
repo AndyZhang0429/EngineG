@@ -1,5 +1,7 @@
 #include "properties/Mesh.hpp"
 
+#include "EgmModel.hpp"
+
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
@@ -9,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +20,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -450,6 +454,11 @@ void applyPbrSidecar(Mesh& mesh, const std::filesystem::path& modelPath){
                         1.0
                     };
                 }
+            }else if(key == "ior"){
+                try{
+                    material->ior = std::stof(value);
+                }catch(const std::exception&){
+                }
             }
         }
     }
@@ -459,6 +468,20 @@ void applyPbrSidecar(Mesh& mesh, const std::filesystem::path& modelPath){
 
 void Mesh::loadModel(const std::string& path){
     const std::filesystem::path resolvedPath = resolveModelPath(path);
+
+    std::string modelExtension = resolvedPath.extension().u8string();
+
+    for(char& character : modelExtension){
+        character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+    }
+
+    // Self-contained container: format, validation and texture decoding live in
+    // EgmModel.cpp; Assimp is not involved.
+    if(modelExtension == ".egm"){
+        Mesh loaded = egm::loadModel(resolvedPath);
+        *this = std::move(loaded);
+        return;
+    }
 
     std::ifstream file(resolvedPath, std::ios::binary);
 

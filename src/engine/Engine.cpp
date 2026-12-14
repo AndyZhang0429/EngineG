@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -81,10 +82,39 @@ struct LightUniform {
     GpuLight lights[kMaxLights];
 };
 
+struct RtTriangle {
+    glm::vec4 p0;
+    glm::vec4 p1;
+    glm::vec4 p2;
+    glm::vec4 n0;
+    glm::vec4 n1;
+    glm::vec4 n2;
+    glm::vec4 uv0;
+    glm::vec4 uv1;
+    glm::vec4 uv2;
+    glm::ivec4 material;
+};
+
+struct RtMaterial {
+    glm::vec4 baseColor;
+    glm::vec4 reflectionColor;
+    glm::vec4 params;
+    glm::vec4 optical;
+    glm::ivec4 textures;
+};
+
+struct RtPushConstants {
+    glm::ivec4 counts;
+    glm::vec4 resolution;
+};
+
 static_assert(sizeof(CameraUniform) == 80, "Camera uniform layout must match the shader");
 static_assert(sizeof(PushConstants) <= 128, "Push constant block exceeds the guaranteed size");
 static_assert(sizeof(GpuLight) == 48, "Light layout must match the shader");
 static_assert(sizeof(LightUniform) == 16 + 48 * kMaxLights, "Light uniform layout must match the shader");
+static_assert(sizeof(RtTriangle) == 160, "Ray tracing triangle layout must match the shader");
+static_assert(sizeof(RtMaterial) == 80, "Ray tracing material layout must match the shader");
+static_assert(sizeof(RtPushConstants) == 32, "Ray tracing push constant layout must match the shader");
 
 struct QueueFamilyIndices {
     uint32_t graphics = std::numeric_limits<uint32_t>::max();
@@ -94,6 +124,36 @@ struct QueueFamilyIndices {
         return graphics != std::numeric_limits<uint32_t>::max() && present != std::numeric_limits<uint32_t>::max();
     }
 };
+
+static int toGlfwKey(Engine::Key key){
+    switch(key){
+        case Engine::Key::Enter: return GLFW_KEY_ENTER;
+        case Engine::Key::Escape: return GLFW_KEY_ESCAPE;
+        case Engine::Key::Space: return GLFW_KEY_SPACE;
+        case Engine::Key::Left: return GLFW_KEY_LEFT;
+        case Engine::Key::Right: return GLFW_KEY_RIGHT;
+        case Engine::Key::Up: return GLFW_KEY_UP;
+        case Engine::Key::Down: return GLFW_KEY_DOWN;
+        case Engine::Key::W: return GLFW_KEY_W;
+        case Engine::Key::A: return GLFW_KEY_A;
+        case Engine::Key::S: return GLFW_KEY_S;
+        case Engine::Key::D: return GLFW_KEY_D;
+        case Engine::Key::R: return GLFW_KEY_R;
+        case Engine::Key::F1: return GLFW_KEY_F1;
+    }
+
+    return GLFW_KEY_UNKNOWN;
+}
+
+static int toGlfwMouseButton(Engine::MouseButton button){
+    switch(button){
+        case Engine::MouseButton::Left: return GLFW_MOUSE_BUTTON_LEFT;
+        case Engine::MouseButton::Middle: return GLFW_MOUSE_BUTTON_MIDDLE;
+        case Engine::MouseButton::Right: return GLFW_MOUSE_BUTTON_RIGHT;
+    }
+
+    return GLFW_MOUSE_BUTTON_LEFT;
+}
 
 void checkVk(VkResult result, const char* operation){
     if(result != VK_SUCCESS){
@@ -496,12 +556,29 @@ VkSurfaceFormatKHR chooseSurfaceFormat(const std::vector<VkSurfaceFormatKHR>& fo
 
 class Engine::Impl {
     public:
-        Impl(BasicObject* root, int width, int height, const std::string& title);
+        Impl(
+            BasicObject* root,
+            int width,
+            int height,
+            const std::string& title,
+            bool* rayTracingRequest,
+            bool* rayTracingSupersamplingRequest,
+            std::recursive_mutex* sceneMutex
+        );
         ~Impl();
 
         void update();
+        void update(double deltaSeconds);
         void render();
         bool shouldClose() const;
+        bool isKeyDown(Engine::Key key) const;
+        bool isKeyPressed(Engine::Key key) const;
+        bool isMouseButtonDown(Engine::MouseButton button) const;
+        bool isMouseButtonPressed(Engine::MouseButton button) const;
+        const MouseState& mouseState() const;
+        bool rayTracingAvailable() const;
+        void switchRenderPipeline(bool rayTracing);
+        bool deviceExtensionAvailable(const char* name) const;
 
         BasicObject* rootObject() const{
             return rootObject_;
@@ -519,6 +596,7 @@ class Engine::Impl {
             float roughness = 0.5f;
             float normalScale = 1.0f;
             float alphaCutoff = 0.5f;
+            float ior = 0.0f;
             glm::vec3 center = glm::vec3(0.0f);
             glm::vec4 baseColor = glm::vec4(1.0f);
             glm::vec3 reflectionColor = glm::vec3(0.04f);
@@ -590,6 +668,29 @@ class Engine::Impl {
         void loadTextures(BasicObject* object);
         void loadTexturesRecursive(BasicObject* object);
         uint32_t loadTexture(const std::string& path, TextureRole role);
+        // Registers an encoded image (PNG/BMP/...) already held in memory, keyed
+        // by a stable string so self-contained models dedup against file paths.
+        uint32_t loadTextureData(
+            const uint8_t* data,
+            size_t size,
+            const std::string& key,
+            TextureRole role
+        );
+        // Loads whichever texture a material slot refers to: embedded first,
+        // then the file path used by imported models.
+        uint32_t loadMaterialTexture(
+            const Mesh& mesh,
+            int textureIndex,
+            const std::string& path,
+            TextureRole role
+        );
+        // Cached index of a material texture slot; 0 is the 1x1 fallback.
+        uint32_t resolveTextureIndex(
+            const Mesh& mesh,
+            int textureIndex,
+            const std::string& path,
+            TextureRole role
+        ) const;
         uint32_t uploadTexturePixels(
             const uint8_t* pixels,
             int width,
@@ -616,6 +717,14 @@ class Engine::Impl {
         void createOitRenderPasses();
         void createOitPipelines();
         void createOitCompositeDescriptors();
+        void createRayTracingResources();
+        void destroyRayTracingResources();
+        void buildRayTracingScene(const std::vector<RenderItem>& items);
+        void recordRayTracingCommandBuffer(
+            VkCommandBuffer commandBuffer,
+            uint32_t imageIndex,
+            const std::vector<CameraView>& cameras
+        );
         void recordOitPass(
             VkCommandBuffer commandBuffer,
             const std::vector<RenderItem>& items,
@@ -749,7 +858,160 @@ class Engine::Impl {
         VkDescriptorPool oitCompositePool_ = VK_NULL_HANDLE;
         VkDescriptorSet oitCompositeSet_ = VK_NULL_HANDLE;
         VkPipelineLayout oitCompositePipelineLayout_ = VK_NULL_HANDLE;
+
+        enum class RenderMode {
+            Raster,
+            ComputeRayTracing
+        };
+
+        RenderMode renderMode_ = RenderMode::Raster;
+        VkImage rtImage_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtImageMemory_ = VK_NULL_HANDLE;
+        VkImageView rtImageView_ = VK_NULL_HANDLE;
+        VkExtent2D rtExtent_{};
+        VkBuffer rtTriangleBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtTriangleMemory_ = VK_NULL_HANDLE;
+        void* rtTriangleMapped_ = nullptr;
+        VkDeviceSize rtTriangleBufferSize_ = 0;
+        VkBuffer rtMaterialBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtMaterialMemory_ = VK_NULL_HANDLE;
+        void* rtMaterialMapped_ = nullptr;
+        VkDeviceSize rtMaterialBufferSize_ = 0;
+        VkDescriptorSetLayout rtSceneSetLayout_ = VK_NULL_HANDLE;
+        VkDescriptorPool rtScenePool_ = VK_NULL_HANDLE;
+        VkDescriptorSet rtSceneSet_ = VK_NULL_HANDLE;
+        VkPipelineLayout rtPipelineLayout_ = VK_NULL_HANDLE;
+        VkPipeline rtPipeline_ = VK_NULL_HANDLE;
+        VkDescriptorSetLayout rtCompositeSetLayout_ = VK_NULL_HANDLE;
+        VkDescriptorPool rtCompositePool_ = VK_NULL_HANDLE;
+        VkDescriptorSet rtCompositeSet_ = VK_NULL_HANDLE;
+        VkPipelineLayout rtCompositePipelineLayout_ = VK_NULL_HANDLE;
+        VkPipeline rtCompositePipeline_ = VK_NULL_HANDLE;
+        int rtTriangleCount_ = 0;
+        int rtMaterialCount_ = 0;
+        uint32_t rtFrameIndex_ = 0;
+
+        bool* rayTracingRequest_ = nullptr;
+        bool* rayTracingSupersamplingRequest_ = nullptr;
+        std::recursive_mutex* sceneMutex_ = nullptr;
+        bool lastRayTracingRequest_ = false;
+        bool rayTracingAvailable_ = false;
+        bool warnedRayTracingUnavailable_ = false;
+
+        std::array<unsigned char, GLFW_KEY_LAST + 1> keysDown_{};
+        std::array<unsigned char, GLFW_KEY_LAST + 1> keysPressed_{};
+        std::array<unsigned char, GLFW_MOUSE_BUTTON_LAST + 1> mouseButtonsDown_{};
+        std::array<unsigned char, GLFW_MOUSE_BUTTON_LAST + 1> mouseButtonsPressed_{};
+        MouseState mouseState_{};
+        double lastMouseX_ = 0.0;
+        double lastMouseY_ = 0.0;
+        bool firstMouse_ = true;
+
+        std::chrono::steady_clock::time_point lastUpdateTime_{};
+        bool hasUpdateTime_ = false;
+
+        static void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods);
+        static void mouseButtonCallback(GLFWwindow* window, int button, int action, int mods);
+        static void cursorPositionCallback(GLFWwindow* window, double x, double y);
+        static void scrollCallback(GLFWwindow* window, double xOffset, double yOffset);
+        void clearTransientInput();
 };
+
+void attachBehaviorsRecursive(BasicObject* object, Engine& engine){
+    if(object == nullptr){
+        return;
+    }
+
+    object->attachEngine(engine);
+
+    for(BasicObject* child : object->const_children){
+        attachBehaviorsRecursive(child, engine);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        attachBehaviorsRecursive(child, engine);
+    }
+}
+
+void detachBehaviorsRecursive(BasicObject* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->detachEngine();
+
+    for(BasicObject* child : object->const_children){
+        detachBehaviorsRecursive(child);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        detachBehaviorsRecursive(child);
+    }
+}
+
+void startBehaviorsRecursive(BasicObject* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->startBehaviors();
+
+    for(BasicObject* child : object->const_children){
+        startBehaviorsRecursive(child);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        startBehaviorsRecursive(child);
+    }
+}
+
+void destroyBehaviorsRecursive(BasicObject* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->destroyBehaviors();
+
+    for(BasicObject* child : object->const_children){
+        destroyBehaviorsRecursive(child);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        destroyBehaviorsRecursive(child);
+    }
+}
+
+void updateObjectsRecursive(BasicObject* object, double deltaSeconds){
+    if(object == nullptr){
+        return;
+    }
+
+    object->onUpdate(deltaSeconds);
+
+    for(BasicObject* child : object->const_children){
+        updateObjectsRecursive(child, deltaSeconds);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        updateObjectsRecursive(child, deltaSeconds);
+    }
+}
+
+void renderObjectsRecursive(BasicObject* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->onRender();
+
+    for(BasicObject* child : object->const_children){
+        renderObjectsRecursive(child);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        renderObjectsRecursive(child);
+    }
+}
 
 Engine::Engine(BasicObject* rootObject, int width, int height, const std::string& title){
     if(rootObject == nullptr){
@@ -760,15 +1022,58 @@ Engine::Engine(BasicObject* rootObject, int width, int height, const std::string
         throw std::invalid_argument("Engine: window size must be positive");
     }
 
-    impl = new Impl(rootObject, width, height, title);
+    impl = new Impl(
+        rootObject,
+        width,
+        height,
+        title,
+        &rayTracing,
+        &rayTracingSupersampling,
+        &sceneMutex_
+    );
+
+    try{
+        attachBehaviorsRecursive(rootObject, *this);
+        startBehaviorsRecursive(rootObject);
+    }catch(...){
+        try{
+            destroyBehaviorsRecursive(rootObject);
+            detachBehaviorsRecursive(rootObject);
+        }catch(...){
+        }
+
+        delete impl;
+        impl = nullptr;
+        throw;
+    }
 }
 
 Engine::~Engine(){
-    delete impl;
+    if(impl != nullptr){
+        BasicObject* root = impl->rootObject();
+
+        try{
+            destroyBehaviorsRecursive(root);
+        }catch(const std::exception& exception){
+            std::fprintf(stderr, "[engine] behavior onDestroy failed: %s\n", exception.what());
+        }catch(...){
+            std::fprintf(stderr, "[engine] behavior onDestroy failed\n");
+        }
+
+        detachBehaviorsRecursive(root);
+        delete impl;
+        impl = nullptr;
+    }
 }
 
 void Engine::update(){
+    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
     impl->update();
+}
+
+void Engine::update(double deltaSeconds){
+    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+    impl->update(deltaSeconds);
 }
 
 void Engine::render(){
@@ -783,7 +1088,53 @@ BasicObject* Engine::rootObject() const{
     return impl != nullptr ? impl->rootObject() : nullptr;
 }
 
-Engine::Impl::Impl(BasicObject* root, int width, int height, const std::string& title) : rootObject_(root){
+void Engine::setRayTracingEnabled(bool enabled){
+    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+    rayTracing = enabled;
+}
+
+bool Engine::rayTracingEnabled() const{
+    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+    return rayTracing;
+}
+
+bool Engine::rayTracingAvailable() const{
+    return impl != nullptr && impl->rayTracingAvailable();
+}
+
+bool Engine::isKeyDown(Key key) const{
+    return impl != nullptr && impl->isKeyDown(key);
+}
+
+bool Engine::isKeyPressed(Key key) const{
+    return impl != nullptr && impl->isKeyPressed(key);
+}
+
+bool Engine::isMouseButtonDown(MouseButton button) const{
+    return impl != nullptr && impl->isMouseButtonDown(button);
+}
+
+bool Engine::isMouseButtonPressed(MouseButton button) const{
+    return impl != nullptr && impl->isMouseButtonPressed(button);
+}
+
+const MouseState& Engine::mouseState() const{
+    static const MouseState emptyState{};
+    return impl != nullptr ? impl->mouseState() : emptyState;
+}
+
+Engine::Impl::Impl(
+    BasicObject* root,
+    int width,
+    int height,
+    const std::string& title,
+    bool* rayTracingRequest,
+    bool* rayTracingSupersamplingRequest,
+    std::recursive_mutex* sceneMutex
+) : rootObject_(root),
+    rayTracingRequest_(rayTracingRequest),
+    rayTracingSupersamplingRequest_(rayTracingSupersamplingRequest),
+    sceneMutex_(sceneMutex){
     try{
         initWindow(width, height, title);
         initVulkan();
@@ -801,8 +1152,217 @@ bool Engine::Impl::shouldClose() const{
     return window_ == nullptr || glfwWindowShouldClose(window_);
 }
 
+void Engine::Impl::clearTransientInput(){
+    keysPressed_.fill(0);
+    mouseButtonsPressed_.fill(0);
+    mouseState_.deltaX = 0.0;
+    mouseState_.deltaY = 0.0;
+    mouseState_.scrollX = 0.0;
+    mouseState_.scrollY = 0.0;
+}
+
 void Engine::Impl::update(){
+    const auto now = std::chrono::steady_clock::now();
+    double deltaSeconds = 0.0;
+
+    if(hasUpdateTime_){
+        deltaSeconds = std::chrono::duration<double>(now - lastUpdateTime_).count();
+    }
+
+    lastUpdateTime_ = now;
+    hasUpdateTime_ = true;
+    update(deltaSeconds);
+}
+
+void Engine::Impl::update(double deltaSeconds){
+    deltaSeconds = std::clamp(deltaSeconds, 0.0, 0.1);
+
+    clearTransientInput();
     glfwPollEvents();
+
+    if(keysPressed_[GLFW_KEY_ENTER] || keysPressed_[GLFW_KEY_KP_ENTER]){
+        if(rayTracingRequest_ != nullptr){
+            *rayTracingRequest_ = !*rayTracingRequest_;
+            std::fprintf(
+                stderr,
+                "[engine] renderer switched to %s\n",
+                *rayTracingRequest_ ? "ray tracing" : "raster"
+            );
+        }
+    }
+
+    updateObjectsRecursive(rootObject_, deltaSeconds);
+}
+
+void Engine::Impl::keyCallback(
+    GLFWwindow* window,
+    int key,
+    int scancode,
+    int action,
+    int mods
+){
+    (void)scancode;
+    (void)mods;
+
+    Impl* impl = static_cast<Impl*>(glfwGetWindowUserPointer(window));
+
+    if(impl == nullptr || key < 0 || key > GLFW_KEY_LAST){
+        return;
+    }
+
+    if(action == GLFW_PRESS){
+        if(impl->keysDown_[key] == 0){
+            impl->keysPressed_[key] = 1;
+        }
+        impl->keysDown_[key] = 1;
+    }else if(action == GLFW_RELEASE){
+        impl->keysDown_[key] = 0;
+    }
+}
+
+void Engine::Impl::mouseButtonCallback(
+    GLFWwindow* window,
+    int button,
+    int action,
+    int mods
+){
+    (void)mods;
+
+    Impl* impl = static_cast<Impl*>(glfwGetWindowUserPointer(window));
+
+    if(impl == nullptr || button < 0 || button > GLFW_MOUSE_BUTTON_LAST){
+        return;
+    }
+
+    if(action == GLFW_PRESS){
+        if(impl->mouseButtonsDown_[button] == 0){
+            impl->mouseButtonsPressed_[button] = 1;
+        }
+        impl->mouseButtonsDown_[button] = 1;
+    }else if(action == GLFW_RELEASE){
+        impl->mouseButtonsDown_[button] = 0;
+    }
+}
+
+void Engine::Impl::cursorPositionCallback(GLFWwindow* window, double x, double y){
+    Impl* impl = static_cast<Impl*>(glfwGetWindowUserPointer(window));
+
+    if(impl == nullptr){
+        return;
+    }
+
+    if(impl->firstMouse_){
+        impl->firstMouse_ = false;
+    }else{
+        impl->mouseState_.deltaX += x - impl->lastMouseX_;
+        impl->mouseState_.deltaY += y - impl->lastMouseY_;
+    }
+
+    impl->lastMouseX_ = x;
+    impl->lastMouseY_ = y;
+    impl->mouseState_.x = x;
+    impl->mouseState_.y = y;
+}
+
+void Engine::Impl::scrollCallback(GLFWwindow* window, double xOffset, double yOffset){
+    Impl* impl = static_cast<Impl*>(glfwGetWindowUserPointer(window));
+
+    if(impl == nullptr){
+        return;
+    }
+
+    impl->mouseState_.scrollX += xOffset;
+    impl->mouseState_.scrollY += yOffset;
+}
+
+bool Engine::Impl::isKeyDown(Engine::Key key) const{
+    const int glfwKey = toGlfwKey(key);
+    return glfwKey >= 0 && glfwKey <= GLFW_KEY_LAST && keysDown_[glfwKey] != 0;
+}
+
+bool Engine::Impl::isKeyPressed(Engine::Key key) const{
+    const int glfwKey = toGlfwKey(key);
+    return glfwKey >= 0 && glfwKey <= GLFW_KEY_LAST && keysPressed_[glfwKey] != 0;
+}
+
+bool Engine::Impl::isMouseButtonDown(Engine::MouseButton button) const{
+    const int glfwButton = toGlfwMouseButton(button);
+    return glfwButton >= 0 &&
+           glfwButton <= GLFW_MOUSE_BUTTON_LAST &&
+           mouseButtonsDown_[glfwButton] != 0;
+}
+
+bool Engine::Impl::isMouseButtonPressed(Engine::MouseButton button) const{
+    const int glfwButton = toGlfwMouseButton(button);
+    return glfwButton >= 0 &&
+           glfwButton <= GLFW_MOUSE_BUTTON_LAST &&
+           mouseButtonsPressed_[glfwButton] != 0;
+}
+
+const MouseState& Engine::Impl::mouseState() const{
+    return mouseState_;
+}
+
+bool Engine::Impl::rayTracingAvailable() const{
+    return rayTracingAvailable_;
+}
+
+bool Engine::Impl::deviceExtensionAvailable(const char* name) const{
+    uint32_t extensionCount = 0;
+
+    if(vkEnumerateDeviceExtensionProperties(
+           physicalDevice_,
+           nullptr,
+           &extensionCount,
+           nullptr
+       ) != VK_SUCCESS){
+        return false;
+    }
+
+    std::vector<VkExtensionProperties> extensions(extensionCount);
+
+    if(vkEnumerateDeviceExtensionProperties(
+           physicalDevice_,
+           nullptr,
+           &extensionCount,
+           extensions.data()
+       ) != VK_SUCCESS){
+        return false;
+    }
+
+    for(const VkExtensionProperties& extension : extensions){
+        if(std::strcmp(extension.extensionName, name) == 0){
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void Engine::Impl::switchRenderPipeline(bool rayTracing){
+    if(!rayTracing){
+        renderMode_ = RenderMode::Raster;
+        return;
+    }
+
+    renderMode_ = RenderMode::ComputeRayTracing;
+
+    if(rayTracingAvailable_){
+        std::fprintf(
+            stderr,
+            "[engine] hardware ray tracing extensions found, but the hardware "
+            "pipeline is not implemented; using the compute ray tracer\n"
+        );
+        return;
+    }
+
+    if(!warnedRayTracingUnavailable_){
+        std::fprintf(
+            stderr,
+            "[engine] hardware ray tracing unavailable; using the compute ray tracer\n"
+        );
+        warnedRayTracingUnavailable_ = true;
+    }
 }
 
 void Engine::Impl::initWindow(int width, int height, const std::string& title){
@@ -820,6 +1380,12 @@ void Engine::Impl::initWindow(int width, int height, const std::string& title){
     if(window_ == nullptr){
         throw std::runtime_error("GLFW window creation failed");
     }
+
+    glfwSetWindowUserPointer(window_, this);
+    glfwSetKeyCallback(window_, keyCallback);
+    glfwSetMouseButtonCallback(window_, mouseButtonCallback);
+    glfwSetCursorPosCallback(window_, cursorPositionCallback);
+    glfwSetScrollCallback(window_, scrollCallback);
 }
 
 void Engine::Impl::initVulkan(){
@@ -842,6 +1408,7 @@ void Engine::Impl::initVulkan(){
     createDepthResources();
     createFramebuffers();
     createOitResources();
+    createRayTracingResources();
     createFrameUniformBuffers();
     createDescriptorPool();
     createDescriptorSets();
@@ -1045,6 +1612,10 @@ void Engine::Impl::createLogicalDevice(){
 
     VkPhysicalDeviceFeatures enabledFeatures{};
     enabledFeatures.independentBlend = VK_TRUE;
+
+    rayTracingAvailable_ =
+        deviceExtensionAvailable("VK_KHR_acceleration_structure") &&
+        deviceExtensionAvailable("VK_KHR_ray_tracing_pipeline");
 
     const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
@@ -1378,27 +1949,30 @@ void Engine::Impl::createDescriptorSetLayout(){
     bindings[0].binding = 0;
     bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     bindings[0].descriptorCount = 1;
-    bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[0].stageFlags =
+        VK_SHADER_STAGE_VERTEX_BIT |
+        VK_SHADER_STAGE_FRAGMENT_BIT |
+        VK_SHADER_STAGE_COMPUTE_BIT;
 
     bindings[1].binding = 1;
     bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[1].descriptorCount = 1;
-    bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     bindings[2].binding = 2;
     bindings[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[2].descriptorCount = kMaxTextures;
-    bindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     bindings[3].binding = 3;
     bindings[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[3].descriptorCount = kMaxTextures;
-    bindings[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     bindings[4].binding = 4;
     bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[4].descriptorCount = kMaxTextures;
-    bindings[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     VkDescriptorSetLayoutCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1677,18 +2251,12 @@ void Engine::Impl::loadTexturesRecursive(BasicObject* object){
     }
 
     if(MeshProp* meshProp = dynamic_cast<MeshProp*>(object)){
-        for(const MeshMaterial& material : meshProp->mesh.materials){
-            if(!material.albedoPath.empty()){
-                loadTexture(material.albedoPath, TextureRole::Albedo);
-            }
+        const Mesh& mesh = meshProp->mesh;
 
-            if(!material.normalPath.empty()){
-                loadTexture(material.normalPath, TextureRole::Normal);
-            }
-
-            if(!material.ormPath.empty()){
-                loadTexture(material.ormPath, TextureRole::Orm);
-            }
+        for(const MeshMaterial& material : mesh.materials){
+            loadMaterialTexture(mesh, material.albedoTexture, material.albedoPath, TextureRole::Albedo);
+            loadMaterialTexture(mesh, material.normalTexture, material.normalPath, TextureRole::Normal);
+            loadMaterialTexture(mesh, material.ormTexture, material.ormPath, TextureRole::Orm);
         }
     }
 
@@ -1769,12 +2337,40 @@ uint32_t Engine::Impl::loadTexture(const std::string& path, TextureRole role){
         std::istreambuf_iterator<char>()
     };
 
+    return loadTextureData(
+        reinterpret_cast<const uint8_t*>(encoded.data()),
+        encoded.size(),
+        path,
+        role
+    );
+}
+
+uint32_t Engine::Impl::loadTextureData(
+    const uint8_t* data,
+    size_t size,
+    const std::string& key,
+    TextureRole role
+){
+    if(data == nullptr || size == 0){
+        return 0;
+    }
+
+    const auto& indices =
+        role == TextureRole::Albedo ? albedoTextureIndices_ :
+        role == TextureRole::Normal ? normalTextureIndices_ :
+        ormTextureIndices_;
+    const auto existing = indices.find(key);
+
+    if(existing != indices.end()){
+        return existing->second;
+    }
+
     int width = 0;
     int height = 0;
     int channels = 0;
     stbi_uc* pixels = stbi_load_from_memory(
-        reinterpret_cast<const stbi_uc*>(encoded.data()),
-        static_cast<int>(encoded.size()),
+        data,
+        static_cast<int>(size),
         &width,
         &height,
         &channels,
@@ -1782,7 +2378,7 @@ uint32_t Engine::Impl::loadTexture(const std::string& path, TextureRole role){
     );
 
     if(pixels == nullptr){
-        std::fprintf(stderr, "[engine] failed to decode texture: %s\n", path.c_str());
+        std::fprintf(stderr, "[engine] failed to decode texture: %s\n", key.c_str());
         return 0;
     }
 
@@ -1790,12 +2386,67 @@ uint32_t Engine::Impl::loadTexture(const std::string& path, TextureRole role){
         reinterpret_cast<const uint8_t*>(pixels),
         width,
         height,
-        path,
+        key,
         role
     );
 
     stbi_image_free(pixels);
     return textureIndex;
+}
+
+uint32_t Engine::Impl::loadMaterialTexture(
+    const Mesh& mesh,
+    int textureIndex,
+    const std::string& path,
+    TextureRole role
+){
+    if(textureIndex >= 0 && static_cast<size_t>(textureIndex) < mesh.textures.size()){
+        const MeshTexture& texture = mesh.textures[static_cast<size_t>(textureIndex)];
+
+        if(texture.encoded != nullptr && !texture.encoded->empty()){
+            const std::string key = texture.key.empty()
+                ? "@egm/texture/" + std::to_string(textureIndex)
+                : texture.key;
+
+            return loadTextureData(texture.encoded->data(), texture.encoded->size(), key, role);
+        }
+    }
+
+    if(!path.empty()){
+        return loadTexture(path, role);
+    }
+
+    return 0;
+}
+
+uint32_t Engine::Impl::resolveTextureIndex(
+    const Mesh& mesh,
+    int textureIndex,
+    const std::string& path,
+    TextureRole role
+) const{
+    const auto& indices =
+        role == TextureRole::Albedo ? albedoTextureIndices_ :
+        role == TextureRole::Normal ? normalTextureIndices_ :
+        ormTextureIndices_;
+
+    if(textureIndex >= 0 && static_cast<size_t>(textureIndex) < mesh.textures.size()){
+        const auto found = indices.find(mesh.textures[static_cast<size_t>(textureIndex)].key);
+
+        if(found != indices.end()){
+            return found->second;
+        }
+    }
+
+    if(!path.empty()){
+        const auto found = indices.find(path);
+
+        if(found != indices.end()){
+            return found->second;
+        }
+    }
+
+    return 0;
 }
 
 uint32_t Engine::Impl::uploadTexturePixels(
@@ -2639,6 +3290,871 @@ void Engine::Impl::createOitPipelines(){
     vkDestroyShaderModule(device_, compositeFragment, nullptr);
 }
 
+void Engine::Impl::createRayTracingResources(){
+    rtExtent_.width = std::max(1u, swapchainExtent_.width);
+    rtExtent_.height = std::max(1u, swapchainExtent_.height);
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    imageInfo.extent.width = rtExtent_.width;
+    imageInfo.extent.height = rtExtent_.height;
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    checkVk(vkCreateImage(device_, &imageInfo, nullptr, &rtImage_), "vkCreateImage(RT)");
+
+    VkMemoryRequirements imageRequirements{};
+    vkGetImageMemoryRequirements(device_, rtImage_, &imageRequirements);
+
+    VkMemoryAllocateInfo imageAllocateInfo{};
+    imageAllocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    imageAllocateInfo.allocationSize = imageRequirements.size;
+    imageAllocateInfo.memoryTypeIndex = findMemoryType(
+        imageRequirements.memoryTypeBits,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+    );
+    checkVk(
+        vkAllocateMemory(device_, &imageAllocateInfo, nullptr, &rtImageMemory_),
+        "vkAllocateMemory(RT)"
+    );
+    checkVk(vkBindImageMemory(device_, rtImage_, rtImageMemory_, 0), "vkBindImageMemory(RT)");
+
+    VkImageViewCreateInfo imageViewInfo{};
+    imageViewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    imageViewInfo.image = rtImage_;
+    imageViewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    imageViewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    imageViewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    imageViewInfo.subresourceRange.levelCount = 1;
+    imageViewInfo.subresourceRange.layerCount = 1;
+    checkVk(vkCreateImageView(device_, &imageViewInfo, nullptr, &rtImageView_), "vkCreateImageView(RT)");
+
+    rtTriangleBufferSize_ = sizeof(RtTriangle);
+    createBuffer(
+        rtTriangleBufferSize_,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        rtTriangleBuffer_,
+        rtTriangleMemory_
+    );
+    checkVk(
+        vkMapMemory(device_, rtTriangleMemory_, 0, rtTriangleBufferSize_, 0, &rtTriangleMapped_),
+        "vkMapMemory(RT triangles)"
+    );
+    std::memset(rtTriangleMapped_, 0, static_cast<size_t>(rtTriangleBufferSize_));
+
+    rtMaterialBufferSize_ = sizeof(RtMaterial);
+    createBuffer(
+        rtMaterialBufferSize_,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        rtMaterialBuffer_,
+        rtMaterialMemory_
+    );
+    checkVk(
+        vkMapMemory(device_, rtMaterialMemory_, 0, rtMaterialBufferSize_, 0, &rtMaterialMapped_),
+        "vkMapMemory(RT materials)"
+    );
+    std::memset(rtMaterialMapped_, 0, static_cast<size_t>(rtMaterialBufferSize_));
+
+    VkDescriptorSetLayoutBinding sceneBindings[3]{};
+    for(uint32_t index = 0; index < 2; ++index){
+        sceneBindings[index].binding = index;
+        sceneBindings[index].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        sceneBindings[index].descriptorCount = 1;
+        sceneBindings[index].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    sceneBindings[2].binding = 2;
+    sceneBindings[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    sceneBindings[2].descriptorCount = 1;
+    sceneBindings[2].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+    VkDescriptorSetLayoutCreateInfo sceneLayoutInfo{};
+    sceneLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    sceneLayoutInfo.bindingCount = 3;
+    sceneLayoutInfo.pBindings = sceneBindings;
+    checkVk(
+        vkCreateDescriptorSetLayout(device_, &sceneLayoutInfo, nullptr, &rtSceneSetLayout_),
+        "vkCreateDescriptorSetLayout(RT)"
+    );
+
+    VkDescriptorPoolSize scenePoolSizes[3]{};
+    scenePoolSizes[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    scenePoolSizes[0].descriptorCount = 1;
+    scenePoolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    scenePoolSizes[1].descriptorCount = 1;
+    scenePoolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    scenePoolSizes[2].descriptorCount = 1;
+
+    VkDescriptorPoolCreateInfo scenePoolInfo{};
+    scenePoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    scenePoolInfo.poolSizeCount = 3;
+    scenePoolInfo.pPoolSizes = scenePoolSizes;
+    scenePoolInfo.maxSets = 1;
+    checkVk(vkCreateDescriptorPool(device_, &scenePoolInfo, nullptr, &rtScenePool_), "vkCreateDescriptorPool(RT)");
+
+    VkDescriptorSetAllocateInfo sceneAllocateInfo{};
+    sceneAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    sceneAllocateInfo.descriptorPool = rtScenePool_;
+    sceneAllocateInfo.descriptorSetCount = 1;
+    sceneAllocateInfo.pSetLayouts = &rtSceneSetLayout_;
+    checkVk(vkAllocateDescriptorSets(device_, &sceneAllocateInfo, &rtSceneSet_), "vkAllocateDescriptorSets(RT)");
+
+    VkDescriptorBufferInfo triangleBufferInfo{};
+    triangleBufferInfo.buffer = rtTriangleBuffer_;
+    triangleBufferInfo.offset = 0;
+    triangleBufferInfo.range = rtTriangleBufferSize_;
+
+    VkDescriptorBufferInfo materialBufferInfo{};
+    materialBufferInfo.buffer = rtMaterialBuffer_;
+    materialBufferInfo.offset = 0;
+    materialBufferInfo.range = rtMaterialBufferSize_;
+
+    VkDescriptorImageInfo imageDescriptorInfo{};
+    imageDescriptorInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    imageDescriptorInfo.imageView = rtImageView_;
+    imageDescriptorInfo.sampler = VK_NULL_HANDLE;
+
+    VkWriteDescriptorSet sceneWrites[3]{};
+    sceneWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sceneWrites[0].dstSet = rtSceneSet_;
+    sceneWrites[0].dstBinding = 0;
+    sceneWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    sceneWrites[0].descriptorCount = 1;
+    sceneWrites[0].pBufferInfo = &triangleBufferInfo;
+    sceneWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sceneWrites[1].dstSet = rtSceneSet_;
+    sceneWrites[1].dstBinding = 1;
+    sceneWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    sceneWrites[1].descriptorCount = 1;
+    sceneWrites[1].pBufferInfo = &materialBufferInfo;
+    sceneWrites[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sceneWrites[2].dstSet = rtSceneSet_;
+    sceneWrites[2].dstBinding = 2;
+    sceneWrites[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    sceneWrites[2].descriptorCount = 1;
+    sceneWrites[2].pImageInfo = &imageDescriptorInfo;
+    vkUpdateDescriptorSets(device_, 3, sceneWrites, 0, nullptr);
+
+    VkDescriptorSetLayout setLayouts[] = {descriptorSetLayout_, rtSceneSetLayout_};
+
+    VkPushConstantRange pushRange{};
+    pushRange.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    pushRange.offset = 0;
+    pushRange.size = sizeof(RtPushConstants);
+
+    VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
+    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipelineLayoutInfo.setLayoutCount = 2;
+    pipelineLayoutInfo.pSetLayouts = setLayouts;
+    pipelineLayoutInfo.pushConstantRangeCount = 1;
+    pipelineLayoutInfo.pPushConstantRanges = &pushRange;
+    checkVk(
+        vkCreatePipelineLayout(device_, &pipelineLayoutInfo, nullptr, &rtPipelineLayout_),
+        "vkCreatePipelineLayout(RT)"
+    );
+
+    const std::filesystem::path shaderDirectory = findShaderDirectory();
+    const std::vector<uint32_t> computeCode = readSpirv(shaderDirectory / "rt.comp.spv");
+    const VkShaderModule computeShader = createShaderModule(computeCode.data(), computeCode.size());
+
+    VkPipelineShaderStageCreateInfo computeStage{};
+    computeStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    computeStage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    computeStage.module = computeShader;
+    computeStage.pName = "main";
+
+    VkComputePipelineCreateInfo computePipelineInfo{};
+    computePipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    computePipelineInfo.stage = computeStage;
+    computePipelineInfo.layout = rtPipelineLayout_;
+    checkVk(
+        vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &computePipelineInfo, nullptr, &rtPipeline_),
+        "vkCreateComputePipelines(RT)"
+    );
+    vkDestroyShaderModule(device_, computeShader, nullptr);
+
+    VkDescriptorSetLayoutBinding compositeBinding{};
+    compositeBinding.binding = 0;
+    compositeBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    compositeBinding.descriptorCount = 1;
+    compositeBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo compositeLayoutInfo{};
+    compositeLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    compositeLayoutInfo.bindingCount = 1;
+    compositeLayoutInfo.pBindings = &compositeBinding;
+    checkVk(
+        vkCreateDescriptorSetLayout(device_, &compositeLayoutInfo, nullptr, &rtCompositeSetLayout_),
+        "vkCreateDescriptorSetLayout(RT composite)"
+    );
+
+    VkDescriptorPoolSize compositePoolSize{};
+    compositePoolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    compositePoolSize.descriptorCount = 1;
+
+    VkDescriptorPoolCreateInfo compositePoolInfo{};
+    compositePoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    compositePoolInfo.poolSizeCount = 1;
+    compositePoolInfo.pPoolSizes = &compositePoolSize;
+    compositePoolInfo.maxSets = 1;
+    checkVk(
+        vkCreateDescriptorPool(device_, &compositePoolInfo, nullptr, &rtCompositePool_),
+        "vkCreateDescriptorPool(RT composite)"
+    );
+
+    VkDescriptorSetAllocateInfo compositeAllocateInfo{};
+    compositeAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    compositeAllocateInfo.descriptorPool = rtCompositePool_;
+    compositeAllocateInfo.descriptorSetCount = 1;
+    compositeAllocateInfo.pSetLayouts = &rtCompositeSetLayout_;
+    checkVk(
+        vkAllocateDescriptorSets(device_, &compositeAllocateInfo, &rtCompositeSet_),
+        "vkAllocateDescriptorSets(RT composite)"
+    );
+
+    VkDescriptorImageInfo sampledImageInfo{};
+    sampledImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    sampledImageInfo.imageView = rtImageView_;
+    sampledImageInfo.sampler = textureSampler_;
+
+    VkWriteDescriptorSet compositeWrite{};
+    compositeWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    compositeWrite.dstSet = rtCompositeSet_;
+    compositeWrite.dstBinding = 0;
+    compositeWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    compositeWrite.descriptorCount = 1;
+    compositeWrite.pImageInfo = &sampledImageInfo;
+    vkUpdateDescriptorSets(device_, 1, &compositeWrite, 0, nullptr);
+
+    VkPipelineLayoutCreateInfo compositePipelineLayoutInfo{};
+    compositePipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    compositePipelineLayoutInfo.setLayoutCount = 1;
+    compositePipelineLayoutInfo.pSetLayouts = &rtCompositeSetLayout_;
+    checkVk(
+        vkCreatePipelineLayout(
+            device_,
+            &compositePipelineLayoutInfo,
+            nullptr,
+            &rtCompositePipelineLayout_
+        ),
+        "vkCreatePipelineLayout(RT composite)"
+    );
+
+    const std::vector<uint32_t> compositeVertexCode = readSpirv(
+        shaderDirectory / "oit_composite.vert.spv"
+    );
+    const std::vector<uint32_t> compositeFragmentCode = readSpirv(
+        shaderDirectory / "rt_composite.frag.spv"
+    );
+    const VkShaderModule compositeVertex = createShaderModule(
+        compositeVertexCode.data(),
+        compositeVertexCode.size()
+    );
+    const VkShaderModule compositeFragment = createShaderModule(
+        compositeFragmentCode.data(),
+        compositeFragmentCode.size()
+    );
+
+    VkPipelineShaderStageCreateInfo compositeStages[2]{};
+    compositeStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    compositeStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    compositeStages[0].module = compositeVertex;
+    compositeStages[0].pName = "main";
+    compositeStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    compositeStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    compositeStages[1].module = compositeFragment;
+    compositeStages[1].pName = "main";
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rasterization{};
+    rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterization.cullMode = VK_CULL_MODE_NONE;
+    rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterization.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo multisampling{};
+    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo depthStencil{};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_FALSE;
+    depthStencil.depthWriteEnable = VK_FALSE;
+
+    VkPipelineColorBlendAttachmentState blendAttachment{};
+    blendAttachment.blendEnable = VK_FALSE;
+    blendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+    VkPipelineColorBlendStateCreateInfo colorBlending{};
+    colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    colorBlending.attachmentCount = 1;
+    colorBlending.pAttachments = &blendAttachment;
+
+    const VkDynamicState dynamicStates[] = {
+        VK_DYNAMIC_STATE_VIEWPORT,
+        VK_DYNAMIC_STATE_SCISSOR
+    };
+    VkPipelineDynamicStateCreateInfo dynamicState{};
+    dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamicState.dynamicStateCount = 2;
+    dynamicState.pDynamicStates = dynamicStates;
+
+    VkGraphicsPipelineCreateInfo compositePipelineInfo{};
+    compositePipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    compositePipelineInfo.stageCount = 2;
+    compositePipelineInfo.pStages = compositeStages;
+    compositePipelineInfo.pVertexInputState = &vertexInput;
+    compositePipelineInfo.pInputAssemblyState = &inputAssembly;
+    compositePipelineInfo.pViewportState = &viewportState;
+    compositePipelineInfo.pRasterizationState = &rasterization;
+    compositePipelineInfo.pMultisampleState = &multisampling;
+    compositePipelineInfo.pDepthStencilState = &depthStencil;
+    compositePipelineInfo.pColorBlendState = &colorBlending;
+    compositePipelineInfo.pDynamicState = &dynamicState;
+    compositePipelineInfo.layout = rtCompositePipelineLayout_;
+    compositePipelineInfo.renderPass = oitCompositeRenderPass_;
+    compositePipelineInfo.subpass = 0;
+    checkVk(
+        vkCreateGraphicsPipelines(
+            device_,
+            VK_NULL_HANDLE,
+            1,
+            &compositePipelineInfo,
+            nullptr,
+            &rtCompositePipeline_
+        ),
+        "vkCreateGraphicsPipelines(RT composite)"
+    );
+
+    vkDestroyShaderModule(device_, compositeVertex, nullptr);
+    vkDestroyShaderModule(device_, compositeFragment, nullptr);
+}
+
+void Engine::Impl::destroyRayTracingResources(){
+    if(rtPipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, rtPipeline_, nullptr);
+        rtPipeline_ = VK_NULL_HANDLE;
+    }
+
+    if(rtCompositePipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, rtCompositePipeline_, nullptr);
+        rtCompositePipeline_ = VK_NULL_HANDLE;
+    }
+
+    if(rtPipelineLayout_ != VK_NULL_HANDLE){
+        vkDestroyPipelineLayout(device_, rtPipelineLayout_, nullptr);
+        rtPipelineLayout_ = VK_NULL_HANDLE;
+    }
+
+    if(rtCompositePipelineLayout_ != VK_NULL_HANDLE){
+        vkDestroyPipelineLayout(device_, rtCompositePipelineLayout_, nullptr);
+        rtCompositePipelineLayout_ = VK_NULL_HANDLE;
+    }
+
+    if(rtScenePool_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorPool(device_, rtScenePool_, nullptr);
+        rtScenePool_ = VK_NULL_HANDLE;
+    }
+
+    if(rtSceneSetLayout_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorSetLayout(device_, rtSceneSetLayout_, nullptr);
+        rtSceneSetLayout_ = VK_NULL_HANDLE;
+    }
+
+    if(rtCompositePool_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorPool(device_, rtCompositePool_, nullptr);
+        rtCompositePool_ = VK_NULL_HANDLE;
+    }
+
+    if(rtCompositeSetLayout_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorSetLayout(device_, rtCompositeSetLayout_, nullptr);
+        rtCompositeSetLayout_ = VK_NULL_HANDLE;
+    }
+
+    if(rtTriangleMapped_ != nullptr){
+        vkUnmapMemory(device_, rtTriangleMemory_);
+        rtTriangleMapped_ = nullptr;
+    }
+
+    if(rtTriangleBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtTriangleBuffer_, nullptr);
+        rtTriangleBuffer_ = VK_NULL_HANDLE;
+    }
+
+    if(rtTriangleMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtTriangleMemory_, nullptr);
+        rtTriangleMemory_ = VK_NULL_HANDLE;
+    }
+
+    if(rtMaterialMapped_ != nullptr){
+        vkUnmapMemory(device_, rtMaterialMemory_);
+        rtMaterialMapped_ = nullptr;
+    }
+
+    if(rtMaterialBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtMaterialBuffer_, nullptr);
+        rtMaterialBuffer_ = VK_NULL_HANDLE;
+    }
+
+    if(rtMaterialMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtMaterialMemory_, nullptr);
+        rtMaterialMemory_ = VK_NULL_HANDLE;
+    }
+
+    if(rtImageView_ != VK_NULL_HANDLE){
+        vkDestroyImageView(device_, rtImageView_, nullptr);
+        rtImageView_ = VK_NULL_HANDLE;
+    }
+
+    if(rtImage_ != VK_NULL_HANDLE){
+        vkDestroyImage(device_, rtImage_, nullptr);
+        rtImage_ = VK_NULL_HANDLE;
+    }
+
+    if(rtImageMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtImageMemory_, nullptr);
+        rtImageMemory_ = VK_NULL_HANDLE;
+    }
+}
+
+void Engine::Impl::buildRayTracingScene(const std::vector<RenderItem>& items){
+    std::vector<RtTriangle> triangles;
+    std::vector<RtMaterial> materials;
+    bool descriptorsChanged = false;
+
+    for(const RenderItem& item : items){
+        MeshProp* meshProp = dynamic_cast<MeshProp*>(item.object);
+
+        if(meshProp == nullptr || item.gpuMesh == nullptr){
+            continue;
+        }
+
+        const Mesh& mesh = meshProp->mesh;
+        const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(item.model)));
+
+        const size_t subMeshCount = mesh.subMeshes.empty() ? 1 : mesh.subMeshes.size();
+
+        for(size_t subMeshIndex = 0; subMeshIndex < subMeshCount; ++subMeshIndex){
+            const SubMesh subMesh = mesh.subMeshes.empty()
+                ? SubMesh{0, mesh.faces.size(), 0}
+                : mesh.subMeshes[subMeshIndex];
+            const GpuSubMesh& gpuSubMesh = item.gpuMesh->subMeshes[
+                std::min(subMeshIndex, item.gpuMesh->subMeshes.size() - 1)
+            ];
+
+            RtMaterial material{};
+            material.baseColor = gpuSubMesh.baseColor;
+            material.reflectionColor = glm::vec4(gpuSubMesh.reflectionColor, 1.0f);
+            material.params = glm::vec4(
+                gpuSubMesh.metallic,
+                gpuSubMesh.roughness,
+                gpuSubMesh.baseColor.a,
+                gpuSubMesh.normalScale
+            );
+            material.optical = glm::vec4(gpuSubMesh.ior, 0.0f, 0.0f, 0.0f);
+            material.textures = glm::ivec4(
+                static_cast<int>(gpuSubMesh.albedoIndex),
+                static_cast<int>(gpuSubMesh.normalIndex),
+                static_cast<int>(gpuSubMesh.ormIndex),
+                0
+            );
+
+            const int materialIndex = static_cast<int>(materials.size());
+            materials.push_back(material);
+
+            const size_t faceEnd = std::min(subMesh.firstFace + subMesh.faceCount, mesh.faces.size());
+
+            for(size_t faceIndex = subMesh.firstFace; faceIndex < faceEnd; ++faceIndex){
+                const Face& face = mesh.faces[faceIndex];
+
+                if(face.v1 >= mesh.vertices.size() ||
+                   face.v2 >= mesh.vertices.size() ||
+                   face.v3 >= mesh.vertices.size()){
+                    continue;
+                }
+
+                RtTriangle triangle{};
+                const uint32_t indices[3] = {
+                    static_cast<uint32_t>(face.v1),
+                    static_cast<uint32_t>(face.v2),
+                    static_cast<uint32_t>(face.v3)
+                };
+
+                glm::vec3 positions[3];
+                glm::vec3 normals[3];
+                glm::vec2 uvs[3];
+
+                for(int corner = 0; corner < 3; ++corner){
+                    const Vec3& position = mesh.vertices[indices[corner]];
+                    const glm::vec3 worldPosition = glm::vec3(item.model * glm::vec4(
+                        static_cast<float>(position.x),
+                        static_cast<float>(position.y),
+                        static_cast<float>(position.z),
+                        1.0f
+                    ));
+                    positions[corner] = worldPosition;
+
+                    if(mesh.normals.has_value() && indices[corner] < mesh.normals->size()){
+                        const Vec3& normal = (*mesh.normals)[indices[corner]];
+                        normals[corner] = glm::normalize(normalMatrix * glm::vec3(
+                            static_cast<float>(normal.x),
+                            static_cast<float>(normal.y),
+                            static_cast<float>(normal.z)
+                        ));
+                    }else{
+                        normals[corner] = glm::vec3(0.0f, 1.0f, 0.0f);
+                    }
+
+                    if(mesh.texCoords.has_value() && indices[corner] < mesh.texCoords->size()){
+                        const Vec2& uv = (*mesh.texCoords)[indices[corner]];
+                        uvs[corner] = glm::vec2(
+                            static_cast<float>(uv.x),
+                            static_cast<float>(uv.y)
+                        );
+                    }else{
+                        uvs[corner] = glm::vec2(0.0f);
+                    }
+                }
+
+                if(!mesh.normals.has_value()){
+                    const glm::vec3 faceNormal = glm::normalize(glm::cross(
+                        positions[1] - positions[0],
+                        positions[2] - positions[0]
+                    ));
+                    normals[0] = faceNormal;
+                    normals[1] = faceNormal;
+                    normals[2] = faceNormal;
+                }
+
+                triangle.p0 = glm::vec4(positions[0], 1.0f);
+                triangle.p1 = glm::vec4(positions[1], 1.0f);
+                triangle.p2 = glm::vec4(positions[2], 1.0f);
+                triangle.n0 = glm::vec4(normals[0], 0.0f);
+                triangle.n1 = glm::vec4(normals[1], 0.0f);
+                triangle.n2 = glm::vec4(normals[2], 0.0f);
+                triangle.uv0 = glm::vec4(uvs[0], 0.0f, 0.0f);
+                triangle.uv1 = glm::vec4(uvs[1], 0.0f, 0.0f);
+                triangle.uv2 = glm::vec4(uvs[2], 0.0f, 0.0f);
+                triangle.material = glm::ivec4(materialIndex, 0, 0, 0);
+                triangles.push_back(triangle);
+            }
+        }
+    }
+
+    if(triangles.empty()){
+        triangles.push_back(RtTriangle{});
+        materials.push_back(RtMaterial{});
+    }
+
+    if(materials.empty()){
+        materials.push_back(RtMaterial{});
+    }
+
+    rtTriangleCount_ = static_cast<int>(triangles.size());
+    rtMaterialCount_ = static_cast<int>(materials.size());
+
+    const VkDeviceSize triangleBytes =
+        sizeof(RtTriangle) * static_cast<VkDeviceSize>(triangles.size());
+    const VkDeviceSize materialBytes =
+        sizeof(RtMaterial) * static_cast<VkDeviceSize>(materials.size());
+
+    if(triangleBytes > rtTriangleBufferSize_){
+        if(rtTriangleMapped_ != nullptr){
+            vkUnmapMemory(device_, rtTriangleMemory_);
+            rtTriangleMapped_ = nullptr;
+        }
+
+        if(rtTriangleBuffer_ != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, rtTriangleBuffer_, nullptr);
+            rtTriangleBuffer_ = VK_NULL_HANDLE;
+        }
+
+        if(rtTriangleMemory_ != VK_NULL_HANDLE){
+            vkFreeMemory(device_, rtTriangleMemory_, nullptr);
+            rtTriangleMemory_ = VK_NULL_HANDLE;
+        }
+
+        rtTriangleBufferSize_ = triangleBytes;
+        descriptorsChanged = true;
+        createBuffer(
+            rtTriangleBufferSize_,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            rtTriangleBuffer_,
+            rtTriangleMemory_
+        );
+        checkVk(
+            vkMapMemory(device_, rtTriangleMemory_, 0, rtTriangleBufferSize_, 0, &rtTriangleMapped_),
+            "vkMapMemory(RT triangles)"
+        );
+    }
+
+    if(materialBytes > rtMaterialBufferSize_){
+        if(rtMaterialMapped_ != nullptr){
+            vkUnmapMemory(device_, rtMaterialMemory_);
+            rtMaterialMapped_ = nullptr;
+        }
+
+        if(rtMaterialBuffer_ != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, rtMaterialBuffer_, nullptr);
+            rtMaterialBuffer_ = VK_NULL_HANDLE;
+        }
+
+        if(rtMaterialMemory_ != VK_NULL_HANDLE){
+            vkFreeMemory(device_, rtMaterialMemory_, nullptr);
+            rtMaterialMemory_ = VK_NULL_HANDLE;
+        }
+
+        rtMaterialBufferSize_ = materialBytes;
+        descriptorsChanged = true;
+        createBuffer(
+            rtMaterialBufferSize_,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            rtMaterialBuffer_,
+            rtMaterialMemory_
+        );
+        checkVk(
+            vkMapMemory(device_, rtMaterialMemory_, 0, rtMaterialBufferSize_, 0, &rtMaterialMapped_),
+            "vkMapMemory(RT materials)"
+        );
+    }
+
+    std::memcpy(rtTriangleMapped_, triangles.data(), static_cast<size_t>(triangleBytes));
+    std::memcpy(rtMaterialMapped_, materials.data(), static_cast<size_t>(materialBytes));
+
+    if(!descriptorsChanged){
+        return;
+    }
+
+    VkDescriptorBufferInfo triangleInfo{};
+    triangleInfo.buffer = rtTriangleBuffer_;
+    triangleInfo.offset = 0;
+    triangleInfo.range = rtTriangleBufferSize_;
+
+    VkDescriptorBufferInfo materialInfo{};
+    materialInfo.buffer = rtMaterialBuffer_;
+    materialInfo.offset = 0;
+    materialInfo.range = rtMaterialBufferSize_;
+
+    VkWriteDescriptorSet writes[2]{};
+    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[0].dstSet = rtSceneSet_;
+    writes[0].dstBinding = 0;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    writes[0].descriptorCount = 1;
+    writes[0].pBufferInfo = &triangleInfo;
+    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[1].dstSet = rtSceneSet_;
+    writes[1].dstBinding = 1;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    writes[1].descriptorCount = 1;
+    writes[1].pBufferInfo = &materialInfo;
+    vkUpdateDescriptorSets(device_, 2, writes, 0, nullptr);
+}
+
+void Engine::Impl::recordRayTracingCommandBuffer(
+    VkCommandBuffer commandBuffer,
+    uint32_t imageIndex,
+    const std::vector<CameraView>& cameras
+){
+    (void)cameras;
+
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer(RT)");
+
+    VkImageMemoryBarrier barriers[3]{};
+
+    barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barriers[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[0].image = swapchainImages_[imageIndex];
+    barriers[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barriers[0].subresourceRange.levelCount = 1;
+    barriers[0].subresourceRange.layerCount = 1;
+    barriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    barriers[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barriers[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barriers[1].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    barriers[1].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[1].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[1].image = rtImage_;
+    barriers[1].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barriers[1].subresourceRange.levelCount = 1;
+    barriers[1].subresourceRange.layerCount = 1;
+    barriers[1].dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+
+    barriers[2].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barriers[2].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barriers[2].newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    barriers[2].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[2].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[2].image = depthImage_;
+    barriers[2].subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    barriers[2].subresourceRange.levelCount = 1;
+    barriers[2].subresourceRange.layerCount = 1;
+    barriers[2].dstAccessMask =
+        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+    vkCmdPipelineBarrier(
+        commandBuffer,
+        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
+        0,
+        0,
+        nullptr,
+        0,
+        nullptr,
+        3,
+        barriers
+    );
+
+    const uint32_t dynamicOffset = 0;
+    const VkDescriptorSet sets[] = {descriptorSets_[currentFrame_], rtSceneSet_};
+
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, rtPipeline_);
+    vkCmdBindDescriptorSets(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_COMPUTE,
+        rtPipelineLayout_,
+        0,
+        2,
+        sets,
+        1,
+        &dynamicOffset
+    );
+
+    RtPushConstants pushConstants{};
+    const int sampleCount =
+        (rayTracingSupersamplingRequest_ != nullptr && *rayTracingSupersamplingRequest_)
+            ? 4
+            : 1;
+    pushConstants.counts = glm::ivec4(
+        rtTriangleCount_,
+        rtMaterialCount_,
+        sampleCount,
+        static_cast<int>(rtFrameIndex_++)
+    );
+    pushConstants.resolution = glm::vec4(
+        static_cast<float>(rtExtent_.width),
+        static_cast<float>(rtExtent_.height),
+        0.0f,
+        0.0f
+    );
+
+    vkCmdPushConstants(
+        commandBuffer,
+        rtPipelineLayout_,
+        VK_SHADER_STAGE_COMPUTE_BIT,
+        0,
+        sizeof(RtPushConstants),
+        &pushConstants
+    );
+
+    vkCmdDispatch(
+        commandBuffer,
+        (rtExtent_.width + 7) / 8,
+        (rtExtent_.height + 7) / 8,
+        1
+    );
+
+    VkImageMemoryBarrier resultBarrier{};
+    resultBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    resultBarrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+    resultBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    resultBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    resultBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    resultBarrier.image = rtImage_;
+    resultBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    resultBarrier.subresourceRange.levelCount = 1;
+    resultBarrier.subresourceRange.layerCount = 1;
+    resultBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    resultBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+    vkCmdPipelineBarrier(
+        commandBuffer,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        0,
+        0,
+        nullptr,
+        0,
+        nullptr,
+        1,
+        &resultBarrier
+    );
+
+    VkRenderPassBeginInfo renderPassInfo{};
+    renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    renderPassInfo.renderPass = oitCompositeRenderPass_;
+    renderPassInfo.framebuffer = framebuffers_[imageIndex];
+    renderPassInfo.renderArea.offset = {0, 0};
+    renderPassInfo.renderArea.extent = swapchainExtent_;
+    renderPassInfo.clearValueCount = 0;
+    renderPassInfo.pClearValues = nullptr;
+
+    vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
+
+    VkViewport viewport{};
+    viewport.width = static_cast<float>(swapchainExtent_.width);
+    viewport.height = static_cast<float>(swapchainExtent_.height);
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+
+    VkRect2D scissor{};
+    scissor.extent = swapchainExtent_;
+    vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+    vkCmdBindPipeline(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        rtCompositePipeline_
+    );
+    vkCmdBindDescriptorSets(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        rtCompositePipelineLayout_,
+        0,
+        1,
+        &rtCompositeSet_,
+        0,
+        nullptr
+    );
+    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    vkCmdEndRenderPass(commandBuffer);
+    checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer(RT)");
+}
+
 void Engine::Impl::destroyOitResources(){
     if(oitPipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, oitPipeline_, nullptr);
@@ -3244,6 +4760,7 @@ void Engine::Impl::recreateSwapchain(){
     checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle");
 
     destroySyncObjects();
+    destroyRayTracingResources();
     destroyOitResources();
     cleanupSwapchain();
     createSwapchain();
@@ -3251,6 +4768,7 @@ void Engine::Impl::recreateSwapchain(){
     createDepthResources();
     createFramebuffers();
     createOitResources();
+    createRayTracingResources();
     createSyncObjects();
 }
 
@@ -3330,6 +4848,7 @@ void Engine::Impl::cleanup(){
 
         destroyTextures();
 
+        destroyRayTracingResources();
         destroyOitResources();
 
         destroyFrameUniformBuffers();
@@ -3419,6 +4938,15 @@ void Engine::Impl::render(){
         return;
     }
 
+    {
+        std::lock_guard<std::recursive_mutex> modeLock(*sceneMutex_);
+
+        if(rayTracingRequest_ != nullptr && *rayTracingRequest_ != lastRayTracingRequest_){
+            lastRayTracingRequest_ = *rayTracingRequest_;
+            switchRenderPipeline(lastRayTracingRequest_);
+        }
+    }
+
     int framebufferWidth = 0;
     int framebufferHeight = 0;
     glfwGetFramebufferSize(window_, &framebufferWidth, &framebufferHeight);
@@ -3447,6 +4975,10 @@ void Engine::Impl::render(){
 
     std::vector<LightView> lights;
     lights.reserve(4);
+
+    std::unique_lock<std::recursive_mutex> sceneLock(*sceneMutex_);
+
+    renderObjectsRecursive(rootObject_);
 
     collectRenderItems(rootObject_, glm::mat4(1.0f), items, cameras, lights);
 
@@ -3524,6 +5056,12 @@ void Engine::Impl::render(){
         item.gpuMesh = &ensureMesh(item.object);
     }
 
+    if(renderMode_ == RenderMode::ComputeRayTracing){
+        buildRayTracingScene(items);
+    }
+
+    sceneLock.unlock();
+
     ensureCameraUniformCapacity(static_cast<uint32_t>(cameras.size()));
 
     const float aspect = static_cast<float>(swapchainExtent_.width) / static_cast<float>(swapchainExtent_.height);
@@ -3584,12 +5122,21 @@ void Engine::Impl::render(){
 
     updateCameraUniforms(currentFrame_, cameraUniforms);
     updateLightUniform(currentFrame_, gpuLights);
-    recordCommandBuffer(
-        commandBuffers_[currentFrame_],
-        imageIndex,
-        items,
-        cameras
-    );
+
+    if(renderMode_ == RenderMode::ComputeRayTracing){
+        recordRayTracingCommandBuffer(
+            commandBuffers_[currentFrame_],
+            imageIndex,
+            cameras
+        );
+    }else{
+        recordCommandBuffer(
+            commandBuffers_[currentFrame_],
+            imageIndex,
+            items,
+            cameras
+        );
+    }
 
     const VkSemaphore waitSemaphores[] = {imageAvailableSemaphores_[currentFrame_]};
     const VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
@@ -3955,33 +5502,29 @@ const Engine::Impl::GpuMesh& Engine::Impl::ensureMesh(BasicObject* object){
             gpuSubMesh.metallic = material.metallic;
             gpuSubMesh.roughness = material.roughness;
             gpuSubMesh.normalScale = material.normalScale;
+            gpuSubMesh.ior = material.ior;
             gpuSubMesh.alphaCutoff = material.alphaMode == AlphaMode::Blend
                 ? 0.0f
                 : material.alphaCutoff;
 
-            if(!material.albedoPath.empty()){
-                const auto texture = albedoTextureIndices_.find(material.albedoPath);
-
-                if(texture != albedoTextureIndices_.end()){
-                    gpuSubMesh.albedoIndex = texture->second;
-                }
-            }
-
-            if(!material.normalPath.empty()){
-                const auto texture = normalTextureIndices_.find(material.normalPath);
-
-                if(texture != normalTextureIndices_.end()){
-                    gpuSubMesh.normalIndex = texture->second;
-                }
-            }
-
-            if(!material.ormPath.empty()){
-                const auto texture = ormTextureIndices_.find(material.ormPath);
-
-                if(texture != ormTextureIndices_.end()){
-                    gpuSubMesh.ormIndex = texture->second;
-                }
-            }
+            gpuSubMesh.albedoIndex = resolveTextureIndex(
+                mesh,
+                material.albedoTexture,
+                material.albedoPath,
+                TextureRole::Albedo
+            );
+            gpuSubMesh.normalIndex = resolveTextureIndex(
+                mesh,
+                material.normalTexture,
+                material.normalPath,
+                TextureRole::Normal
+            );
+            gpuSubMesh.ormIndex = resolveTextureIndex(
+                mesh,
+                material.ormTexture,
+                material.ormPath,
+                TextureRole::Orm
+            );
         }else{
             gpuSubMesh.baseColor = glm::vec4(
                 static_cast<float>(mesh.color.x),

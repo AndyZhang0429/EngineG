@@ -1,8 +1,8 @@
 # EngineG 编辑器设计（v2）
 
-> 状态：v2 草案（2026-12-12）。取代 v1；v1 归档于 [`docs/archive/editor-design-v1.md`](archive/editor-design-v1.md)。
-> 配套文档：[项目结构设计](project-structure.md) · [生成代码规范](codegen-spec.md)
-> 代码基线：`src/engine/Engine.cpp` 4221 行；`src/test/` 为手写场景；`src/editor/` 为空；依赖全部来自本地 `3rdparty/` 缓存。
+> 状态：v2 草案（2026-12-12；脚本部分 2026-12-14 更新）。取代 v1；v1 归档于 [`docs/archive/editor-design-v1.md`](archive/editor-design-v1.md)。
+> 配套文档：[项目结构设计](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md)
+> 代码基线：`src/engine/Engine.cpp` 5588 行（2026-12-14，含光追/输入/`sceneMutex_`）；脚本系统以[脚本设计](script-design.md)为准。
 > **硬约束：不下载任何依赖。** 本文所有方案只使用仓库内已有内容；ImGui 源码由使用者手工放入 `external/imgui/`。
 
 ## 1. 一句话架构
@@ -12,7 +12,7 @@ EngineG 编辑器不是"在编辑器里播放场景"，而是**把工程编译�
 ```text
 project.engineg
 scenes/*.scene.json          ← 编辑器编辑的真源（JSON）
-scripts/<Name>.hpp/.cpp      ← 手写脚本（属性类，类名 = 文件名词干）
+scriptDir/<Name>.hpp/.cpp    ← 手写脚本（behavior，类名 = 文件名词干；目录可在工程外）
         │
         │  CodeGenerator（纯文件、无 ImGui / 无 Vulkan 依赖）
         ▼
@@ -33,8 +33,8 @@ bin/<Project>.exe  ← Engine + 生成的类 + 脚本，直接运行
 | --- | --- | --- |
 | R1 | 场景中每个物体自动生成一个类，编译运行 | `generated/objects/<Class>.hpp/.cpp`，类名 = 文件名，继承 `BasicObject` 与所需属性类 |
 | R2 | 每个工程自动生成主函数 | `generated/main.cpp`：构造场景 → `Engine` → 主循环 |
-| R3 | 外挂脚本以 `.hpp/.cpp` 对加入，作为 behavior 类，类名 = 文件名 | `scripts/<Name>.hpp/.cpp`；脚本继承 `MonoBehavior`；扫描目录即可列出脚本，无需解析 C++ |
-| R4 | 挂载脚本时生成的类继承该脚本 | 生成 `registerProperty(<Name>)`；脚本非虚继承 `MonoBehavior`，生成类在构造/析构时注册并触发 `onStart/onDestroy`，`onUpdate/onRender` 由 `BasicObject` 统一遍历 |
+| R3 | 外挂脚本以 `.hpp/.cpp` 对加入，作为 behavior 类，类名 = 文件名 | `scriptDir/<Name>.hpp/.cpp`（可在工程外）；脚本继承 `MonoBehavior`；扫描目录即可列出脚本，无需解析 C++ |
+| R4 | 挂载脚本时生成的类继承该脚本 | 生成 `registerProperty(<Name>)`；脚本非虚继承 `MonoBehavior`，生成类只负责注册；`Engine` 在首帧前/析构时触发 `onStart/onDestroy`，`BasicObject` 遍历 `onUpdate/onRender` |
 | R5 | 编辑器使用 ImGui | 编辑器宿主窗口 + 停靠面板；引擎只提供接缝，不链接 ImGui |
 | R6 | 不下载依赖 | ImGui 手工放入；字体用系统回退；构建复用本地包缓存 |
 
@@ -53,12 +53,13 @@ bin/<Project>.exe  ← Engine + 生成的类 + 脚本，直接运行
 | `registerProperty(prop)` 展开为 `virtual public prop` | `objects/BasicObject.hpp` | R4 可直接复用；脚本天然是虚基类混入 |
 | `BasicObject` 固定虚继承 `TransformProp`，子节点为借用指针 | 同上 | 生成的类只需追加属性基类；层级装配就是填 `const_children` |
 | `Engine` 只接收 `BasicObject* root`，无场景加载器 | `Engine.hpp` | 生成 `main` 直接构造对象树即可运行，不需要运行时序列化 |
-| `Engine::update()` 只 `glfwPollEvents()` | `Engine.cpp:804` | 需要引擎补 dt 与对象的 `onUpdate/onRender` 遍历（behavior 生命周期在生成类里） |
+| `Engine::update()` 只处理输入/事件，没有 dt 与对象回调 | `Engine::update` | 需要引擎补 dt 与对象的 `onUpdate/onRender` 遍历（behavior 生命周期在生成类里） |
+| 已有输入 API 与 `sceneMutex_` | `Engine.hpp` | 脚本通过 `engine()` 读输入；`onUpdate/onRender` 回调天然在场景锁内 |
 | `Mesh` 无源文件路径，`loadModel` 只填几何 | `properties/Mesh.hpp` | 生成代码无法记录/重放资产引用；需补 `sourcePath` |
-| 网格缓存按 `BasicObject*` 只上传一次，材质烘焙进 GPU 数据 | `ensureMesh`，`Engine.cpp:3870` | 编辑材质/换模型不会生效；预览需要失效机制 |
-| 纹理在启动时一次性加载，最多 16 张 | `loadTextures`，`Engine.cpp:1662` | 打开另一个工程/重建预览需要资源重载接口 |
-| 着色器索引在渲染时惰性解析 | `resolveShaderIndex`，`Engine.cpp:1114` | 生成代码只写 `shader.configFile` 即可，天然适配 |
-| 多相机按顺序全视口渲染，重叠未定义 | `recordCommandBuffer`，`Engine.cpp:3701` | 预览里只能有一个相机（编辑器相机），场景相机不参与预览 |
+| 网格缓存按 `BasicObject*` 只上传一次，材质烘焙进 GPU 数据 | `ensureMesh` | 编辑材质/换模型不会生效；预览需要失效机制 |
+| 纹理在启动时一次性加载，最多 16 张 | `loadTextures` | 打开另一个工程/重建预览需要资源重载接口 |
+| 着色器索引在渲染时惰性解析 | `resolveShaderIndex` | 生成代码只写 `shader.configFile` 即可，天然适配 |
+| 多相机按顺序全视口渲染，重叠未定义 | `recordCommandBuffer` | 预览里只能有一个相机（编辑器相机），场景相机不参与预览 |
 | `Camera::screenPosition` 未被使用 | `Camera.hpp` | 不能做分屏；本设计不依赖它 |
 
 ### 3.2 编辑器缺什么
@@ -100,7 +101,7 @@ bin/<Project>.exe  ← Engine + 生成的类 + 脚本，直接运行
 2. `engineg` 不出现 `#include <imgui.h>`，不出现 `editor/` 头文件；
 3. `engineg_editor` 依赖 `engineg` + `engineg_codegen` + ImGui 后端；
 4. 生成的工程目标只依赖 `engineg`，**不依赖编辑器，也不依赖 codegen**（生成物已落盘）；
-5. 脚本只依赖 `engineg` 的公共头（`MonoBehavior.hpp`、属性头），不得包含编辑器头。
+5. 脚本只依赖 `engineg` 的公共头（`MonoBehavior.hpp`、`Engine.hpp`、属性头），不得包含编辑器/ImGui 头，也不得使用 Vulkan 类型。
 
 ### 4.3 进程模型
 
@@ -118,7 +119,7 @@ bin/<Project>.exe  ← Engine + 生成的类 + 脚本，直接运行
 | --- | --- | --- | --- |
 | `projects/<P>/project.engineg` | 编辑器保存 | 可读，不建议手改 | 是 |
 | `projects/<P>/scenes/*.scene.json` | 编辑器保存 | 可读，不建议手改 | 是 |
-| `projects/<P>/scripts/*.hpp/.cpp` | 用户 | **是** | 是 |
+| `projects/<P>/<scriptDir>/*.hpp/.cpp` | 用户 | **是** | 是 |
 | `projects/<P>/generated/**` | 生成器 | **否**（会被覆盖） | 否（`.gitignore`） |
 | `projects/<P>/CMakeLists.txt` | 新建工程时生成一次 | 可改 | 是 |
 | `bin/<Project>.exe` | 构建 | — | 否 |
@@ -131,7 +132,7 @@ bin/<Project>.exe  ← Engine + 生成的类 + 脚本，直接运行
 
 - `project.engineg`：工程名、目标名、起始场景、窗口参数；
 - `scenes/<name>.scene.json`：物体数组（`id/name/parent/class/kind/transform/属性/scripts`）；
-- `scripts/*.hpp`：已存在脚本的文件名（= 类名），用于校验挂载引用。
+- `scriptDir/*.hpp`：已存在脚本的文件名（= 类名），用于校验挂载引用。
 
 ### 5.2 输出
 
@@ -169,7 +170,7 @@ generated/
 #include <engine/objects/BasicObject.hpp>
 #include <engine/objects/properties/Mesh.hpp>
 #include <engine/objects/properties/Shader.hpp>
-#include "scripts/Spin.hpp"
+#include "Spin.hpp"
 
 class Table final :
     public BasicObject,
@@ -207,11 +208,11 @@ Table::Table() {
     spin->setOwner(this);
     registerBehavior(spin);
 
-    startBehaviors();               // 构造末尾：依次 onStart
+    // 不在这里调用 onStart：Engine 在首帧前统一 startBehaviors()
 }
 
 Table::~Table() {
-    destroyBehaviors();             // 析构开头：依次 onDestroy
+    destroyBehaviors();             // 幂等兜底；正常退出时 Engine 已调用过
 }
 ```
 
@@ -220,7 +221,7 @@ Table::~Table() {
 - 脚本以**非虚继承**方式派生 `MonoBehavior`，因此 `Table` 混入 `Spin`、`Bob` 时会有两份独立的 `MonoBehavior` 子对象；不存在菱形，也不存在多个 `override` 争同一个 final overrider 的问题——每个脚本的虚函数在自己的副本上独立生效。
 - `registerBehavior` 保存的是每个副本的 `MonoBehavior*`；`BasicObject::onUpdate/onRender` 按注册顺序遍历它们，这就是"在物体基类中整合所有 behavior"。
 - `static_cast<Spin*>(this)` 后再隐式转成 `MonoBehavior*` 是唯一的（`Spin` 只有一个 `MonoBehavior` 基类）；**不要**对生成类直接转 `MonoBehavior*`，多 behavior 时会歧义。
-- `onStart` 放在构造末尾、`onDestroy` 放在析构开头：前者保证所有基类已构造完成，后者保证 behavior 子对象尚未销毁。这两个时机 `BasicObject` 自己都无法可靠提供。
+- `onStart` 由 `Engine` 在首帧前调用（此时层级已挂接、`engine()` 有效）；`onDestroy` 由 `Engine` 析构调用（engine 仍有效）。生成类的析构函数只做幂等兜底。
 - `onUpdate/onRender` 与 behavior 同名造成的二义性，由生成类的 `using BasicObject::onUpdate/onRender` 消除；引擎始终通过 `BasicObject*` 调这两个聚合函数。
 
 对象布局（`Table` 挂 `Spin` + `Bob`）：
@@ -236,7 +237,7 @@ Table
 
 两个 `MonoBehavior` 副本彼此独立：`Spin::onUpdate` 只作用于 #1，`Bob::onUpdate` 只作用于 #2；`BasicObject::onUpdate` 按 `behaviors_` 顺序调用两者。
 
-> 已用本机 `g++ 15.2 -std=c++17` 验证：两个 behavior 各自持有独立 `MonoBehavior` 副本、`owner()` 正确、构造时 `onStart`、`onUpdate`/`onRender` 按注册顺序执行、析构时 `onDestroy`，且 `dynamic_cast` 属性基类正常。
+> 已用本机 `g++ 15.2 -std=c++17` 验证：两个 behavior 各自持有独立 `MonoBehavior` 副本、`owner()` 正确、`onStart` 在 Engine 绑定后触发、`onUpdate`/`onRender` 按注册顺序执行、`onDestroy` 在 Engine 析构内触发且不重复，`dynamic_cast` 属性基类正常。
 
 ### 5.4 场景装配类
 
@@ -305,9 +306,12 @@ int main(){
 
 ### 5.6 脚本模型（R3/R4）
 
+> 完整规格（输入、线程、校验、编辑器工作流、测试）见[脚本设计](script-design.md)；本节只保留生成器需要的摘要。
+
 ```cpp
 // src/engine/objects/MonoBehavior.hpp（新增）
 class BasicObject;
+class Engine;
 
 class MonoBehavior {
 public:
@@ -316,6 +320,10 @@ public:
     void setOwner(BasicObject* owner);          // 生成类在构造时调用
     BasicObject* owner() const;
 
+    void setEngine(Engine& engine);             // Engine 绑定时注入
+    void clearEngine();
+    Engine& engine() const;                     // 引用；onStart/onUpdate/onRender/onDestroy 期间有效
+
     virtual void onStart() {}
     virtual void onUpdate(double deltaSeconds) { (void)deltaSeconds; }
     virtual void onRender() {}
@@ -323,6 +331,7 @@ public:
 
 private:
     BasicObject* owner_ = nullptr;
+    Engine* engine_ = nullptr;
 };
 ```
 
@@ -378,10 +387,12 @@ void Spin::onUpdate(double deltaSeconds){
 | 必须在全局命名空间 | 生成代码直接写 `registerProperty(Spin)`；带命名空间会拼不出合法基类名 |
 | 不重名、不得与物体类同名 | 避免 C++ 名字查找歧义与文件冲突 |
 | 脚本不得包含编辑器/ImGui 头 | 生成工程只链接引擎 |
-| v2 只支持 `scripts/*.hpp` 平铺 | 头文件统一 `#include "scripts/<Name>.hpp"` |
+| v2 只支持 `scriptDir/*.hpp` 平铺 | 头文件统一 `#include "<Name>.hpp"`；`scriptDir` 本身是 include 根 |
 | `onRender` 是 CPU 回调 | 每帧渲染前调用，不允许提交 Vulkan 命令；脚本没有设备上下文 |
 
 ### 5.7 behavior 生命周期与调度（引擎侧）
+
+> 完整时间线、输入/线程规则见[脚本设计 §6–§7](script-design.md#6-生命周期与调度)。
 
 `BasicObject` 持有并整合所有 behavior：
 
@@ -393,30 +404,47 @@ public:
     virtual void onUpdate(double deltaSeconds);   // 遍历 behaviors_，按注册顺序
     virtual void onRender();                      // 遍历 behaviors_，按注册顺序
 
+    void attachEngine(Engine& engine);            // Engine 绑定时注入到每个 behavior
+    void detachEngine();
+
+    void startBehaviors();                        // 首帧前由 Engine 调用
+    void destroyBehaviors();                      // 幂等；Engine 析构/对象析构都可调
+
+    template <class T> T* getBehavior();          // 同物体上的脚本互查
+
     std::vector<BasicObject*> const_children;
     std::vector<BasicObject*> dynamic_children;
 
 protected:
     void registerBehavior(MonoBehavior* behavior);
-    void startBehaviors();                        // 按注册顺序 onStart
-    void destroyBehaviors();                      // 按注册顺序 onDestroy
 
 private:
     std::vector<MonoBehavior*> behaviors_;
+    bool behaviorsStarted_ = false;
+    bool behaviorsDestroyed_ = false;
 };
 ```
 
-生成类只在构造/析构里做两件事：
+生成类只做注册（不触发 `onStart`）：
 
 ```text
-构造：setOwner(this) → registerBehavior(...)（按 JSON 顺序）→ startBehaviors()
-析构：destroyBehaviors()
+构造：setOwner(this) → registerBehavior(...)（按 JSON 顺序）
+析构：destroyBehaviors()（幂等兜底）
 ```
 
-引擎按树遍历：
+引擎在生命周期边界统一 start/stop：
 
 ```text
+Engine::Engine:
+    attachEngineRecursive(root) → startBehaviorsRecursive(root)   // onStart，首帧前
+
+Engine::~Engine:
+    destroyBehaviorsRecursive(root)   // onDestroy，engine 仍有效
+    detachEngineRecursive(root)
+    delete impl
+
 update():
+    clearTransientInput()
     glfwPollEvents()
     dt = clamp(now - lastTime, 0, 0.1)
     updateObjects(root, dt)      // 父→子，object->onUpdate(dt)
@@ -427,32 +455,31 @@ render():
     ...
 ```
 
-为什么拆分在生成类与 `BasicObject` 之间：
+为什么这样拆分：
 
-- `onStart` 必须在**所有基类构造完成之后**调用，`BasicObject` 的构造函数做不到（behavior 子对象还没构造好）；
-- `onDestroy` 必须在**behavior 子对象销毁之前**调用，`BasicObject` 的析构函数太晚（behavior 已经析构，指针悬空）；
-- `onUpdate/onRender` 没有这个限制，放在 `BasicObject` 里统一遍历，生成类不需要重复写调度代码——这就是"在物体基类中整合所有 behavior"。
+- `onStart` 需要"层级已挂接 + `engine()` 已绑定"，只能由 `Engine` 在构造末尾触发，物体构造函数做不到；
+- `onDestroy` 必须在 Engine 还活着时执行，所以由 `Engine` 析构统一触发；生成类析构只做幂等兜底；
+- `onUpdate/onRender` 放在 `BasicObject` 里统一遍历，生成类不需要重复写调度代码——这就是"在物体基类中整合所有 behavior"。
 
 补充约束：
 
 - 引擎对每个物体只调用 `BasicObject::onUpdate/onRender`，**不直接接触** `MonoBehavior`；
 - 生成类用 `using BasicObject::onUpdate; using BasicObject::onRender;` 消除与 behavior 成员的同名二义性；引擎始终通过 `BasicObject*` 调用；
 - 不要对生成类做 `static_cast<MonoBehavior*>(obj)`：多 behavior 时会有多个基类副本，转换歧义；按具体脚本类型转换（`dynamic_cast<Spin*>`）才是正确用法；
-- `setSceneRoot` 不重放脚本生命周期：旧树析构时由生成类析构函数自然触发 `onDestroy`，新树在构造时已经 `onStart`；
-- `onStart/onDestroy` 在场景构造/析构期执行：`onStart` 早于 `Engine` 构造，`onDestroy` 晚于 `Engine` 销毁；脚本不得依赖渲染资源或 `Engine` 实例，只能操作对象模型；
-- `onStart` 执行时 `Scene_Main` 的层级装配尚未发生（成员先构造，`Scene_Main` 构造函数体里才挂 `const_children`）；需要父子信息的初始化应推迟到第一次 `onUpdate`；
-- `onDestroy` 执行时对象层级可能已被部分析构（`Scene_Main` 成员按逆序销毁），脚本不要遍历 `children`；
+- `setSceneRoot`（未来）：旧树先 `destroyBehaviors` + detach，新树再 attach + start——生命周期由 Engine 拥有，不依赖对象构造/析构顺序；
+- `onStart` 在首帧前执行：层级已就绪、`engine()` 有效，但尚未轮询输入；
+- `onDestroy` 在 `Engine` 析构内执行：`engine()` 有效、层级完整；场景对象析构时不再回调；
 - `BasicObject` 删除拷贝/移动构造：`behaviors_` 存的是指向自身基类子对象的指针，拷贝后必然悬空；场景对象只能由容器原地持有；
 - 场景对象树必须比 `Engine` 活得久（生成的 `main` 中 `Scene_Main` 先于 `Engine` 声明，析构顺序天然正确）。
 
-> 该模型已用本机 `g++ 15.2 -std=c++17` 做过最小验证：两个 behavior、各自独立的 `MonoBehavior` 副本、`owner()` 正确、构造时 `onStart`、每帧 `onUpdate`/`onRender`、析构时 `onDestroy` 的顺序均符合预期。
+> 该模型已用本机 `g++ 15.2 -std=c++17` 验证：`onStart` 在 Engine 绑定后、首帧前触发，`engine()` 引用有效；`onDestroy` 在 Engine 析构内触发且引擎仍有效；对象析构不重复回调。
 
 ### 5.8 生成策略
 
 - **覆盖式**：`generated/` 是生成器独占目录，头部写明 `DO NOT EDIT`；
 - **原子化**：先写 `<file>.tmp`，再替换；随后按 `.manifest.json` 删除不再生成的文件；
 - **可复现**：固定换行（LF）、固定缩进（4 空格）、固定浮点格式（`%.9g`，整数补 `.0`）、无时间戳；
-- **不碰脚本**：生成器只读 `scripts/`，任何情况下不写入；
+- **不碰脚本**：生成器只读 `scriptDir/`，任何情况下不写入；
 - **校验先行**：命名冲突、脚本缺失、未知 `kind`、重复挂载在写盘前全部报错，避免产出半截工程；
 - **`--check` 模式**：生成到内存并与磁盘比对，供 CI/命令行使用。
 
@@ -501,7 +528,7 @@ while (!engine.shouldClose()) {
 | --- | --- | --- |
 | `HierarchyPanel` | 场景树、选择、拖拽重父级、创建/删除、重命名 | 显示名与类名分开；拖拽只改 `parent` |
 | `InspectorPanel` | Transform、`kind` 对应属性、已挂脚本列表 | 脚本只显示"已挂载"，不显示字段 |
-| `ScriptsPanel` | `scripts/*.hpp` 列表、校验状态、新建脚本 | 类名=文件名；新建同时生成 `.hpp/.cpp` |
+| `ScriptsPanel` | `scriptDir/*.hpp` 列表、校验状态、新建脚本 | 类名=文件名；新建同时生成 `.hpp/.cpp` |
 | `ProjectPanel` | 工程信息、场景列表、生成/构建/运行按钮 | 生成结果计数、最近构建状态 |
 | `ConsolePanel` | 构建输出、生成器日志、运行 stdout/stderr | 按级别着色，错误可复制 |
 | `CodePanel` | 生成文件预览（只读） | 选中物体可跳到其类文件 |
@@ -605,7 +632,7 @@ public:
 | --- | --- | --- | --- |
 | `MonoBehavior` + `BasicObject` 聚合 | 新增 `objects/MonoBehavior.hpp`；`BasicObject` 增加 `behaviors_`/`onUpdate`/`onRender` | R3/R4 的生命周期、`owner()` 与调度 | 中（改基类布局与主循环） |
 | `BasicObject` 生命周期虚函数 | `objects/BasicObject.hpp` | 生成类按顺序调用脚本钩子 | 低（默认空实现） |
-| `Engine` 脚本调度 + dt | `Engine.cpp:804` | `onStart/onUpdate/onDestroy` | 中（改主循环路径） |
+| `Engine` 脚本生命周期 + 调度 | `Engine` 构造/析构、`Engine::update/render` | `attach/start`、`onUpdate/onRender`、`destroy/detach` | 中（改主循环与构造/析构） |
 | `Mesh::sourcePath` | `properties/Mesh.hpp/.cpp` | 生成代码可记录/重放资产 | 低（加载时写入） |
 | 通用原型类 | 新增 `objects/archetypes/*.hpp` | 预览用 `Group/Mesh/Camera/Light` | 低 |
 | `Engine::setSceneRoot` | `Engine.hpp/.cpp` | 切换工程/重建预览时重载纹理、清网格缓存 | 中（需 `vkDeviceWaitIdle` + 重建描述符集） |
@@ -742,7 +769,7 @@ M0/M1 不依赖 ImGui，是当前环境下可以先做的事；M2 起才需要�
 | 每个物体各自 `loadModel`，模型重复加载 | 启动慢/内存高 | 后续在引擎加 `ModelCache`（路径 → 共享几何），生成代码不变 |
 | 脚本无热重载 | 改脚本必须重新编译运行 | v2 明确接受；构建是增量，通常几秒 |
 | 生成类成员名与脚本成员冲突 | C++ 歧义/编译错 | 脚本保持小；生成器预留成员名（`transform/mesh/shader/...`）；文档声明 |
-| 生成文件被手改后覆盖 | 工作丢失 | 文件头警告；`generated/` 加入 `.gitignore`；生成器不碰 `scripts/` |
+| 生成文件被手改后覆盖 | 工作丢失 | 文件头警告；`generated/` 加入 `.gitignore`；生成器不碰 `scriptDir/` |
 | 类名随显示名变化 | 引用/文件 churn | 类名显式存 JSON；重命名物体不改类名，单独"重命名类"命令 |
 | 预览与运行时不一致（脚本） | 认知偏差 | 视口角标"Preview（脚本仅在 Build & Run 生效）" |
 | ImGui 源码缺失 | 编辑器无法构建 | 默认关闭编辑器目标；codegen/CLI 先行；构建报错信息给出目录要求 |

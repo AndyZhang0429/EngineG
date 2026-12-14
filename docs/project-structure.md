@@ -1,13 +1,13 @@
 # EngineG 项目结构设计（v2）
 
-> 状态：v2 草案（2026-12-12）。取代 v1；v1 归档于 [`docs/archive/project-structure-v1.md`](archive/project-structure-v1.md)。
-> 配套：[编辑器设计](editor-design.md) · [生成代码规范](codegen-spec.md)
+> 状态：v2 草案（2026-12-12；脚本部分 2026-12-14 对齐[脚本设计](script-design.md)）。取代 v1；v1 归档于 [`docs/archive/project-structure-v1.md`](archive/project-structure-v1.md)。
+> 配套：[编辑器设计](editor-design.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md)
 > **离线约束：不下载依赖。** 只使用 `3rdparty/` 已有缓存与手工放入的 `external/imgui/`。
 
 ## 1. 设计原则
 
 1. **单仓多目标，边界即目录**：引擎、代码生成器、编辑器、工程目标各自独立；`engineg` 不引用编辑器或 ImGui。
-2. **真源与产物分离**：`project.engineg` / `scene.json` / `scripts/` 是源；`generated/` 是可删可重建的产物。
+2. **真源与产物分离**：`project.engineg` / `scene.json` / `scriptDir/` 是源；`generated/` 是可删可重建的产物。
 3. **代码生成器无 UI 依赖**：`engineg_codegen` 不链接 ImGui/Vulkan，能单独构建、单独测试，是当前环境（无 ImGui、无网络）下最先能落地的一层。
 4. **构建规则集中**：依赖加载、工程目标、着色器、资源拷贝写成 `cmake/` 函数，工程 `CMakeLists.txt` 只有一行。
 5. **每一步都可编译可运行**：不先做"大爆炸重构"；`Engine.cpp` 暂不拆分，按接缝逐步推进（见 §3.2）。
@@ -63,7 +63,9 @@ EngineG/
 │  │  └─ resources/fonts/          # 可选：手工字体（不入库，注意许可）
 │  ├─ tools/codegen/main.cpp       # engineg_codegen 命令行（无 UI）
 │  ├─ tests/                       # engineg_tests（无 UI，自带迷你断言）
-│  └─ test/                        # 现有示例，保留不动
+│  ├─ test/                        # 编辑器前的手写场景/示例
+│  │  ├─ scripts/                  # 手写 behavior 脚本（Spin.hpp/.cpp）
+│  │  └─ objects/                  # 手写物体类
 ├─ templates/
 │  ├─ project/CMakeLists.txt       # 新工程模板（@TARGET@ 占位）
 │  └─ script/behavior.hpp.in/.cpp.in  # 新建脚本模板（@NAME@ 占位）
@@ -71,7 +73,7 @@ EngineG/
 │  └─ demo/
 │     ├─ project.engineg
 │     ├─ scenes/main.scene.json
-│     ├─ scripts/Spin.hpp/.cpp
+│     ├─ scripts/Spin.hpp/.cpp     # 默认 scriptDir；也可指向工程外独立目录
 │     ├─ generated/                # 生成物（.gitignore）
 │     ├─ CMakeLists.txt            # 新建时生成一次
 │     └─ settings/layout.ini       # 运行期生成
@@ -81,6 +83,7 @@ EngineG/
 ├─ docs/
 │  ├─ editor-design.md
 │  ├─ codegen-spec.md
+│  ├─ script-design.md            # 脚本系统唯一规格
 │  ├─ project-structure.md
 │  └─ archive/
 └─ 3rdparty/                       # LibraryLoader 缓存（忽略）
@@ -92,8 +95,8 @@ EngineG/
 
 | 文件 | 内容 | 为什么放引擎 |
 | --- | --- | --- |
-| `objects/MonoBehavior.hpp` | `MonoBehavior`：`owner()`、`onStart/onUpdate/onRender/onDestroy` | 脚本与生成代码都要包含；不含 ImGui/Vulkan |
-| `objects/BasicObject.hpp` | `behaviors_`、`onUpdate/onRender` 聚合、`registerBehavior/startBehaviors/destroyBehaviors` | 生成类只负责注册；调度统一在基类 |
+| `objects/MonoBehavior.hpp` | `MonoBehavior`：`owner()`、`engine()`、`onStart/onUpdate/onRender/onDestroy` | 脚本与生成代码都要包含；不含 ImGui/Vulkan |
+| `objects/BasicObject.hpp` | `behaviors_`、`onUpdate/onRender` 聚合、`registerBehavior/startBehaviors/destroyBehaviors`、`attachEngine` | 生成类只负责注册；调度统一在基类 |
 | `objects/archetypes/GroupObject.hpp` | `class GroupObject : public BasicObject {}` | 编辑器预览需要可实例化的通用物体 |
 | `objects/archetypes/MeshObject.hpp` | `BasicObject + MeshProp + ShaderProp` | 同上 |
 | `objects/archetypes/CameraObject.hpp` | `BasicObject + CameraProp` | 同上 |
@@ -104,7 +107,7 @@ EngineG/
 
 ### 3.2 `Engine.cpp` 拆不拆？
 
-**v2 不拆。** 4221 行的单文件确实大，但当前最重要的是把编辑器闭环跑通；拆分会同时引入"搬迁回归"与"新功能回归"两种风险。
+**v2 不拆。** 5588 行的单文件确实大（含光追），但当前最重要的是把编辑器闭环跑通；拆分会同时引入"搬迁回归"与"新功能回归"两种风险。
 
 只在 `Engine.hpp/.cpp` 加接缝：
 
@@ -114,7 +117,8 @@ EngineG/
 | 渲染上下文 | `const EngineRenderContext& renderContext() const` | ImGui Vulkan 后端 |
 | UI 回调 | `setUiOverlay(UiOverlay, void*)` | 在合成 pass 内画 ImGui |
 | 场景切换 | `void setSceneRoot(BasicObject*)` | 打开工程/重建预览时重载资源 |
-| 脚本调度 | `update()` 内部加 dt + tick | 运行生成工程时驱动脚本 |
+| 脚本生命周期 | 构造末尾 `attachEngine + startBehaviors`；析构内 `destroyBehaviors + detachEngine` | `onStart` 首帧前、`onDestroy` 时 engine 有效；详见[脚本设计](script-design.md) |
+| 脚本调度 | `updateObjects(recurse, dt)` / `renderObjects(recurse)` | 驱动 `BasicObject::onUpdate/onRender` |
 
 > 链接可见性：`Engine.hpp` 的 `EngineRenderContext` 暴露 `VkInstance/VkDevice/...`，因此 `engineg` 对 `vulkan`（以及 `glfw`/`glm`）的链接要从 `PRIVATE` 改为 `PUBLIC`，否则工程目标包含 `Engine.hpp` 时找不到 Vulkan 头。`assimp/stb/nlohmann_json` 仍保持 `PRIVATE`。
 
@@ -131,7 +135,7 @@ EngineG/
 ### 4.1 职责
 
 ```text
-读取 project.engineg + scene.json + scripts/*.hpp
+读取 project.engineg + scene.json + <scriptDir>/*.hpp
   → 校验（命名/父子/引用）
   → 生成 generated/**（字符串）
   → 原子写 + manifest
@@ -291,9 +295,16 @@ endif()
 
 ```cmake
 function(engineg_define_project target)
+    # 第二个参数可选：脚本目录（默认 <project>/scripts，可指向工程外）
+    if(ARGC GREATER 1)
+        set(_script_dir "${ARGV1}")
+    else()
+        set(_script_dir "${CMAKE_CURRENT_SOURCE_DIR}/scripts")
+    endif()
+
     file(GLOB_RECURSE _sources CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/generated/*.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/*.cpp")
+        "${_script_dir}/*.cpp")
 
     if(NOT _sources)
         message(STATUS "engineg_define_project(${target}): no sources yet; target skipped")
@@ -302,6 +313,7 @@ function(engineg_define_project target)
 
     add_executable(${target} ${_sources})
     target_include_directories(${target} PRIVATE
+        "${_script_dir}"                 # 生成代码写 #include "Spin.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/generated")
     target_link_libraries(${target} PRIVATE engineg)
@@ -315,15 +327,18 @@ function(engineg_define_project target)
 endfunction()
 ```
 
-`projects/demo/CMakeLists.txt`（新建工程时写入一次，之后不覆盖）：
+`projects/demo/CMakeLists.txt`（新建工程时写入一次，之后不覆盖；脚本目录可指向工程外）：
 
 ```cmake
-engineg_define_project(Demo)
+set(DEMO_SCRIPT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/scripts")
+# 共享脚本示例：set(DEMO_SCRIPT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../SharedScripts")
+engineg_define_project(Demo "${DEMO_SCRIPT_DIR}")
 ```
 
 - `CONFIGURE_DEPENDS` 让新增/删除生成文件在构建时被感知（MinGW Makefiles 也支持）；
 - 没有生成物时跳过目标，避免首次 configure 因空源列表失败；
 - 目标名必须与 `project.engineg` 的 `target` 一致，编辑器按它构建；
+- `scriptDir` 可由 `project.engineg` 指定，编辑器生成/更新工程 CMakeLists 时写入解析后的绝对或相对路径；
 - 输出目录沿用顶层 `CMAKE_RUNTIME_OUTPUT_DIRECTORY`（`bin/`），所以所有工程 exe 都在 `bin/`。
 
 ### 5.4 着色器构建
@@ -368,10 +383,10 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 ```text
 projects/Demo/
-├─ project.engineg
-├─ CMakeLists.txt              # 一次性生成
+├─ project.engineg              # 含 "scriptDir": "scripts" 或 "../SharedScripts"
+├─ CMakeLists.txt              # 一次性生成（写入解析后的 scriptDir）
 ├─ scenes/main.scene.json
-├─ scripts/Spin.hpp/.cpp
+├─ scripts/Spin.hpp/.cpp       # 默认 scriptDir；也可放在工程外
 ├─ generated/                  # 生成物，.gitignore
 ├─ settings/layout.ini         # 运行期生成
 └─ logs/                       # 运行期生成（可选）
@@ -379,7 +394,7 @@ projects/Demo/
 
 ### 7.2 规则
 
-- 路径一律相对工程根、`/` 分隔；
+- 路径一律相对工程根、`/` 分隔；`scriptDir` 允许 `../SharedScripts` 这类工程外相对路径（绝对路径也可，但只写进工程 CMake，不写进生成代码）；
 - 生成器只写 `generated/`；编辑器只写 `project.engineg`、`scenes/`、`settings/`；
 - 脚本由用户编辑，编辑器只新建不覆盖；
 - 工程目标名与工程名解耦（`target` 字段），避免中文/空格进入 CMake 目标名；
@@ -467,7 +482,7 @@ S1–S4 不需要 ImGui，是当前环境下可以立即验证的部分；S5 起
 | --- | --- |
 | 命名 sanitize | 中文/空格/关键字/数字开头 → 合法且唯一 |
 | 场景校验 | 多根、环、悬空 parent、重复 id/class 均报错 |
-| behavior 生命周期 | 两个 behavior 的 `onStart/onUpdate/onRender/onDestroy` 顺序与 `owner()` 正确 |
+| behavior 生命周期 | `onStart` 首帧前、`onDestroy` 在 Engine 析构内；顺序、`owner()`、`engine()` 正确 |
 | 脚本校验 | 文件名/类名不匹配、重复大小写、保留名均报错 |
 | 生成 golden | `projects/demo` 生成结果与 `tests/golden/` 一致 |
 | `--check` | 磁盘最新 → 0；改动后 → 1 |

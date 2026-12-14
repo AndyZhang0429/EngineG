@@ -1,6 +1,7 @@
 #ifndef OBJECT_BASICOBJECT_HPP
 #define OBJECT_BASICOBJECT_HPP
 
+#include "MonoBehavior.hpp"
 #include "properties/Transform.hpp"
 
 #include <cstdint>
@@ -8,15 +9,54 @@
 
 #define registerProperty(prop) virtual public prop
 
+class Engine;
+
 class BasicObject :
     registerProperty(TransformProp)
 {
     public:
+        BasicObject() = default;
         virtual ~BasicObject() = default;
+
+        BasicObject(const BasicObject&) = delete;
+        BasicObject& operator=(const BasicObject&) = delete;
+        BasicObject(BasicObject&&) = delete;
+        BasicObject& operator=(BasicObject&&) = delete;
+
+        // Aggregate all mounted behaviors in registration order.
+        virtual void onUpdate(double deltaSeconds);
+        virtual void onRender();
+
+        void attachEngine(Engine& engine);
+        void detachEngine();
+
+        // Idempotent lifecycle entry points. Engine starts behaviors before the
+        // first frame and destroys them while the engine is still alive.
+        void startBehaviors();
+        void destroyBehaviors();
+
+        template <class T>
+        T* getBehavior(){
+            for(MonoBehavior* behavior : behaviors_){
+                if(T* typed = dynamic_cast<T*>(behavior)){
+                    return typed;
+                }
+            }
+
+            return nullptr;
+        }
 
         // Children are borrowed, not owned. The engine only reads these lists.
         std::vector<BasicObject*> const_children = {};
         std::vector<BasicObject*> dynamic_children = {};
+
+    protected:
+        void registerBehavior(MonoBehavior* behavior);
+
+    private:
+        std::vector<MonoBehavior*> behaviors_;
+        bool behaviorsStarted_ = false;
+        bool behaviorsDestroyed_ = false;
 };
 
 #endif
