@@ -3,8 +3,11 @@
 
 #include <mutex>
 #include <string>
+#include <vector>
 
 class BasicObject;
+class BasicObject2D;
+class Pipe;
 
 struct MouseState {
     double x = 0.0;
@@ -44,16 +47,23 @@ class Engine {
         // MeshMaterial albedo textures when available. Every LightProp contributes
         // to lighting; overlapping camera views are undefined.
         Engine(BasicObject* rootObject, int width = 1280, int height = 720, const std::string& title = "EngineG");
+        // Adds an independent 2D hierarchy. A 2D Canvas can bind a 3D camera
+        // and renders that camera into its Transform2D rectangle.
+        Engine(
+            BasicObject* rootObject,
+            BasicObject2D* root2D,
+            int width = 1280,
+            int height = 720,
+            const std::string& title = "EngineG"
+        );
         ~Engine();
 
         Engine(const Engine&) = delete;
         Engine& operator=(const Engine&) = delete;
 
-        // false: raster pipeline, true: ray-tracing pipeline.
-        // The value is sampled once per render(); a change switches pipelines.
-        bool rayTracing = false;
-        // Enables 2x2 subpixel rays in the compute ray tracer.
-        bool rayTracingSupersampling = false;
+        // Renderer selection lives on Camera (rayTracing / supersampling).
+        // Both raster and ray-tracing pipelines are created at engine startup.
+        bool rayTracingAvailable() const;
 
         bool shouldClose() const;
         // Pumps window events and advances one variable-delta logic step.
@@ -64,24 +74,14 @@ class Engine {
         void render();
         BasicObject* rootObject() const;
 
-        void setRayTracingEnabled(bool enabled);
-        bool rayTracingEnabled() const;
-        bool rayTracingAvailable() const;
+        // Pipes discovered in the scene plus any pipes registered by the user.
+        std::vector<Pipe*> pipes;
 
         bool isKeyDown(Key key) const;
         bool isKeyPressed(Key key) const;
         bool isMouseButtonDown(MouseButton button) const;
         bool isMouseButtonPressed(MouseButton button) const;
         const MouseState& mouseState() const;
-
-        // Runs scene mutations under the same lock used by render().
-        // Any transform/material/tree mutation that can run concurrently with
-        // rendering must happen inside this callback.
-        template<typename Function>
-        void updateScene(Function&& function){
-            std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
-            function();
-        }
 
     private:
         class Impl;

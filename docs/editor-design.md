@@ -1,785 +1,271 @@
-# EngineG 编辑器设计（v2）
+# EngineG 编辑器设计（v4）
 
-> 状态：v2 草案（2026-12-12；脚本部分 2026-12-14 更新）。取代 v1；v1 归档于 [`docs/archive/editor-design-v1.md`](archive/editor-design-v1.md)。
-> 配套文档：[项目结构设计](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md)
-> 代码基线：`src/engine/Engine.cpp` 5588 行（2026-12-14，含光追/输入/`sceneMutex_`）；脚本系统以[脚本设计](script-design.md)为准。
-> **硬约束：不下载任何依赖。** 本文所有方案只使用仓库内已有内容；ImGui 源码由使用者手工放入 `external/imgui/`。
+> 状态：v4 草案（2026-12-15）。取代 v3（[归档](archive/editor-design-v3.md)）。
+> 配套：[项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md)
+> 本版变化：**没有 scene 概念**；物体与引擎状态在 `Objects/`；`Assets/Scripts` 放脚本；`Generated/` 是生成的类与 `EngineState`；编辑器发行版自带 `engineg.dll` SDK；支持工程 zip 导出/导入。
 
-## 1. 一句话架构
+## 1. 结论摘要
 
-EngineG 编辑器不是"在编辑器里播放场景"，而是**把工程编译成 C++ 再运行**：
+编辑器仍是**代码生成型**，工程由三块组成：
 
 ```text
-project.engineg
-scenes/*.scene.json          ← 编辑器编辑的真源（JSON）
-scriptDir/<Name>.hpp/.cpp    ← 手写脚本（behavior，类名 = 文件名词干；目录可在工程外）
-        │
-        │  CodeGenerator（纯文件、无 ImGui / 无 Vulkan 依赖）
+Objects/                 # 真源：engine.json（引擎状态）+ <id>.json（物体）
+data.json                # 工程属性：name / target / window
+Assets/                  # Images / Scripts / Models / Shaders / ...
+        │  编辑器编辑
         ▼
-generated/objects/<Class>.hpp|.cpp   ← 场景里每个物体一个类
-generated/<Scene>.hpp|.cpp           ← 层级装配
-generated/main.cpp                   ← 工程主函数
-        │
-        │  CMake（顶层构建树，现有依赖缓存）
-        ▼
-bin/<Project>.exe  ← Engine + 生成的类 + 脚本，直接运行
+Generated/               # Classes/<Class>.cpp + EngineState.cpp + main.cpp
+        ▼  SDK（engineg.dll）编译
+Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 ```
 
-编辑器内的 3D 视口只是一个**预览镜像**（通用物体、不跑脚本）；脚本的真实行为只在 `Build & Run` 之后出现。这是"代码即运行时"架构的直接结果，不是缺陷。
-
-## 2. 需求（已确认）
-
-| # | 需求 | 设计落点 |
-| --- | --- | --- |
-| R1 | 场景中每个物体自动生成一个类，编译运行 | `generated/objects/<Class>.hpp/.cpp`，类名 = 文件名，继承 `BasicObject` 与所需属性类 |
-| R2 | 每个工程自动生成主函数 | `generated/main.cpp`：构造场景 → `Engine` → 主循环 |
-| R3 | 外挂脚本以 `.hpp/.cpp` 对加入，作为 behavior 类，类名 = 文件名 | `scriptDir/<Name>.hpp/.cpp`（可在工程外）；脚本继承 `MonoBehavior`；扫描目录即可列出脚本，无需解析 C++ |
-| R4 | 挂载脚本时生成的类继承该脚本 | 生成 `registerProperty(<Name>)`；脚本非虚继承 `MonoBehavior`，生成类只负责注册；`Engine` 在首帧前/析构时触发 `onStart/onDestroy`，`BasicObject` 遍历 `onUpdate/onRender` |
-| R5 | 编辑器使用 ImGui | 编辑器宿主窗口 + 停靠面板；引擎只提供接缝，不链接 ImGui |
-| R6 | 不下载依赖 | ImGui 手工放入；字体用系统回退；构建复用本地包缓存 |
-
-由 R1–R4 推出的三个基本事实：
-
-1. **生成代码是构建产物，不是真源。** 真源是 JSON + 脚本源码；重新生成可以完全覆盖 `generated/`，绝不覆盖 `scripts/`。
-2. **类名与文件名是接口。** 脚本靠"文件名 = 类名"被免解析地发现；物体类也遵守同一规则，生成器只需做字符串处理。
-3. **编辑器不能预览脚本。** 脚本是编译期混入的 C++ 类型，编辑器进程无法在运行期凭空实例化它们；要看到脚本行为必须重新编译运行。
-
-## 3. 现状与约束
-
-### 3.1 与代码生成直接相关的现状
-
-| 现状 | 位置 | 影响 |
-| --- | --- | --- |
-| `registerProperty(prop)` 展开为 `virtual public prop` | `objects/BasicObject.hpp` | R4 可直接复用；脚本天然是虚基类混入 |
-| `BasicObject` 固定虚继承 `TransformProp`，子节点为借用指针 | 同上 | 生成的类只需追加属性基类；层级装配就是填 `const_children` |
-| `Engine` 只接收 `BasicObject* root`，无场景加载器 | `Engine.hpp` | 生成 `main` 直接构造对象树即可运行，不需要运行时序列化 |
-| `Engine::update()` 只处理输入/事件，没有 dt 与对象回调 | `Engine::update` | 需要引擎补 dt 与对象的 `onUpdate/onRender` 遍历（behavior 生命周期在生成类里） |
-| 已有输入 API 与 `sceneMutex_` | `Engine.hpp` | 脚本通过 `engine()` 读输入；`onUpdate/onRender` 回调天然在场景锁内 |
-| `Mesh` 无源文件路径，`loadModel` 只填几何 | `properties/Mesh.hpp` | 生成代码无法记录/重放资产引用；需补 `sourcePath` |
-| 网格缓存按 `BasicObject*` 只上传一次，材质烘焙进 GPU 数据 | `ensureMesh` | 编辑材质/换模型不会生效；预览需要失效机制 |
-| 纹理在启动时一次性加载，最多 16 张 | `loadTextures` | 打开另一个工程/重建预览需要资源重载接口 |
-| 着色器索引在渲染时惰性解析 | `resolveShaderIndex` | 生成代码只写 `shader.configFile` 即可，天然适配 |
-| 多相机按顺序全视口渲染，重叠未定义 | `recordCommandBuffer` | 预览里只能有一个相机（编辑器相机），场景相机不参与预览 |
-| `Camera::screenPosition` 未被使用 | `Camera.hpp` | 不能做分屏；本设计不依赖它 |
-
-### 3.2 编辑器缺什么
-
-- 没有工程/场景概念，没有稳定 ID、名称、显示层级；
-- 没有"物体类型"的注册机制（属性是编译期固定的虚基类）；
-- 没有构建、运行、日志捕获能力；
-- 没有 ImGui，也没有任何 UI 宿主；
-- 没有生成代码的命名、模板、校验与原子写入机制。
-
-### 3.3 可复用
-
-- `registerProperty` 的虚继承组合模型：脚本类按 `virtual public` 混入生成类，而脚本内部**非虚**继承 `MonoBehavior`，正好满足"每个 behavior 一份基类副本"；
-- LibraryLoader 的本地包缓存（Vulkan/GLFW/glm/assimp/nlohmann_json 均已在 `3rdparty/`）；
-- 现有 CMake 的着色器构建、`bin/` 输出、DLL 拷贝；
-- `Engine` 的帧循环与场景遍历。
-
-## 4. 总体架构
-
-### 4.1 分层
-
-```text
-┌──────────────────────────────────────────────────────────────┐
-│ engineg_editor（ImGui 宿主）                                  │
-│  EditorApp · Panels · PreviewScene · CommandStack · Builder   │
-└───────────────┬──────────────────────────────┬───────────────┘
-                │ 只读工程模型 / 触发生成        │ 复用引擎渲染
-┌───────────────▼──────────────┐   ┌───────────▼───────────────┐
-│ engineg_codegen（静态库）     │   │ engineg（引擎）            │
-│  ProjectModel · SceneModel   │   │  Engine · BasicObject      │
-│  NameMangler · CodeGenerator │   │  properties · MonoBehavior │
-│  无 ImGui / 无 Vulkan         │   │  （不链接 ImGui）          │
-└──────────────────────────────┘   └───────────────────────────┘
-```
-
-### 4.2 依赖规则
-
-1. `engineg_codegen` 只依赖标准库与 `nlohmann_json`；**不依赖引擎、ImGui、Vulkan**，因此可以独立编译、独立测试，也可以在无 GPU 的机器上跑；
-2. `engineg` 不出现 `#include <imgui.h>`，不出现 `editor/` 头文件；
-3. `engineg_editor` 依赖 `engineg` + `engineg_codegen` + ImGui 后端；
-4. 生成的工程目标只依赖 `engineg`，**不依赖编辑器，也不依赖 codegen**（生成物已落盘）；
-5. 脚本只依赖 `engineg` 的公共头（`MonoBehavior.hpp`、`Engine.hpp`、属性头），不得包含编辑器/ImGui 头，也不得使用 Vulkan 类型。
-
-### 4.3 进程模型
-
-| 动作 | 进程 | 说明 |
-| --- | --- | --- |
-| 编辑/预览 | 编辑器进程 | 内嵌一个 `Engine` 实例显示预览 |
-| 生成 | 编辑器进程内 | 纯文件写入，无外部进程 |
-| 构建 | 子进程 `cmake --build` | 同一构建树，复用已配置的依赖 |
-| 运行 | 子进程 `bin/<Project>.exe` | 独立窗口；编辑器继续运行，可随时停止 |
-| 代码生成校验（CI） | `engineg_codegen --check` | 不启动编辑器 |
-
-### 4.4 真源与产物边界
-
-| 路径 | 归属 | 是否手改 | 是否入库 |
-| --- | --- | --- | --- |
-| `projects/<P>/project.engineg` | 编辑器保存 | 可读，不建议手改 | 是 |
-| `projects/<P>/scenes/*.scene.json` | 编辑器保存 | 可读，不建议手改 | 是 |
-| `projects/<P>/<scriptDir>/*.hpp/.cpp` | 用户 | **是** | 是 |
-| `projects/<P>/generated/**` | 生成器 | **否**（会被覆盖） | 否（`.gitignore`） |
-| `projects/<P>/CMakeLists.txt` | 新建工程时生成一次 | 可改 | 是 |
-| `bin/<Project>.exe` | 构建 | — | 否 |
-
-## 5. 代码生成模型（核心）
-
-> 模板、命名算法、JSON 字段与逐行示例见[生成代码规范](codegen-spec.md)。本节只讲模型与决策。
-
-### 5.1 输入
-
-- `project.engineg`：工程名、目标名、起始场景、窗口参数；
-- `scenes/<name>.scene.json`：物体数组（`id/name/parent/class/kind/transform/属性/scripts`）；
-- `scriptDir/*.hpp`：已存在脚本的文件名（= 类名），用于校验挂载引用。
-
-### 5.2 输出
-
-```text
-generated/
-├─ objects/
-│  ├─ SceneRoot.hpp/.cpp
-│  ├─ Table.hpp/.cpp
-│  ├─ MainCamera.hpp/.cpp
-│  └─ Sun.hpp/.cpp
-├─ Scene_Main.hpp/.cpp
-├─ main.cpp
-└─ .manifest.json          # 生成器拥有的文件清单（用于清理陈旧文件）
-```
-
-- 每个物体一个 `.hpp/.cpp`，类名 = 文件名（与脚本规则一致，降低认知负担）；
-- 每个场景一个装配类 `Scene_<Name>`；
-- 每个工程一个 `main.cpp`（R2）；
-- 文件头固定 `// AUTO-GENERATED ... DO NOT EDIT`，不含时间戳/机器路径，保证可复现。
-
-### 5.3 物体类：按 `kind` 组合基类
-
-| `kind` | 生成基类 | 说明 |
-| --- | --- | --- |
-| `group` | 仅 `BasicObject` | 空节点/容器 |
-| `mesh` | `+ registerProperty(MeshProp)`, `+ registerProperty(ShaderProp)` | 网格 + 着色器配置 |
-| `camera` | `+ registerProperty(CameraProp)` | 相机 |
-| `light` | `+ registerProperty(LightProp)` | 方向光/点光 |
-
-属性值**写进构造函数**，不写进 `main`：类名与数值一一对应，生成文件可读、可 diff；场景装配类只负责挂父子关系。
-
-```cpp
-// generated/objects/Table.hpp（节选）
-#pragma once
-#include <engine/objects/BasicObject.hpp>
-#include <engine/objects/properties/Mesh.hpp>
-#include <engine/objects/properties/Shader.hpp>
-#include "Spin.hpp"
-
-class Table final :
-    public BasicObject,
-    registerProperty(MeshProp),
-    registerProperty(ShaderProp),
-    registerProperty(Spin)          // R4：挂载脚本 = 继承脚本类
-{
-public:
-    // behavior 基类也带 onUpdate/onRender；using 让类上的调用指向 BasicObject 的聚合实现
-    using BasicObject::onUpdate;
-    using BasicObject::onRender;
-
-    Table();
-    ~Table() override;
-};
-```
-
-```cpp
-// generated/objects/Table.cpp（节选）
-#include "objects/Table.hpp"
-
-Table::Table() {
-    transform.translate = {0.0, 0.0, 0.0};
-    transform.rotate    = {0.0, 0.0, 0.0, 1.0};
-    transform.scale     = {1.0, 1.0, 1.0};
-
-    mesh.sourcePath = "table_scene/table_scene.obj";
-    mesh.loadModel(mesh.sourcePath);
-    mesh.color = {1.0, 1.0, 1.0};
-
-    shader.configFile = "mesh.json";
-
-    // 注册 behavior：按 JSON 中的挂载顺序
-    Spin* spin = static_cast<Spin*>(this);
-    spin->setOwner(this);
-    registerBehavior(spin);
-
-    // 不在这里调用 onStart：Engine 在首帧前统一 startBehaviors()
-}
-
-Table::~Table() {
-    destroyBehaviors();             // 幂等兜底；正常退出时 Engine 已调用过
-}
-```
-
-**为什么这样设计（关键是"每个 behavior 持有一份基类副本"）：**
-
-- 脚本以**非虚继承**方式派生 `MonoBehavior`，因此 `Table` 混入 `Spin`、`Bob` 时会有两份独立的 `MonoBehavior` 子对象；不存在菱形，也不存在多个 `override` 争同一个 final overrider 的问题——每个脚本的虚函数在自己的副本上独立生效。
-- `registerBehavior` 保存的是每个副本的 `MonoBehavior*`；`BasicObject::onUpdate/onRender` 按注册顺序遍历它们，这就是"在物体基类中整合所有 behavior"。
-- `static_cast<Spin*>(this)` 后再隐式转成 `MonoBehavior*` 是唯一的（`Spin` 只有一个 `MonoBehavior` 基类）；**不要**对生成类直接转 `MonoBehavior*`，多 behavior 时会歧义。
-- `onStart` 由 `Engine` 在首帧前调用（此时层级已挂接、`engine()` 有效）；`onDestroy` 由 `Engine` 析构调用（engine 仍有效）。生成类的析构函数只做幂等兜底。
-- `onUpdate/onRender` 与 behavior 同名造成的二义性，由生成类的 `using BasicObject::onUpdate/onRender` 消除；引擎始终通过 `BasicObject*` 调这两个聚合函数。
-
-对象布局（`Table` 挂 `Spin` + `Bob`）：
-
-```text
-Table
-├─ BasicObject        transform、children、behaviors_ = [&spinMB, &bobMB]
-├─ virtual MeshProp
-├─ virtual ShaderProp
-├─ virtual Spin   ──► MonoBehavior #1（Spin 的副本）
-└─ virtual Bob    ──► MonoBehavior #2（Bob 的副本）
-```
-
-两个 `MonoBehavior` 副本彼此独立：`Spin::onUpdate` 只作用于 #1，`Bob::onUpdate` 只作用于 #2；`BasicObject::onUpdate` 按 `behaviors_` 顺序调用两者。
-
-> 已用本机 `g++ 15.2 -std=c++17` 验证：两个 behavior 各自持有独立 `MonoBehavior` 副本、`owner()` 正确、`onStart` 在 Engine 绑定后触发、`onUpdate`/`onRender` 按注册顺序执行、`onDestroy` 在 Engine 析构内触发且不重复，`dynamic_cast` 属性基类正常。
-
-### 5.4 场景装配类
-
-```cpp
-// generated/Scene_Main.hpp
-#pragma once
-#include <engine/objects/BasicObject.hpp>
-#include "objects/SceneRoot.hpp"
-#include "objects/Table.hpp"
-#include "objects/MainCamera.hpp"
-#include "objects/Sun.hpp"
-
-class Scene_Main {
-public:
-    Scene_Main();
-    BasicObject* root() { return &root_; }
-private:
-    SceneRoot root_;
-    MainCamera mainCamera_;
-    Sun sun_;
-    Table table_;
-};
-```
-
-```cpp
-// generated/Scene_Main.cpp
-#include "Scene_Main.hpp"
-
-Scene_Main::Scene_Main(){
-    root_.const_children.push_back(&mainCamera_);
-    root_.const_children.push_back(&sun_);
-    root_.const_children.push_back(&table_);
-}
-```
-
-成员声明顺序 = 场景 DFS 顺序；`const_children` 的追加顺序 = 同一层级的显示/渲染顺序。
-
-### 5.5 生成的 main（R2）
-
-```cpp
-// generated/main.cpp
-#include "Scene_Main.hpp"
-#include <engine/Engine.hpp>
-#include <cstdio>
-#include <exception>
-
-int main(){
-    try{
-        Scene_Main scene;
-        Engine engine(scene.root(), 1600, 900, "Demo");
-        while(!engine.shouldClose()){
-            engine.update();
-            engine.render();
-        }
-    }catch(const std::exception& exception){
-        std::fprintf(stderr, "Demo: %s\n", exception.what());
-        return 1;
-    }
-    return 0;
-}
-```
-
-- 窗口参数来自 `project.engineg`；
-- 异常照现有 `src/test/main.cpp` 的风格捕获并返回非 0；
-- 只生成一个 `main.cpp`；多场景时生成多个 `Scene_*`，`main` 只实例化 `startScene`。
-
-### 5.6 脚本模型（R3/R4）
-
-> 完整规格（输入、线程、校验、编辑器工作流、测试）见[脚本设计](script-design.md)；本节只保留生成器需要的摘要。
-
-```cpp
-// src/engine/objects/MonoBehavior.hpp（新增）
-class BasicObject;
-class Engine;
-
-class MonoBehavior {
-public:
-    virtual ~MonoBehavior() = default;
-
-    void setOwner(BasicObject* owner);          // 生成类在构造时调用
-    BasicObject* owner() const;
-
-    void setEngine(Engine& engine);             // Engine 绑定时注入
-    void clearEngine();
-    Engine& engine() const;                     // 引用；onStart/onUpdate/onRender/onDestroy 期间有效
-
-    virtual void onStart() {}
-    virtual void onUpdate(double deltaSeconds) { (void)deltaSeconds; }
-    virtual void onRender() {}
-    virtual void onDestroy() {}
-
-private:
-    BasicObject* owner_ = nullptr;
-    Engine* engine_ = nullptr;
-};
-```
-
-用户脚本（类名必须 = 文件名）：
-
-```cpp
-// projects/Demo/scripts/Spin.hpp
-#pragma once
-#include <engine/objects/MonoBehavior.hpp>
-
-class Spin : public MonoBehavior {   // 非虚继承：每个 behavior 一份 MonoBehavior 副本
-public:
-    Spin() = default;
-
-    void onStart() override;
-    void onUpdate(double deltaSeconds) override;
-    void onRender() override;
-    void onDestroy() override;
-};
-```
-
-```cpp
-// projects/Demo/scripts/Spin.cpp
-#include "Spin.hpp"
-
-#include <engine/objects/BasicObject.hpp>
-
-void Spin::onStart() {}
-
-void Spin::onRender() {}
-
-void Spin::onDestroy() {}
-
-void Spin::onUpdate(double deltaSeconds){
-    auto* host = dynamic_cast<TransformProp*>(owner());
-    if(host == nullptr){
-        return;
-    }
-
-    // 占位示例：让宿主物体缓慢上升
-    host->transform.translate.y += deltaSeconds * 0.1;
-}
-```
-
-规则与理由：
-
-| 规则 | 理由 |
+- 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，工程属性（name/target/window）在根 `data.json`；
+- 每个物体生成一个类（3D `BasicObject` / 2D `BasicObject2D`），`EngineState` 持有全部物体实例与 `GraphicPipe`；
+- 脚本在 `Assets/Scripts`，3D 继承 `MonoBehavior`、2D 继承 `MonoBehavior2D`；
+- 模型支持 `.egm` 与**非 egm** 导入（glTF/FBX/OBJ/PMX…）；骨骼/蒙皮/动画作为 v4 设计的一部分（`AnimatorProp`、蒙皮渲染，实现分阶段）；
+- 编辑器预览不跑脚本，`Build & Run` 运行 `Bin/<target>.exe`；
+- 工程不依赖 EngineG 源码树，使用编辑器随附 SDK 编译；支持 `.engineg.zip` 导出；导入总是新建工程到新文件夹；
+- 编辑器**默认不打开任何工程**，启动显示 Welcome；无工程时构建/预览/运行禁用。
+
+## 2. 当前引擎现状（设计约束）
+
+| 现状 | 对编辑器的影响 |
 | --- | --- |
-| 类名 = 文件名词干 | 编辑器只扫目录、不解析 C++，挂载列表 = 文件列表 |
-| **非虚**继承 `public MonoBehavior` | 每个 behavior 各自持有一份基类副本；多 behavior 不形成菱形，也没有 final overrider 冲突 |
-| 不得 `final` | 生成类还要继承脚本类 |
-| 必须有默认构造函数 | 生成类只写 `registerProperty(Name)`，无法传参（v2） |
-| 必须在全局命名空间 | 生成代码直接写 `registerProperty(Spin)`；带命名空间会拼不出合法基类名 |
-| 不重名、不得与物体类同名 | 避免 C++ 名字查找歧义与文件冲突 |
-| 脚本不得包含编辑器/ImGui 头 | 生成工程只链接引擎 |
-| v2 只支持 `scriptDir/*.hpp` 平铺 | 头文件统一 `#include "<Name>.hpp"`；`scriptDir` 本身是 include 根 |
-| `onRender` 是 CPU 回调 | 每帧渲染前调用，不允许提交 Vulkan 命令；脚本没有设备上下文 |
+| `Engine` 接收 3D 根与 2D 根；`BasicObject`/`BasicObject2D` 两个对象基类 | 工程需要 3D、2D 各一个根；物体按 world 分两类生成 |
+| 2D：`Transform2D`、`Rect2DProp`、`CanvasProp`；`GraphicPipe` 绑定 3D 相机与 2D Canvas | Objects 里记录物体；EngineState 生成 pipe 成员与绑定；编辑器需要 Pipes 面板 |
+| 一个 pipe 的输入/输出各只有一个；Canvas 的 z 只与 Canvas 比较、Rect 的 z 只与 Rect 比较，Rect 始终盖在 Canvas 上 | 校验一对一、重复 z、未绑定 pipe |
+| 相机 `rayTracing`/`rayTracingSupersampling` 为每相机字段（超采样为**正整数**：1=关闭，2=2×2）；引擎用排序后首个相机决定本帧模式 | 校验相机设置一致，超采样必须为 ≥1 的整数 |
+| `MonoBehavior`/`MonoBehavior2D` 已实现 `onStart/onUpdate/onReversedUpdate/onRender/onReversedRender/onDestroy`；Engine 拥有 attach/start/destroy/detach | 生成类只注册 behavior；脚本在首帧前 `onStart`、Engine 析构内 `onDestroy` |
+| `Engine::update(dt)` 锁 `sceneMutex_` 并驱动 3D+2D；`render()` 锁内执行 `onRender`/收集后释放 | 编辑器单线程；生成工程沿用 `src/test/main.cpp` 双线程 |
+| 引擎当前静态库 `engineg`；资源查找从 cwd 向上找 `assets/...` | 需改为共享库导出 + SDK；需要资产根设置（`Assets/`） |
+| `ModelLoader` 支持 `.egm` 与 assimp 非 egm 模型，但 `Mesh` 尚无骨骼/蒙皮/动画数据 | 需增加骨骼、蒙皮与动画片段加载；`AnimatorProp` 与蒙皮渲染待设计实现 |
+| Engine 尚无 window/renderContext/UiOverlay/root2D/资产重载接口 | 编辑器要补接缝（§12） |
+| `Engine` 没有公开 `updateScene`/加锁接口 | 脚本不能从旁路线程改物体树；Editor 单线程，无并发 |
+| 仓库根 `scripts/` 为 Python；`src/test/scripts/` 为编辑器前脚本 | 工程脚本固定 `Assets/Scripts/` |
 
-### 5.7 behavior 生命周期与调度（引擎侧）
+## 3. 工程模型（真源）
 
-> 完整时间线、输入/线程规则见[脚本设计 §6–§7](script-design.md#6-生命周期与调度)。
+- 工程根判据：`data.json` 与 `Objects/engine.json` 存在；
+- **没有 scene 概念**：没有 scene 文件、没有 Scene 类、没有场景切换；工程 = 一组物体 + 引擎状态；
+- 根 `data.json`：`format/version/name/target/window`，格式版本 1；
+- `Objects/engine.json`：`format/version/roots{world3D,ui2D}/pipes[]`，格式版本 1；`pipes` 只定义 pipe 资源（id、尺寸，**没有名字**），**不存绑定**；
+- `Objects/<id>.json`：`id/name/class/world/parent/children/transform/transform2D/props/behavior`；
+- `roots` 指向 3D、2D 各一个根物体；`children` 决定顺序；根 `parent=0`；
+- **没有 `kind`**：`props` 是属性对象（`mesh/shader/camera/light/graphicPipeInput/animator/rect/canvas` 等键），物体能力由 props 集合决定；`behavior` 是脚本路径数组（如 `Assets/Scripts/CameraOrbit`）；`class` 是必需的物品类名；
+- 模型可含骨骼/蒙皮/动画 clip；非 egm 由导入器复制到 `Assets/Models/`，不强制转 `.egm`；
+- **绑定方向：相机/Canvas 去关联 pipe**：相机 props 的 `graphicPipeInput.pipe` 与 Canvas props 的 `canvas.pipe` 指向 pipe id；每个相机/Canvas 最多一个 pipe，每个 pipe 最多被一个相机和一个 Canvas 引用；
+- 详细 schema 见[项目结构 §2](project-structure.md#2-objects物体与引擎状态真源)。
 
-`BasicObject` 持有并整合所有 behavior：
+### 3.1 真源与产物
+| 路径 | 所有者 | 手改 | 入库 |
+| --- | --- | --- | --- |
+| `data.json`、`Objects/engine.json`、`Objects/<id>.json` | 编辑器 | 不建议 | 是 |
+| `Assets/**`（Images/Scripts/Models/Shaders/…） | 用户 | **是** | 是 |
+| `Generated/**` | 生成器 | **否** | 按 `.gitignore` 忽略；导出包不包含（导入时重新生成） |
+| `CMakeLists.txt`、`.gitignore` | 编辑器一次性生成 | 可改 | 是 |
+| `Bin/**` | 构建 | — | 否（不导出） |
 
-```cpp
-class BasicObject : registerProperty(TransformProp) {
-public:
-    virtual ~BasicObject() = default;
+编辑器布局/最近工程等本地状态放 `%APPDATA%/EngineG/editor.json`，不污染工程结构。
 
-    virtual void onUpdate(double deltaSeconds);   // 遍历 behaviors_，按注册顺序
-    virtual void onRender();                      // 遍历 behaviors_，按注册顺序
+## 4. 编辑器架构
 
-    void attachEngine(Engine& engine);            // Engine 绑定时注入到每个 behavior
-    void detachEngine();
-
-    void startBehaviors();                        // 首帧前由 Engine 调用
-    void destroyBehaviors();                      // 幂等；Engine 析构/对象析构都可调
-
-    template <class T> T* getBehavior();          // 同物体上的脚本互查
-
-    std::vector<BasicObject*> const_children;
-    std::vector<BasicObject*> dynamic_children;
-
-protected:
-    void registerBehavior(MonoBehavior* behavior);
-
-private:
-    std::vector<MonoBehavior*> behaviors_;
-    bool behaviorsStarted_ = false;
-    bool behaviorsDestroyed_ = false;
-};
-```
-
-生成类只做注册（不触发 `onStart`）：
+### 4.1 模块
 
 ```text
-构造：setOwner(this) → registerBehavior(...)（按 JSON 顺序）
-析构：destroyBehaviors()（幂等兜底）
+engineg_editor (ImGui)
+├─ EditorApp              单线程主循环、Engine 运行预览宿主、资产根切换
+├─ ProjectSession         读写 Objects/、生成、构建、运行、导出/导入
+├─ preview/               PreviewWorld（稳定预览根 + 通用原型 + EditorCamera + pipes）
+├─ panels/                Objects、Inspector、Pipes、Assets、Scripts、Project、Console、Code、Welcome
+├─ commands/              CommandStack（以物体/状态为单位）
+└─ build/                 SdkLocator + Process + Builder（SDK 的 CMake / exe）
 ```
 
-引擎在生命周期边界统一 start/stop：
+### 4.2 代码生成与 SDK
 
-```text
-Engine::Engine:
-    attachEngineRecursive(root) → startBehaviorsRecursive(root)   // onStart，首帧前
+- 编辑器调用内置 `engineg_codegen`（静态链接）读 `Objects/`，写 `Generated/`；
+- 编辑器进程本身链接随发行版分发的 `engineg.dll`；工程也用同一个 SDK 编译（详见[项目结构 §5](project-structure.md#5-编辑器发行版与-sdkengineg-dll)）；
+- 编辑器不读取 EngineG 源码树；SDK 路径由编辑器自身安装目录推导，设置可覆盖。
 
-Engine::~Engine:
-    destroyBehaviorsRecursive(root)   // onDestroy，engine 仍有效
-    detachEngineRecursive(root)
-    delete impl
+### 4.3 线程
 
-update():
-    clearTransientInput()
-    glfwPollEvents()
-    dt = clamp(now - lastTime, 0, 0.1)
-    updateObjects(root, dt)      // 父→子，object->onUpdate(dt)
+- **编辑器单线程**：
+  ```text
+  engine.update(dt)      // 轮询事件；预览物体无脚本
+  ImGui NewFrame → 面板 → ImGui::Render
+  engine.render()        // 3D + 2D + Canvas + Rect + UiOverlay(ImGui)
+  ```
+  UI 修改预览物体发生在 `update` 与 `render` 之间，没有并发；
+- **生成工程：默认双线程**（对齐 `src/test/main.cpp`）：逻辑线程固定 1/60 调用 `update(fixedDelta)`，渲染线程调用 `render()`；`Engine` 内部用 `sceneMutex_` 保护；
+- 编辑器不再发 `updateScene`：引擎没有公开加锁入口；脚本只能在引擎回调线程改物体与属性；若需要后台线程计算，结果排队到 `onUpdate` 应用；
+- 脚本 `onStart/onDestroy` 在 Engine 构造/析构线程；`onUpdate/onReversedUpdate` 在逻辑线程；`onRender/onReversedRender` 在渲染线程。
 
-render():
-    renderObjects(root)          // 父→子，object->onRender()
-    collectRenderItems(...)      // 之后才收集，保证本帧修改生效
-    ...
-```
+## 5. 编辑器界面
 
-为什么这样拆分：
+### 5.1 面板
 
-- `onStart` 需要"层级已挂接 + `engine()` 已绑定"，只能由 `Engine` 在构造末尾触发，物体构造函数做不到；
-- `onDestroy` 必须在 Engine 还活着时执行，所以由 `Engine` 析构统一触发；生成类析构只做幂等兜底；
-- `onUpdate/onRender` 放在 `BasicObject` 里统一遍历，生成类不需要重复写调度代码——这就是"在物体基类中整合所有 behavior"。
-
-补充约束：
-
-- 引擎对每个物体只调用 `BasicObject::onUpdate/onRender`，**不直接接触** `MonoBehavior`；
-- 生成类用 `using BasicObject::onUpdate; using BasicObject::onRender;` 消除与 behavior 成员的同名二义性；引擎始终通过 `BasicObject*` 调用；
-- 不要对生成类做 `static_cast<MonoBehavior*>(obj)`：多 behavior 时会有多个基类副本，转换歧义；按具体脚本类型转换（`dynamic_cast<Spin*>`）才是正确用法；
-- `setSceneRoot`（未来）：旧树先 `destroyBehaviors` + detach，新树再 attach + start——生命周期由 Engine 拥有，不依赖对象构造/析构顺序；
-- `onStart` 在首帧前执行：层级已就绪、`engine()` 有效，但尚未轮询输入；
-- `onDestroy` 在 `Engine` 析构内执行：`engine()` 有效、层级完整；场景对象析构时不再回调；
-- `BasicObject` 删除拷贝/移动构造：`behaviors_` 存的是指向自身基类子对象的指针，拷贝后必然悬空；场景对象只能由容器原地持有；
-- 场景对象树必须比 `Engine` 活得久（生成的 `main` 中 `Scene_Main` 先于 `Engine` 声明，析构顺序天然正确）。
-
-> 该模型已用本机 `g++ 15.2 -std=c++17` 验证：`onStart` 在 Engine 绑定后、首帧前触发，`engine()` 引用有效；`onDestroy` 在 Engine 析构内触发且引擎仍有效；对象析构不重复回调。
-
-### 5.8 生成策略
-
-- **覆盖式**：`generated/` 是生成器独占目录，头部写明 `DO NOT EDIT`；
-- **原子化**：先写 `<file>.tmp`，再替换；随后按 `.manifest.json` 删除不再生成的文件；
-- **可复现**：固定换行（LF）、固定缩进（4 空格）、固定浮点格式（`%.9g`，整数补 `.0`）、无时间戳；
-- **不碰脚本**：生成器只读 `scriptDir/`，任何情况下不写入；
-- **校验先行**：命名冲突、脚本缺失、未知 `kind`、重复挂载在写盘前全部报错，避免产出半截工程；
-- **`--check` 模式**：生成到内存并与磁盘比对，供 CI/命令行使用。
-
-### 5.9 生成器不做什么
-
-- 不解析用户脚本的内部结构（只校验文件名/类名/`class` 关键字）；
-- 不生成脚本的属性反射，因此脚本字段在检视器里**不可编辑**（v2 限制）；
-- 不生成 `CMakeLists.txt`（工程创建时生成一次，之后由用户/模板维护）；
-- 不修改 `project.engineg` 与 `scene.json`（只读）。
-
-## 6. 编辑器应用
-
-### 6.1 启动流程
-
-```text
-main(argc, argv)
- └─ EditorApp::run()
-     ├─ 解析参数：--project <dir> --build-dir <dir>
-     ├─ 加载全局设置（最近工程、窗口位置）
-     ├─ Engine engine(&emptyRoot, w, h, "EngineG Editor")   // 引擎创建窗口/Vulkan
-     ├─ ImGuiLayer::init(engine.window(), engine.renderContext())
-     ├─ engine.setUiOverlay(drawImGui)                     // 合成 pass 内绘制 UI
-     ├─ 打开工程（参数 > 最近 > 欢迎页）
-     ├─ 主循环
-     └─ 关闭：ImGui shutdown → Engine 析构
-```
-
-顺序要点：ImGui 必须在引擎之后初始化（需要 `VkDevice/RenderPass`），必须在引擎之前销毁（设备还活着）。
-
-### 6.2 主循环
-
-```cpp
-while (!engine.shouldClose()) {
-    engine.update();                 // 轮询事件 + 脚本 tick（预览场景没有脚本）
-    imgui.beginFrame();              // ImGui_ImplGlfw_NewFrame + ImGui::NewFrame
-    drawDockSpace();
-    for (Panel& panel : panels) panel.draw(context);
-    imgui.endFrame();                // ImGui::Render
-    engine.render();                 // 场景 → 合成 → UiOverlay（ImGui DrawData）
-}
-```
-
-### 6.3 面板
-
-| 面板 | 职责 | 关键点 |
-| --- | --- | --- |
-| `HierarchyPanel` | 场景树、选择、拖拽重父级、创建/删除、重命名 | 显示名与类名分开；拖拽只改 `parent` |
-| `InspectorPanel` | Transform、`kind` 对应属性、已挂脚本列表 | 脚本只显示"已挂载"，不显示字段 |
-| `ScriptsPanel` | `scriptDir/*.hpp` 列表、校验状态、新建脚本 | 类名=文件名；新建同时生成 `.hpp/.cpp` |
-| `ProjectPanel` | 工程信息、场景列表、生成/构建/运行按钮 | 生成结果计数、最近构建状态 |
-| `ConsolePanel` | 构建输出、生成器日志、运行 stdout/stderr | 按级别着色，错误可复制 |
-| `CodePanel` | 生成文件预览（只读） | 选中物体可跳到其类文件 |
-| `StatsPanel` | 帧时间、物体数、三角数 | 复用引擎统计需后续加 |
-| `WelcomePanel` | 新建/打开工程 | 无工程时显示 |
-
-### 6.4 预览场景（编辑器视口）
-
-预览是**通用物体的镜像**，与生成代码一一对应但不含脚本：
-
-```cpp
-class PreviewScene {
-public:
-    void rebuild(const SceneModel& scene);   // 结构变化时重建
-    BasicObject* root() const;
-    BasicObject* find(ObjectId id) const;
-private:
-    std::unique_ptr<BasicObject> root_;
-    std::vector<std::unique_ptr<BasicObject>> objects_;
-    std::unordered_map<ObjectId, BasicObject*> byId_;
-};
-```
-
-- `group/mesh/camera/light` 分别用引擎里的通用原型类（见 §7 引擎改动）；
-- 编辑 Transform/材质颜色时直接改预览对象，下一帧可见；
-- 结构变化（增删/重父级）重建树并调用 `engine.setSceneRoot(preview.root())`；
-- **相机**：预览树只放编辑器自由相机，场景里的 `camera` 物体不进预览树——否则引擎会按多相机依次全视口渲染，互相覆盖；
-- **脚本**：预览不实例化脚本，行为需 `Build & Run` 后观察；
-- **生存期**：`PreviewScene` 必须比 `Engine` 活得久（`Engine` 持有根指针）；重建预览时先构造新树、`setSceneRoot`、再销毁旧树。
-
-### 6.5 选择与撤销
-
-```cpp
-class Selection {
-    std::vector<ObjectId> items_;
-    ObjectId active_ = 0;
-};
-```
-
-命令（只改模型，不直接改预览；应用后同步预览）：
-
-| 命令 | 快照内容 |
+| 面板 | 职责 |
 | --- | --- |
-| `SetTransformCommand` | `ObjectId` + 前后 `Transform` |
-| `SetPropertyCommand` | `ObjectId` + 属性路径 + 前后 JSON |
-| `CreateObjectCommand` | 父 ID、索引、子树 JSON（含 ID/类名） |
-| `DestroyObjectCommand` | 子树 JSON、父 ID、索引 |
-| `ReparentCommand` | 对象 ID、旧/新父、索引 |
-| `RenameCommand` | 对象 ID、旧/新显示名（不改类名） |
-| `SetClassCommand` | 对象 ID、旧/新类名（生成文件改名） |
-| `AttachScriptCommand` / `DetachScriptCommand` | 对象 ID、脚本名、位置 |
-| `ReorderScriptsCommand` | 对象 ID、旧/新顺序 |
+| `ObjectsPanel` | 3D/2D 两棵树；新建物体预设（Empty/Mesh/Camera/Light/Rect/Canvas，预设只决定初始 props）；添加/删除 props；拖拽重父级、重命名、复制、删除；**没有 scene、没有 kind 节点** |
+| `InspectorPanel` | 名称、类名、world、Transform 或 Transform2D；**props 列表**（添加/删除/编辑 mesh/shader/camera/light/graphicPipeInput/animator/rect/canvas）；model 骨骼/动画 clip 与 animator（clip/speed/loop/autoplay）；**behavior 路径列表**（添加/删除/排序）；脚本字段不显示 |
+| `PipesPanel` | `GraphicPipe` 列表（id、图像尺寸）与**派生**的相机/Canvas 引用；新建/删除 pipe（id 自动分配，不命名）；绑定在相机/Canvas 的 props 上编辑 |
+| `AssetsPanel` | 浏览 `Assets/`：Images、Scripts、Models、Shaders 等；**导入非 egm 模型**（复制模型及依赖到 `Assets/Models/`，读取骨骼/动画列表）；图片导入复制到 Images；双击脚本打开 |
+| `ScriptsPanel` | 递归列出 `Assets/Scripts/**/*.hpp`（3D/2D 分类）、校验、新建 3D/2D 脚本 |
+| `ProjectPanel` | `data.json` 的 name/target/window、`engine.json` 的 roots/pipes 摘要；Generate/Build/Run/Stop；Export/Import |
+| `ConsolePanel` | 生成器/CMake/运行输出 |
+| `CodePanel` | 选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState` 只读预览 |
+| `WelcomePanel` | 新建工程、打开工程目录、导入压缩包、最近工程 |
+| `StatsPanel` | 3D/2D 物体数、相机/Canvas/pipe 数、帧时间 |
 
-- 拖拽合并：`ImGui::IsItemDeactivatedAfterEdit` 时提交一次；
-- 保存点：`CommandStack::index() == savedIndex_` 判断脏标记；
-- 撤销只重放模型，生成/构建不自动触发（避免每次撤销都编译）。
+**默认无工程**：编辑器启动只显示 Welcome（新建/打开/导入/最近工程）；未打开工程时 Objects/Inspector/Preview/Project/Console/Code 面板禁用，构建/运行/导出禁用。新建工程前不创建项目目录；导入按 §9 新建工程到新文件夹。
 
-### 6.6 构建与运行
+### 5.2 编辑与撤销
 
-```cpp
-struct BuildRequest {
-    std::filesystem::path projectDir;
-    std::string target;
-    bool configureFirst = true;
-};
+命令（快照式，写 `Objects/` 并同步预览）：
 
-class Builder {
-public:
-    void build(const BuildRequest&, std::function<void(std::string_view)> onOutput);
-    void run(const std::filesystem::path& exe, const std::filesystem::path& workingDir, ...);
-    void stop();
-    bool busy() const;
-};
-```
+| 操作 | 命令 |
+| --- | --- |
+| 改 Transform / Transform2D / 属性 | `SetTransformCommand` / `SetPropertyCommand` |
+| 添加/删除 props | `AddPropCommand` / `RemovePropCommand` |
+| 新建/删除物体（含子树、child 顺序） | `CreateObjectCommand` / `DestroyObjectCommand` |
+| 重父级/同父重排/重命名/改类名 | `ReparentCommand` / `ReorderCommand` / `RenameCommand` / `SetClassCommand` |
+| 挂脚本/卸脚本/重排脚本（behavior 路径数组） | `AttachBehaviorCommand` / `DetachBehaviorCommand` / `ReorderBehaviorsCommand` |
+| 新建/删除/修改 pipe 定义 | `CreatePipeCommand` / `DeletePipeCommand` / `SetPipeCommand` |
+| 相机/Canvas 绑定 pipe（写 props.graphicPipeInput.pipe / props.canvas.pipe） | `SetObjectPipeCommand` |
+| 改工程属性（data.json 的 name/target/window） | `SetProjectCommand` |
+| 改引擎状态（roots 外的 pipes 等） | `SetEngineStateCommand` |
 
-流程：
+- 根物体不可删除/改 parent；删除 pipe 前先清空引用它的相机/Canvas 上的 `props.graphicPipeInput.pipe` / `props.canvas.pipe`；
+- 拖拽数值在 `IsItemDeactivatedAfterEdit` 提交一次；
+- 保存点 = `CommandStack` 当前游标与保存时游标比较；
+- 撤销/重做不触发代码生成和构建。
 
-1. **Generate**：校验 → 写 `generated/` → 更新 `.manifest.json`；
-2. **Configure**（每次构建前都做，代价 1–2 秒）：`cmake -S <repo> -B <build>`；新工程首次需要，之后增量；
-3. **Build**：`cmake --build <build> --target <Project> --parallel`；
-4. **Run**：`bin/<Project>.exe`，工作目录 = 仓库根（这样 `assets/shaders`、`assets/models` 的向上查找逻辑直接可用）；
-5. **Stop**：终止子进程（Windows Job Object，保证子孙进程一起结束）。
+### 5.3 保存与校验
 
-约束与细节：
+- 保存写 `data.json`、`Objects/engine.json` 与各物体 `<id>.json`：写 `.tmp` → 替换；删除物体同时删文件；
+- 编辑器内校验（同生成器规则）：根/父子一致、id 与文件名一致、类名唯一、world 与 props 匹配、props 键合法、behavior 路径对应的脚本存在且基类匹配、绑定方向与 pipe 唯一性（引用写在相机/Canvas 的 props 上）、pipe 引用合法；`animator` 需要同物体有 `mesh`，clip 必须在模型里存在；
+- 校验失败阻止 Build；在 Project 面板列出错误与位置；
+- 2D 同组 z 重复、相机设置不一致、未绑定 pipe、相机未绑 Canvas、`mesh` 无 `shader`、`graphicPipeInput` 无 `camera`、蒙皮网格使用非蒙皮 shader 等给警告。
 
-- 构建目标名来自 `project.engineg` 的 `target`，必须匹配 `[A-Za-z_][A-Za-z0-9_]*`；
-- 构建输出合并 stdout/stderr，按行投递到 `ConsolePanel`；编辑器不阻塞 UI；
-- 构建失败时保留生成文件，方便用户对照错误行；
-- 运行中的程序是独立窗口，编辑器不嵌入、不渲染它的画面；
-- 如果 `cmake` 不在 PATH，设置里提供显式路径；默认从 `PATH` 查找。
+## 6. 代码生成（摘要）
 
-### 6.7 设置
+完整契约见[生成代码规范](codegen-spec.md)：
 
-- 全局：`%APPDATA%/EngineG/editor.json`（最近工程、窗口位置、cmake 路径、默认构建目录）；
-- 工程级：`projects/<P>/settings/editor.json`（布局 ini、预览相机、面板显隐）；
-- 字体：见 §8.5。
+- 每个物体生成 `Generated/Classes/<Class>.hpp/.cpp`；类名=文件名，工程内唯一；
+- 3D 类继承 `BasicObject`，2D 非根继承 `BasicObject2D`、2D 根继承 `Root2D`；
+- 物体类基类由 `props` 决定：`mesh`→`MeshProp`、`shader`→`ShaderProp`、`camera`→`CameraProp`、`light`→`LightProp`、`graphicPipeInput`→`GraphicPipeInputProp`、`animator`→`AnimatorProp`、`rect`→`Rect2DProp`、`canvas`→`CanvasProp`；没有 `kind`；
+- `behavior` 路径列表按 `MonoBehavior`/`MonoBehavior2D` 混入；有 behavior 时生成四个 `using` 与析构 `destroyBehaviors()`；构造只 `setOwner` + `registerBehavior`；
+- `Generated/EngineState` 持有全部物体与 pipe 成员，装配 `const_children`，并按相机/Canvas props 里的 pipe id 绑定 `camera.pipe` / `canvas.canvas.pipe`；暴露 `root3D()`、`root2D()`；**没有 Scene 类**；
+- `Generated/main.cpp`：定位 exe 所在 `Bin/` → 工程根 → `Assets`，调用 `engineg::setAssetRoot`，再构造 `EngineState`、`Engine`，启动逻辑/渲染线程；
+- 生成物整体可重建；`.manifest.json` 记录所有权。
 
-## 7. 引擎侧改动清单
+## 7. 预览
 
-| 改动 | 文件 | 目的 | 风险 |
-| --- | --- | --- | --- |
-| `MonoBehavior` + `BasicObject` 聚合 | 新增 `objects/MonoBehavior.hpp`；`BasicObject` 增加 `behaviors_`/`onUpdate`/`onRender` | R3/R4 的生命周期、`owner()` 与调度 | 中（改基类布局与主循环） |
-| `BasicObject` 生命周期虚函数 | `objects/BasicObject.hpp` | 生成类按顺序调用脚本钩子 | 低（默认空实现） |
-| `Engine` 脚本生命周期 + 调度 | `Engine` 构造/析构、`Engine::update/render` | `attach/start`、`onUpdate/onRender`、`destroy/detach` | 中（改主循环与构造/析构） |
-| `Mesh::sourcePath` | `properties/Mesh.hpp/.cpp` | 生成代码可记录/重放资产 | 低（加载时写入） |
-| 通用原型类 | 新增 `objects/archetypes/*.hpp` | 预览用 `Group/Mesh/Camera/Light` | 低 |
-| `Engine::setSceneRoot` | `Engine.hpp/.cpp` | 切换工程/重建预览时重载纹理、清网格缓存 | 中（需 `vkDeviceWaitIdle` + 重建描述符集） |
-| `Engine` 渲染接缝 | `Engine.hpp/.cpp` | `window()`、`renderContext()`、`setUiOverlay()` | 低（3 个函数 + 合成 pass 内回调） |
+### 7.1 模式
 
-### 7.1 渲染接缝（编辑器 UI 的前提）
-
-```cpp
-struct EngineRenderContext {
-    VkInstance instance;
-    VkPhysicalDevice physicalDevice;
-    VkDevice device;
-    std::uint32_t graphicsFamily;
-    VkQueue graphicsQueue;
-    VkFormat swapchainFormat;
-    VkFormat depthFormat;
-    VkExtent2D swapchainExtent;
-    std::uint32_t swapchainImageCount;
-    std::uint32_t minImageCount;    // 交换链 minImageCount，ImGui 初始化需要
-    VkRenderPass uiRenderPass;      // 合成 pass：颜色 LOAD、最终 PRESENT_SRC
-    std::uint32_t uiSubpass;
-};
-
-GLFWwindow* window() const;
-const EngineRenderContext& renderContext() const;
-
-using UiOverlay = void(*)(VkCommandBuffer, std::uint32_t imageIndex, const EngineRenderContext&, void*);
-void setUiOverlay(UiOverlay fn, void* user);
-```
-
-调用点：`recordOitComposite` 画完全屏三角形后、`vkCmdEndRenderPass` 之前。这样 ImGui 与场景共享同一个 render pass，不增加 pass、不改同步；验证层应保持干净（ImGui 管线在该 pass 上创建，颜色格式/采样数一致，深度附件 `DONT_CARE`）。
-
-### 7.2 预览与真实运行的区别
-
-| 方面 | 编辑器预览 | 生成工程运行 |
+| 模式 | 内容 | 相机 |
 | --- | --- | --- |
-| 物体类 | 通用原型类 | `generated/objects/*` |
-| 脚本 | 不加载 | 通过 `registerProperty` 混入并调度 |
-| 相机 | 编辑器自由相机 | 场景相机（生成的类） |
-| 场景来源 | `scene.json` | 生成代码构造 |
-| 资源加载 | `setSceneRoot` 时重载 | 启动时正常加载 |
-| 目的 | 摆位/取景/查属性 | 最终行为 |
+| **场景预览** | `Objects/` 的 3D 物体（mesh/light/group，排除工程相机）+ 编辑器自由相机；无 2D；固定使用 SDK 默认 shader | 编辑器相机 |
+| **运行预览** | 工程 3D（含相机）+ 工程 2D（rect/canvas）+ pipes；使用工程 `Assets/Shaders` | 工程相机 |
 
-## 8. ImGui 集成（离线）
+- 两个模式都**不运行脚本**；脚本行为只在 `Build & Run` 生效；
+- 动画不是脚本：`AnimatorProp` 由引擎在 update 中推进，预览里会按 clip 播放（autoplay/speed/loop 生效）；
+- 场景预览使用 SDK 默认 shader（含蒙皮支持，忽略工程 `Assets/Shaders` 的自定义修改）；运行预览与生成工程正常使用工程 shader；
+- 运行预览在 `uiRects` 之后叠 ImGui；2D 与 Canvas 按全窗口归一化坐标绘制，Dock 面板会遮挡；
+- 当前不做离屏视口（P1）；
+- 场景预览排除工程相机与 Canvas，避免多相机覆盖；运行预览没有编辑器相机。
 
-### 8.1 依赖来源（不下载）
+### 7.2 预览世界与资产
 
-ImGui 不在 `3rdparty/` 缓存里，且本机 HTTPS 出网不可用。因此：
+- 启动时创建稳定预览根 `root3D`、`root2D` 与持久的 `EditorCamera`；Engine 只构造一次，根指针不换；
+- 打开工程：设置资产根为 `<Project>/Assets`；清空/重建预览根的孩子与 pipes；调用 `Engine::reloadSceneAssets()`（清网格缓存、重载纹理/描述符集）；
+- 预览对象用编辑器侧通用原型（`PreviewGroup3D`/`PreviewMesh3D`/`PreviewCamera3D`/`PreviewLight3D`；`PreviewGroup2D`/`PreviewRect2D`/`PreviewCanvas2D`），不生成类、不挂脚本；带 `animator` 的 `PreviewMesh3D` 带 `AnimatorProp`，可播放模型内嵌动画；
+- 预览的对象、pipes、编辑器相机必须比 `Engine` 活得久；
+- 预览不改变 `Objects/`，不自动保存；
+- 场景预览与运行预览使用不同 shader 集：引擎需要支持"SDK 默认 shader 集"与"工程 `Assets/Shaders`"两套解析（切换模式时切换/重建相应资源）；v4 不做 shader 热重载，运行预览的 shader 修改需重新打开工程或后续加资源重载。
 
-1. 由使用者把 Dear ImGui 源码（含 `backends/`）放到 `external/imgui/`；版本锁定在该目录的 `imgui.h` 的 `IMGUI_VERSION`；
-2. CMake 只在 `ENGINEG_BUILD_EDITOR=ON` 且目录存在时构建编辑器；默认 OFF，现有 `test` 目标不受影响；
-3. **不要**调用 `load_package(imgui ...)`，否则 configure 会尝试下载；
-4. 生成器与 `engineg_codegen` 不依赖 ImGui，可以先实现、先验证。
+### 7.3 输入
 
-CMake 目标形态见[项目结构 §5](project-structure.md#5-构建系统)。
+- 右键拖拽视角、WASD/QE、中键平移、滚轮推拉（场景预览）；
+- ImGui 捕获输入时相机不动；运行预览不提供自由相机；
+- 输入由引擎回调维护；ImGui 后端回调链式安装在 Engine 之后。
 
-### 8.2 初始化顺序
+## 8. 构建、运行与 SDK
 
-```text
-Engine 构造（窗口 + instance/device/swapchain/render pass）
-  → ImGui::CreateContext()
-  → ImGui_ImplGlfw_InitForVulkan(window, true)
-  → 编辑器创建 DescriptorPool（COMBINED_IMAGE_SAMPLER）
-  → ImGui_ImplVulkan_Init({ Instance, PhysicalDevice, Device, QueueFamily, Queue,
-                            DescriptorPool, RenderPass = ctx.uiRenderPass,
-                            Subpass = 0, MinImageCount, ImageCount,
-                            MSAASamples = VK_SAMPLE_COUNT_1_BIT })
-  → 字体纹理上传（按 ImGui 版本：1.91 需 CreateFontsTexture；1.92+ 按头文件）
-```
+- 编辑器随发行版提供 SDK：`engineg.dll`（只打包 DLL，不打包导入库）、头文件、`EngineGConfig.cmake`、默认资产；**CMake、gcc、glslc 不打包**；
+- 工程 `CMakeLists.txt`：`find_package(EngineG CONFIG REQUIRED)` + `engineg_add_project(<target>)`，无需 EngineG 源码树；
+- 构建流程：
+  ```text
+  Generate（Objects/ → Generated/）
+  → cmake -S <Project> -B <Project>/Bin/build
+       -DEngineG_DIR=<editor>/sdk/share/EngineG
+  → cmake --build <Project>/Bin/build
+  → Bin/<target>.exe
+  ```
+- 构建中间文件在 `Bin/build`；最终 exe 与 `engineg.dll`/依赖在 `Bin/`；`Bin/` 不导出；
+- 运行 `Bin/<target>.exe`；生成程序自己按 exe 路径定位 `Assets`，不依赖编辑器设置 cwd；
+- 目标工具链必须与 SDK 的 `engineg.dll` 一致（C++17、同 MinGW 版本/运行库）；编辑器 Build 前校验并报错；
+- CMake、gcc、glslc 使用本机安装并在编辑器设置中指定路径；当前不打包、不自动下载；
+- 发布阶段自动获取（以后实现，详见[项目结构 §5.4](project-structure.md#54-发布阶段工具自动获取以后实现)）：按地区/语言选择本地区镜像，失败回退 fastgit.cc 类代理，再回退 GitHub；每个工具固定版本并校验校验和/签名，安装到编辑器工具缓存；
+- 默认 shaders 在建工程时复制进 `Assets/Shaders`；若用户修改 shader 源文件，构建时用系统 glslc 重新生成 `.spv`；
+- ImGui 源码手工放 `external/imgui`。
 
-### 8.3 每帧顺序
+## 9. 导出 / 导入压缩包
 
-```text
-engine.update()                      // glfwPollEvents，ImGui 回调已挂上
-ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame()
-DockSpace + 面板（读取/修改模型）
-ImGui::Render() → ImDrawData*
-engine.render()                      // 场景 pass + OIT + 合成 pass + UiOverlay(RenderDrawData)
-```
+- 菜单 `File → Export Project…` / `Import Project…`；导出文件名为 `<ProjectName>.engineg.zip`；
+- 导出前保存 `data.json`、`Objects/`、`Assets/`；
+- 导出内容：`Assets/**`、`Objects/**`、`data.json`；**不含** `Bin/`、`Generated/`、`CMakeLists.txt`、`.gitignore`、SDK；
+- 导入：解压到临时目录 → 校验（无绝对路径/`..`/符号链接；`data.json` 与 `Objects/engine.json` 的格式/版本）→ **选择一个新的空文件夹新建工程**（不覆盖、不合并已有工程）→ 移入 → 打开工程（加载 Objects、校验、重新生成 `Generated/`、`CMakeLists.txt`、`.gitignore`）；
+- 导入不执行脚本/可执行文件；用户确认后再 Build/Run；
+- ZIP 使用 zlib；临时包写入后原子替换；不包含 SDK。
 
-### 8.4 停靠布局
+## 10. 脚本（摘要）
 
-```cpp
-ImGuiID dockspace = ImGui::DockSpaceOverViewport(
-    0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
-```
+- 位置固定 `Assets/Scripts/`；编辑器阶段前样例在 `src/test/scripts/`；仓库根 `scripts/` 仅 Python 工具；
+- 3D 继承 `MonoBehavior`，2D 继承 `MonoBehavior2D`；生成类按 `behavior` 路径以 `registerProperty` 混入；
+- `onStart` 首帧前（Engine 构造）、`onDestroy` Engine 析构内；`onUpdate/onRender` 及后序 `onReversedUpdate/onReversedRender` 按树遍历；生命周期由 Engine 拥有；
+- 脚本不运行在编辑器预览；生成工程默认双线程；
+- 完整规则见[脚本设计](script-design.md)。
 
-- `PassthruCentralNode`：中央节点透明，直接透出引擎渲染的预览画面——M0/M2 不需要离屏 RT 就能有视口；
-- 首次运行用 `ImGui::DockBuilder*` 生成默认布局：左 Hierarchy/Assets，右 Inspector/Scripts，下 Console/Code，中央 Viewport；
-- 布局保存在 `io.IniFilename`（工程 `settings/layout.ini`），提供"恢复默认布局"；
-- 关闭面板不销毁面板状态。
+## 11. ImGui 集成（离线）
 
-### 8.5 字体与中文
+- ImGui 源码手工放 `external/imgui/`；编辑器构建开关默认 OFF，缺源码直接报错，不下载；
+- 初始化：预览根 + `Engine`（窗口/Vulkan）→ ImGui context → GLFW 后端 → 描述符池 → Vulkan 后端（RenderPass = 引擎合成 pass）；
+- 覆盖层在合成 pass 的 `drawUiRects` 之后绘制；栅格/光追两条路径都覆盖；
+- `DockSpaceOverViewport(..., PassthruCentralNode)`；
+- 字体：先 `src/editor/resources/fonts/`，回退系统 `msyh.ttc`，再回退默认字体；
+- 关闭顺序：ImGui 后端 Shutdown → 描述符池 → Engine 析构 → 预览世界析构；
+- multi-viewport 关闭；IME/组合串限制接受。
 
-- 优先加载 `src/editor/resources/fonts/*.ttf|otf`（由使用者自行放入，遵守字体许可）；
-- 没有内置字体时回退 Windows 系统字体 `C:/Windows/Fonts/msyh.ttc`（微软雅黑，仅本机开发用，**不随仓库分发**）；
-- 再失败则用 ImGui 默认字体，并在控制台警告"中文可能显示为 ?"；
-- 1.91：`GetGlyphRangesChineseSimplifiedCommon()`；1.92+：动态字体按需加载，按头文件走；
-- 字号随 DPI：`glfwGetWindowContentScale` → `style.ScaleAllSizes(scale)`，字体大小 `16 * scale`；`glfwSetWindowContentScaleCallback` 时重建字体图集；
-- 编辑器 UI 文案先中文；生成代码注释保持 ASCII，避免源文件编码差异。
+## 12. 引擎侧改动（编辑器前提）
 
-### 8.6 输入
+| 改动 | 内容 |
+| --- | --- |
+| 共享库化 | `engineg` 改 SHARED；导出 `ENGINEG_API`；`EngineGConfig.cmake` 让 `EngineG::engineg` 直接指向 DLL（MinGW 直接链接，不打导入库）；编辑器发行版带 `engineg.dll` + 头文件 |
+| 资产根 | `engineg::setAssetRoot(path)`（SDK 自由函数）；模型/纹理查找接入；未设置时保持旧 cwd 行为；默认 shader 集（SDK）与工程 shader 集两套解析，供场景预览/运行预览使用 |
+| 编辑器接缝 | `window()`、`EngineRenderContext` + `renderContext()`、`setUiOverlay()`、`root2D()`、`reloadSceneAssets()` |
+| 工具链一致性 | SDK 记录 MinGW/C++17/运行库标识，编辑器构建前校验 |
+| 模型/骨骼动画 | 非 egm 继续走 assimp；`Mesh` 增加骨骼/蒙皮/动画片段；新增 `AnimatorProp`；update 中推进动画；蒙皮管线与默认 shader 蒙皮支持 |
+| 日志（可选） | 引擎错误/告警回调，供 ConsolePanel 显示 |
 
-- ImGui 捕获鼠标/键盘时，编辑器相机与快捷键让位（`io.WantCaptureMouse` / `io.WantCaptureKeyboard` / `io.WantTextInput`）；
-- 视口右键拖拽：`glfwSetInputMode(window, GLFW_CURSOR_DISABLED)`，用 `io.MouseDelta` 转 yaw/pitch；松开恢复；
-- 快捷键统一用 `ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)` 之类，避免与输入法冲突；
-- IME：GLFW 后端只提供已提交字符，候选窗/组合串预览不支持；中文输入可输入到 ImGui 输入框，但体验有限（v2 接受）。
+已有：双根构造、behavior 生命周期（含后序回调）、`update(dt)`、2D 绘图、光追开关、`sceneMutex_`。
 
-### 8.7 已知限制
+## 13. 里程碑
 
-- 关闭 ImGui multi-viewport（需要平台窗口管理，收益低）；
-- 不使用 dynamic rendering（引擎是 Vulkan 1.0 + 经典 render pass）；
-- ImGui 版本由 `external/imgui` 决定；升级要单独验证 `ImGui_ImplVulkan_InitInfo` 字段与字体接口；
-- ImGui 管线复用引擎合成 pass：若以后给该 pass 加 MSAA 或改格式，必须同步改 ImGui 初始化。
-
-## 9. 里程碑
-
-| 里程碑 | 内容 | 验收 | 依赖 |
-| --- | --- | --- | --- |
-| M0 生成器 | `engineg_codegen`：模型、命名、模板、校验、`--check`；示例工程 `projects/demo` | 生成代码通过编译；`codegen --check` 在 CI 通过 | 无 ImGui |
-| M1 引擎 behavior/接缝 | `MonoBehavior`、`BasicObject` 的 `onUpdate/onRender` 与 behavior 注册、`update(dt)`、`setSceneRoot`、渲染接缝、预览原型类 | `demo` 的 `Spin` 脚本运行时生效；预览可切换工程 | 无 ImGui |
-| M2 编辑器骨架 | ImGui 宿主、停靠布局、Hierarchy/Inspector/Project/Console | 打开 `demo`、改 Transform、保存 JSON | 需 ImGui 源码 |
-| M3 生成闭环 | Save → Generate → Build → Run/Stop，控制台流式输出 | 编辑器里一键构建并启动 `Demo.exe` | M0–M2 |
-| M4 编辑体验 | 撤销/重做、脚本挂载 UI、新建脚本、代码预览、类名管理 | 连续编辑可撤销；挂载脚本后构建生效 | M3 |
-| M5 视口增强 | 视口拾取、Gizmo、离屏 RT（可选） | 点选/拖动准确 | M4 + ImGuizmo（可选） |
-
-M0/M1 不依赖 ImGui，是当前环境下可以先做的事；M2 起才需要手工放入 ImGui 源码。
-
-## 10. 风险
-
-| 风险 | 影响 | 缓解 |
+| 里程碑 | 内容 | 验收 |
 | --- | --- | --- |
-| 每物体一个类，物体多时编译变慢/文件多 | 构建时间上升 | 只生成声明+构造，避免模板；`generated/` 不入库；必要时按场景分目标 |
-| 每个物体各自 `loadModel`，模型重复加载 | 启动慢/内存高 | 后续在引擎加 `ModelCache`（路径 → 共享几何），生成代码不变 |
-| 脚本无热重载 | 改脚本必须重新编译运行 | v2 明确接受；构建是增量，通常几秒 |
-| 生成类成员名与脚本成员冲突 | C++ 歧义/编译错 | 脚本保持小；生成器预留成员名（`transform/mesh/shader/...`）；文档声明 |
-| 生成文件被手改后覆盖 | 工作丢失 | 文件头警告；`generated/` 加入 `.gitignore`；生成器不碰 `scriptDir/` |
-| 类名随显示名变化 | 引用/文件 churn | 类名显式存 JSON；重命名物体不改类名，单独"重命名类"命令 |
-| 预览与运行时不一致（脚本） | 认知偏差 | 视口角标"Preview（脚本仅在 Build & Run 生效）" |
-| ImGui 源码缺失 | 编辑器无法构建 | 默认关闭编辑器目标；codegen/CLI 先行；构建报错信息给出目录要求 |
-| 构建环境差异（cmake/generator） | Build 按钮失败 | 设置里可配 cmake 路径；构建前统一 configure；错误原文进控制台 |
+| P0 数据层 | `Objects/` schema、读写/校验、Object 面板 | 新建工程生成所需目录与文件；可保存重开 |
+| P1 共享库与 SDK | engineg.dll、导出宏、CMake config、资产根 | 一个外部工程只靠 SDK 编译并运行 |
+| P2 生成器 | Objects → Generated/Classes + EngineState + main | 生成工程编译，3D+2D+pipe 正确 |
+| P3 编辑器壳 | ImGui、预览、资产根切换 | 空工程可预览并编辑 |
+| P4 编辑闭环 | 面板/撤销/管道/脚本/Generate/Build/Run | 从空工程搭出并运行 |
+| P5 导出导入 | zip 导出/导入、新建工程 | 异机导入到新文件夹后可重新生成并构建 |
+| P6 模型与动画 | 非 egm 导入（含依赖）、骨骼/蒙皮/动画、AnimatorProp、预览播放 | 带骨骼动画的模型可导入、生成、运行 |
+| P7 打磨 | 模型/动画 Inspector、2D 手柄、验收 | 见各节 |
 
-## 11. 待确认（建议值）
+## 14. 风险与待确认
 
-1. **生成文件是否入库？** 建议不入库（`.gitignore`），构建前自动生成；若希望审查生成代码，可加 `--check` 到 CI。
-2. **类名是否跟随物体重命名？** 建议不跟随；提供显式"重命名类"操作，避免文件与引用大规模变动。
-3. **脚本是否允许构造参数/字段检视？** v2 建议不允许（默认构造）；字段检视需要脚本元数据/反射，放到 v3。
-4. **预览是否需要跑脚本？** v2 建议不跑；若必须，需要 DLL 热加载与 ABI 设计，成本高。
-5. **工程是否都放在仓库 `projects/` 下？** 建议是，这样构建树、包缓存、`assets/` 查找都简单；外部工程需要额外的资源根配置。
-6. **多场景**：v2 建议一个工程一个起始场景；`Scene_*` 已按场景命名，多场景可作为后续扩展。
+- **骨骼/动画实现范围**：v4 设计为内嵌 clip + `AnimatorProp` + 蒙皮渲染；混合树/IK/morph/外部动画文件后续；
+- **SDK 工具链**：CMake/gcc/glslc 不打包；发布阶段按地区镜像 → 代理 → GitHub 自动获取，具体版本与校验方案待定；
+- **场景预览用默认 shader、运行预览用工程 shader**：需要引擎支持两套 shader 解析；v4 不做运行预览热重载；
+- **模型导入**：非 egm 格式覆盖清单与依赖文件（纹理等）复制规则需在实现前确定；

@@ -71,6 +71,8 @@ set(SHADER_SOURCES
     oit_composite.frag
     rt.comp
     rt_composite.frag
+    ui_rect.vert
+    ui_rect.frag
 )
 
 set(SHADER_OUTPUTS "")
@@ -112,16 +114,28 @@ include_directories("${PROJECT_SOURCE_DIR}/src")
 add_executable(test
     src/test/main.cpp
     src/test/scripts/CameraOrbit.cpp
+    src/test/scripts/CameraInitScript.cpp
+    src/test/scripts/PointLightInitScript.cpp
+    src/test/scripts/DirectionalLightInitScript.cpp
+    src/test/scripts/ModelInitScript.cpp
+    src/test/scripts/CanvasInitScript.cpp
+    src/test/scripts/PanelInitScript.cpp
+    src/test/scripts/RootInitScript.cpp
+    src/test/scripts/ToggleRendererBehavior.cpp
+    src/test/scripts/LogicFpsBehavior.cpp
+    src/test/scripts/RenderTimeBehavior.cpp
 )
 add_dependencies(test shaders)
 target_include_directories(test PRIVATE "${PROJECT_SOURCE_DIR}/src/test/scripts")
-add_library(engineg
+add_library(engineg SHARED
     src/engine/Engine.cpp
     src/engine/objects/BasicObject.cpp
+    src/engine/objects/BasicObject2D.cpp
     src/engine/objects/EgmModel.cpp
     src/engine/objects/ModelLoader.cpp
     src/engine/objects/properties/Mesh.cpp
 )
+set_target_properties(engineg PROPERTIES PREFIX "")
 
 link_packages(
     engineg PRIVATE

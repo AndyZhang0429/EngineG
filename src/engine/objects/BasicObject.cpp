@@ -10,12 +10,42 @@ void BasicObject::onUpdate(double deltaSeconds){
     }
 }
 
+void BasicObject::onReversedUpdate(double deltaSeconds){
+    for(MonoBehavior* behavior : behaviors_){
+        if(behavior != nullptr){
+            behavior->onReversedUpdate(deltaSeconds);
+        }
+    }
+}
+
 void BasicObject::onRender(){
     for(MonoBehavior* behavior : behaviors_){
         if(behavior != nullptr){
             behavior->onRender();
         }
     }
+}
+
+void BasicObject::onReversedRender(){
+    for(MonoBehavior* behavior : behaviors_){
+        if(behavior != nullptr){
+            behavior->onReversedRender();
+        }
+    }
+}
+
+void BasicObject::initBehaviors(){
+    if(behaviorsInitialized_){
+        return;
+    }
+
+    for(MonoBehavior* behavior : behaviors_){
+        if(behavior != nullptr){
+            behavior->onInit();
+        }
+    }
+
+    behaviorsInitialized_ = true;
 }
 
 void BasicObject::attachEngine(Engine& engine){

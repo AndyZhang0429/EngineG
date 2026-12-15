@@ -6,26 +6,37 @@
 #include "TestCamera.hpp"
 #include "TestLight.hpp"
 #include "TestObject.hpp"
+#include "ToggleRendererBehavior.hpp"
+#include "LogicFpsBehavior.hpp"
+#include "RenderTimeBehavior.hpp"
+#include "RootInitScript.hpp"
 
 class TestRoot : public BasicObject {
     public:
         TestCamera camera;
-        TestLight light;
-        TestObject testObject;
-        TestObject modelObject;
-        TestObject flatObject{"flat.json"};
+        TestPointLight light;
+        TestDirectionalLight directionalLight;
+        TestModelObject modelObject;
+        ToggleRendererBehavior rendererToggle;
+        LogicFpsBehavior logicFps;
+        RenderTimeBehavior renderTime;
+        RootInitScript initScript;
 
-        // includeDebugObjects keeps the original cube scene as an optional test.
-        explicit TestRoot(bool includeDebugObjects = true){
+        TestRoot(){
+            rendererToggle.setOwner(this);
+            registerBehavior(&rendererToggle);
+            logicFps.setOwner(this);
+            registerBehavior(&logicFps);
+            renderTime.setOwner(this);
+            registerBehavior(&renderTime);
+            initScript.setOwner(this);
+            registerBehavior(&initScript);
+
             // The children are owned as members and referenced by the scene list.
             const_children.push_back(&camera);
             const_children.push_back(&light);
+            const_children.push_back(&directionalLight);
             const_children.push_back(&modelObject);
-
-            if(includeDebugObjects){
-                const_children.push_back(&testObject);
-                const_children.push_back(&flatObject);
-            }
         }
 };
 

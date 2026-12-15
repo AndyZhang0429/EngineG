@@ -3,24 +3,29 @@
 
 #include <engine/objects/BasicObject.hpp>
 #include <engine/objects/properties/Camera.hpp>
+#include <engine/objects/properties/GraphicPipeInput.hpp>
 
 #include "CameraOrbit.hpp"
+#include "CameraInitScript.hpp"
 
-class TestCamera : public BasicObject, registerProperty(CameraProp), registerProperty(CameraOrbit) {
+class TestCamera : public BasicObject,
+                   registerProperty(CameraProp),
+                   registerProperty(GraphicPipeInputProp),
+                   registerProperty(CameraOrbit) {
     public:
         using BasicObject::onUpdate;
         using BasicObject::onRender;
 
         TestCamera(){
-            camera.fov = 1.0471975511965976;
-            camera.nearPlane = 0.1;
-            camera.farPlane = 100.0;
+            initScript.setOwner(this);
+            registerBehavior(&initScript);
 
             cameraOrbit.setOwner(this);
             registerBehavior(&cameraOrbit);
         }
 
     private:
+        CameraInitScript initScript;
         CameraOrbit cameraOrbit;
 };
 

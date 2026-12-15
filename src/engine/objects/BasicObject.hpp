@@ -2,12 +2,11 @@
 #define OBJECT_BASICOBJECT_HPP
 
 #include "MonoBehavior.hpp"
+#include "Property.hpp"
 #include "properties/Transform.hpp"
 
 #include <cstdint>
 #include <vector>
-
-#define registerProperty(prop) virtual public prop
 
 class Engine;
 
@@ -25,13 +24,16 @@ class BasicObject :
 
         // Aggregate all mounted behaviors in registration order.
         virtual void onUpdate(double deltaSeconds);
+        virtual void onReversedUpdate(double deltaSeconds);
         virtual void onRender();
+        virtual void onReversedRender();
 
         void attachEngine(Engine& engine);
         void detachEngine();
 
         // Idempotent lifecycle entry points. Engine starts behaviors before the
         // first frame and destroys them while the engine is still alive.
+        void initBehaviors();
         void startBehaviors();
         void destroyBehaviors();
 
@@ -55,6 +57,7 @@ class BasicObject :
 
     private:
         std::vector<MonoBehavior*> behaviors_;
+        bool behaviorsInitialized_ = false;
         bool behaviorsStarted_ = false;
         bool behaviorsDestroyed_ = false;
 };

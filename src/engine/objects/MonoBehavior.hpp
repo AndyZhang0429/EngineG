@@ -13,6 +13,10 @@ class MonoBehavior {
     public:
         virtual ~MonoBehavior() = default;
 
+        // Called once before onStart, after all behaviors are attached to the engine.
+        virtual void onInit(){
+        }
+
         void setOwner(BasicObject* owner){
             owner_ = owner;
         }
@@ -43,7 +47,16 @@ class MonoBehavior {
             (void)deltaSeconds;
         }
 
+        // Post-order counterpart: runs after all descendant onUpdate calls.
+        virtual void onReversedUpdate(double deltaSeconds){
+            (void)deltaSeconds;
+        }
+
         virtual void onRender(){
+        }
+
+        // Post-order counterpart: runs after all descendant onRender calls.
+        virtual void onReversedRender(){
         }
 
         virtual void onDestroy(){

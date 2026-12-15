@@ -534,22 +534,18 @@ void main() {
         return;
     }
 
-    int sampleCount = pc.counts.z > 1 ? 4 : 1;
-    vec2 sampleOffsets[4] = vec2[](
-        vec2(0.25, 0.25),
-        vec2(0.75, 0.25),
-        vec2(0.25, 0.75),
-        vec2(0.75, 0.75)
-    );
+    int supersampling = max(pc.counts.z, 1);
+    int sampleCount = supersampling * supersampling;
 
     mat4 inverseViewProjection = inverse(cameraBlock.camera.viewProjection);
     vec3 origin = cameraBlock.camera.cameraPosition.xyz;
     vec3 color = vec3(0.0);
 
     for(int sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex) {
-        vec2 sampleOffset = sampleCount == 1
-            ? vec2(0.5)
-            : sampleOffsets[sampleIndex];
+        int sampleX = sampleIndex % supersampling;
+        int sampleY = sampleIndex / supersampling;
+        vec2 sampleOffset =
+            (vec2(float(sampleX), float(sampleY)) + 0.5) / float(supersampling);
         vec2 uv = (vec2(pixel) + sampleOffset) / pc.resolution.xy;
         vec2 ndc = uv * 2.0 - 1.0;
 

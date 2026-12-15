@@ -3,7 +3,11 @@
 #include "Engine.hpp"
 
 #include "objects/BasicObject.hpp"
+#include "objects/BasicObject2D.hpp"
+#include "objects/Canvas.hpp"
 #include "objects/properties/Camera.hpp"
+#include "objects/properties/GraphicPipeInput.hpp"
+#include "objects/properties/Rect2D.hpp"
 #include "objects/properties/Light.hpp"
 #include "objects/properties/Mesh.hpp"
 #include "objects/properties/Shader.hpp"
@@ -106,6 +110,11 @@ struct RtMaterial {
 struct RtPushConstants {
     glm::ivec4 counts;
     glm::vec4 resolution;
+};
+
+struct UiPushConstants {
+    glm::vec4 rect;
+    glm::vec4 color;
 };
 
 static_assert(sizeof(CameraUniform) == 80, "Camera uniform layout must match the shader");
@@ -561,9 +570,8 @@ class Engine::Impl {
             int width,
             int height,
             const std::string& title,
-            bool* rayTracingRequest,
-            bool* rayTracingSupersamplingRequest,
-            std::recursive_mutex* sceneMutex
+            std::recursive_mutex* sceneMutex,
+            BasicObject2D* root2D
         );
         ~Impl();
 
@@ -577,11 +585,14 @@ class Engine::Impl {
         bool isMouseButtonPressed(Engine::MouseButton button) const;
         const MouseState& mouseState() const;
         bool rayTracingAvailable() const;
-        void switchRenderPipeline(bool rayTracing);
         bool deviceExtensionAvailable(const char* name) const;
 
         BasicObject* rootObject() const{
             return rootObject_;
+        }
+
+        BasicObject2D* root2D() const{
+            return root2D_;
         }
 
     private:
@@ -627,6 +638,21 @@ class Engine::Impl {
         struct CameraView {
             Camera camera;
             glm::mat4 worldMatrix = glm::mat4(1.0f);
+            BasicObject* object = nullptr;
+            glm::vec4 viewport = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
+            double renderOrder = 0.0;
+        };
+
+        struct CanvasView {
+            BasicObject* camera = nullptr;
+            glm::vec4 rect = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
+            double z = 0.0;
+        };
+
+        struct UiRect {
+            glm::vec4 rect = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
+            glm::vec4 color = glm::vec4(1.0f);
+            double z = 0.0;
         };
 
         struct LightView {
@@ -723,14 +749,22 @@ class Engine::Impl {
         void recordRayTracingCommandBuffer(
             VkCommandBuffer commandBuffer,
             uint32_t imageIndex,
-            const std::vector<CameraView>& cameras
+            const std::vector<CameraView>& cameras,
+            const std::vector<UiRect>& uiRects
         );
         void recordOitPass(
             VkCommandBuffer commandBuffer,
             const std::vector<RenderItem>& items,
-            uint32_t cameraIndex
+            uint32_t cameraIndex,
+            const glm::vec4& viewportRect
         );
-        void recordOitComposite(VkCommandBuffer commandBuffer, uint32_t imageIndex);
+        void recordOitComposite(
+            VkCommandBuffer commandBuffer,
+            uint32_t imageIndex,
+            const std::vector<UiRect>& uiRects
+        );
+        void createUiPipeline();
+        void drawUiRects(VkCommandBuffer commandBuffer, const std::vector<UiRect>& uiRects);
         void createDepthResources();
         void createFramebuffers();
         void createFrameUniformBuffers();
@@ -752,7 +786,8 @@ class Engine::Impl {
             VkCommandBuffer commandBuffer,
             uint32_t imageIndex,
             const std::vector<RenderItem>& items,
-            const std::vector<CameraView>& cameras
+            const std::vector<CameraView>& cameras,
+            const std::vector<UiRect>& uiRects
         );
         void collectRenderItems(
             BasicObject* object,
@@ -760,6 +795,14 @@ class Engine::Impl {
             std::vector<RenderItem>& items,
             std::vector<CameraView>& cameras,
             std::vector<LightView>& lights
+        );
+        void collectCanvases(
+            BasicObject2D* object,
+            std::vector<CanvasView>& canvases
+        );
+        void collectUiRects(
+            BasicObject2D* object,
+            std::vector<UiRect>& uiRects
         );
         const GpuMesh& ensureMesh(BasicObject* object);
 
@@ -775,6 +818,7 @@ class Engine::Impl {
 
         GLFWwindow* window_ = nullptr;
         BasicObject* rootObject_ = nullptr;
+        BasicObject2D* root2D_ = nullptr;
         bool glfwInitialized_ = false;
         bool validationEnabled_ = false;
         bool warnedNoCamera_ = false;
@@ -887,14 +931,13 @@ class Engine::Impl {
         VkDescriptorSet rtCompositeSet_ = VK_NULL_HANDLE;
         VkPipelineLayout rtCompositePipelineLayout_ = VK_NULL_HANDLE;
         VkPipeline rtCompositePipeline_ = VK_NULL_HANDLE;
+        VkPipeline uiPipeline_ = VK_NULL_HANDLE;
+        VkPipelineLayout uiPipelineLayout_ = VK_NULL_HANDLE;
         int rtTriangleCount_ = 0;
         int rtMaterialCount_ = 0;
         uint32_t rtFrameIndex_ = 0;
 
-        bool* rayTracingRequest_ = nullptr;
-        bool* rayTracingSupersamplingRequest_ = nullptr;
         std::recursive_mutex* sceneMutex_ = nullptr;
-        bool lastRayTracingRequest_ = false;
         bool rayTracingAvailable_ = false;
         bool warnedRayTracingUnavailable_ = false;
 
@@ -916,6 +959,22 @@ class Engine::Impl {
         static void scrollCallback(GLFWwindow* window, double xOffset, double yOffset);
         void clearTransientInput();
 };
+
+void initBehaviorsRecursive(BasicObject* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->initBehaviors();
+
+    for(BasicObject* child : object->const_children){
+        initBehaviorsRecursive(child);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        initBehaviorsRecursive(child);
+    }
+}
 
 void attachBehaviorsRecursive(BasicObject* object, Engine& engine){
     if(object == nullptr){
@@ -995,6 +1054,8 @@ void updateObjectsRecursive(BasicObject* object, double deltaSeconds){
     for(BasicObject* child : object->dynamic_children){
         updateObjectsRecursive(child, deltaSeconds);
     }
+
+    object->onReversedUpdate(deltaSeconds);
 }
 
 void renderObjectsRecursive(BasicObject* object){
@@ -1011,6 +1072,170 @@ void renderObjectsRecursive(BasicObject* object){
     for(BasicObject* child : object->dynamic_children){
         renderObjectsRecursive(child);
     }
+
+    object->onReversedRender();
+}
+
+void init2DRecursive(BasicObject2D* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->initBehaviors();
+
+    for(BasicObject2D* child : object->const_children){
+        init2DRecursive(child);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        init2DRecursive(child);
+    }
+}
+
+void attach2DRecursive(BasicObject2D* object, Engine& engine){
+    if(object == nullptr){
+        return;
+    }
+
+    object->attachEngine(engine);
+
+    for(BasicObject2D* child : object->const_children){
+        attach2DRecursive(child, engine);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        attach2DRecursive(child, engine);
+    }
+}
+
+void detach2DRecursive(BasicObject2D* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->detachEngine();
+
+    for(BasicObject2D* child : object->const_children){
+        detach2DRecursive(child);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        detach2DRecursive(child);
+    }
+}
+
+void start2DRecursive(BasicObject2D* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->startBehaviors();
+
+    for(BasicObject2D* child : object->const_children){
+        start2DRecursive(child);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        start2DRecursive(child);
+    }
+}
+
+void destroy2DRecursive(BasicObject2D* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->destroyBehaviors();
+
+    for(BasicObject2D* child : object->const_children){
+        destroy2DRecursive(child);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        destroy2DRecursive(child);
+    }
+}
+
+void update2DRecursive(BasicObject2D* object, double deltaSeconds){
+    if(object == nullptr){
+        return;
+    }
+
+    object->onUpdate(deltaSeconds);
+
+    for(BasicObject2D* child : object->const_children){
+        update2DRecursive(child, deltaSeconds);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        update2DRecursive(child, deltaSeconds);
+    }
+
+    object->onReversedUpdate(deltaSeconds);
+}
+
+void render2DRecursive(BasicObject2D* object){
+    if(object == nullptr){
+        return;
+    }
+
+    object->onRender();
+
+    for(BasicObject2D* child : object->const_children){
+        render2DRecursive(child);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        render2DRecursive(child);
+    }
+
+    object->onReversedRender();
+}
+
+void addPipe(std::vector<Pipe*>& pipes, Pipe* pipe){
+    if(pipe == nullptr){
+        return;
+    }
+
+    if(std::find(pipes.begin(), pipes.end(), pipe) == pipes.end()){
+        pipes.push_back(pipe);
+    }
+}
+
+void collectPipesRecursive(BasicObject* object, std::vector<Pipe*>& pipes){
+    if(object == nullptr){
+        return;
+    }
+
+    if(GraphicPipeInputProp* pipeProp = dynamic_cast<GraphicPipeInputProp*>(object)){
+        addPipe(pipes, pipeProp->pipe);
+    }
+
+    for(BasicObject* child : object->const_children){
+        collectPipesRecursive(child, pipes);
+    }
+
+    for(BasicObject* child : object->dynamic_children){
+        collectPipesRecursive(child, pipes);
+    }
+}
+
+void collectPipes2DRecursive(BasicObject2D* object, std::vector<Pipe*>& pipes){
+    if(object == nullptr){
+        return;
+    }
+
+    if(CanvasProp* canvasProp = dynamic_cast<CanvasProp*>(object)){
+        addPipe(pipes, canvasProp->canvas.pipe);
+    }
+
+    for(BasicObject2D* child : object->const_children){
+        collectPipes2DRecursive(child, pipes);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        collectPipes2DRecursive(child, pipes);
+    }
 }
 
 Engine::Engine(BasicObject* rootObject, int width, int height, const std::string& title){
@@ -1022,21 +1247,72 @@ Engine::Engine(BasicObject* rootObject, int width, int height, const std::string
         throw std::invalid_argument("Engine: window size must be positive");
     }
 
-    impl = new Impl(
-        rootObject,
-        width,
-        height,
-        title,
-        &rayTracing,
-        &rayTracingSupersampling,
-        &sceneMutex_
-    );
-
     try{
         attachBehaviorsRecursive(rootObject, *this);
+        initBehaviorsRecursive(rootObject);
+        collectPipesRecursive(rootObject, pipes);
+
+        impl = new Impl(
+            rootObject,
+            width,
+            height,
+            title,
+            &sceneMutex_,
+            nullptr
+        );
+
         startBehaviorsRecursive(rootObject);
     }catch(...){
         try{
+            destroyBehaviorsRecursive(rootObject);
+            detachBehaviorsRecursive(rootObject);
+        }catch(...){
+        }
+
+        delete impl;
+        impl = nullptr;
+        throw;
+    }
+}
+
+Engine::Engine(
+    BasicObject* rootObject,
+    BasicObject2D* root2D,
+    int width,
+    int height,
+    const std::string& title
+){
+    if(rootObject == nullptr){
+        throw std::invalid_argument("Engine: rootObject must not be null");
+    }
+
+    if(width <= 0 || height <= 0){
+        throw std::invalid_argument("Engine: window size must be positive");
+    }
+
+    try{
+        attachBehaviorsRecursive(rootObject, *this);
+        initBehaviorsRecursive(rootObject);
+        attach2DRecursive(root2D, *this);
+        init2DRecursive(root2D);
+        collectPipesRecursive(rootObject, pipes);
+        collectPipes2DRecursive(root2D, pipes);
+
+        impl = new Impl(
+            rootObject,
+            width,
+            height,
+            title,
+            &sceneMutex_,
+            root2D
+        );
+
+        startBehaviorsRecursive(rootObject);
+        start2DRecursive(root2D);
+    }catch(...){
+        try{
+            destroy2DRecursive(root2D);
+            detach2DRecursive(root2D);
             destroyBehaviorsRecursive(rootObject);
             detachBehaviorsRecursive(rootObject);
         }catch(...){
@@ -1061,6 +1337,18 @@ Engine::~Engine(){
         }
 
         detachBehaviorsRecursive(root);
+
+        BasicObject2D* root2D = impl->root2D();
+
+        try{
+            destroy2DRecursive(root2D);
+        }catch(const std::exception& exception){
+            std::fprintf(stderr, "[engine] 2D behavior onDestroy failed: %s\n", exception.what());
+        }catch(...){
+            std::fprintf(stderr, "[engine] 2D behavior onDestroy failed\n");
+        }
+
+        detach2DRecursive(root2D);
         delete impl;
         impl = nullptr;
     }
@@ -1086,16 +1374,6 @@ bool Engine::shouldClose() const{
 
 BasicObject* Engine::rootObject() const{
     return impl != nullptr ? impl->rootObject() : nullptr;
-}
-
-void Engine::setRayTracingEnabled(bool enabled){
-    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
-    rayTracing = enabled;
-}
-
-bool Engine::rayTracingEnabled() const{
-    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
-    return rayTracing;
 }
 
 bool Engine::rayTracingAvailable() const{
@@ -1128,12 +1406,10 @@ Engine::Impl::Impl(
     int width,
     int height,
     const std::string& title,
-    bool* rayTracingRequest,
-    bool* rayTracingSupersamplingRequest,
-    std::recursive_mutex* sceneMutex
+    std::recursive_mutex* sceneMutex,
+    BasicObject2D* root2D
 ) : rootObject_(root),
-    rayTracingRequest_(rayTracingRequest),
-    rayTracingSupersamplingRequest_(rayTracingSupersamplingRequest),
+    root2D_(root2D),
     sceneMutex_(sceneMutex){
     try{
         initWindow(width, height, title);
@@ -1180,18 +1456,8 @@ void Engine::Impl::update(double deltaSeconds){
     clearTransientInput();
     glfwPollEvents();
 
-    if(keysPressed_[GLFW_KEY_ENTER] || keysPressed_[GLFW_KEY_KP_ENTER]){
-        if(rayTracingRequest_ != nullptr){
-            *rayTracingRequest_ = !*rayTracingRequest_;
-            std::fprintf(
-                stderr,
-                "[engine] renderer switched to %s\n",
-                *rayTracingRequest_ ? "ray tracing" : "raster"
-            );
-        }
-    }
-
     updateObjectsRecursive(rootObject_, deltaSeconds);
+    update2DRecursive(root2D_, deltaSeconds);
 }
 
 void Engine::Impl::keyCallback(
@@ -1337,32 +1603,6 @@ bool Engine::Impl::deviceExtensionAvailable(const char* name) const{
     }
 
     return false;
-}
-
-void Engine::Impl::switchRenderPipeline(bool rayTracing){
-    if(!rayTracing){
-        renderMode_ = RenderMode::Raster;
-        return;
-    }
-
-    renderMode_ = RenderMode::ComputeRayTracing;
-
-    if(rayTracingAvailable_){
-        std::fprintf(
-            stderr,
-            "[engine] hardware ray tracing extensions found, but the hardware "
-            "pipeline is not implemented; using the compute ray tracer\n"
-        );
-        return;
-    }
-
-    if(!warnedRayTracingUnavailable_){
-        std::fprintf(
-            stderr,
-            "[engine] hardware ray tracing unavailable; using the compute ray tracer\n"
-        );
-        warnedRayTracingUnavailable_ = true;
-    }
 }
 
 void Engine::Impl::initWindow(int width, int height, const std::string& title){
@@ -3000,6 +3240,7 @@ void Engine::Impl::createOitResources(){
 
     createOitCompositeDescriptors();
     createOitPipelines();
+    createUiPipeline();
 }
 
 void Engine::Impl::createOitCompositeDescriptors(){
@@ -3288,6 +3529,123 @@ void Engine::Impl::createOitPipelines(){
 
     vkDestroyShaderModule(device_, compositeVertex, nullptr);
     vkDestroyShaderModule(device_, compositeFragment, nullptr);
+}
+
+void Engine::Impl::createUiPipeline(){
+    const std::filesystem::path shaderDirectory = findShaderDirectory();
+    const std::vector<uint32_t> vertexCode = readSpirv(shaderDirectory / "ui_rect.vert.spv");
+    const std::vector<uint32_t> fragmentCode = readSpirv(shaderDirectory / "ui_rect.frag.spv");
+    const VkShaderModule vertexShader = createShaderModule(vertexCode.data(), vertexCode.size());
+    const VkShaderModule fragmentShader = createShaderModule(fragmentCode.data(), fragmentCode.size());
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexShader;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentShader;
+    stages[1].pName = "main";
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rasterization{};
+    rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterization.cullMode = VK_CULL_MODE_NONE;
+    rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterization.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo multisampling{};
+    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo depthStencil{};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_FALSE;
+    depthStencil.depthWriteEnable = VK_FALSE;
+
+    VkPipelineColorBlendAttachmentState blendAttachment{};
+    blendAttachment.blendEnable = VK_TRUE;
+    blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+    blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    blendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+    VkPipelineColorBlendStateCreateInfo colorBlending{};
+    colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    colorBlending.attachmentCount = 1;
+    colorBlending.pAttachments = &blendAttachment;
+
+    const VkDynamicState dynamicStates[] = {
+        VK_DYNAMIC_STATE_VIEWPORT,
+        VK_DYNAMIC_STATE_SCISSOR
+    };
+    VkPipelineDynamicStateCreateInfo dynamicState{};
+    dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamicState.dynamicStateCount = 2;
+    dynamicState.pDynamicStates = dynamicStates;
+
+    VkPushConstantRange pushRange{};
+    pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    pushRange.offset = 0;
+    pushRange.size = sizeof(UiPushConstants);
+
+    VkPipelineLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &pushRange;
+    checkVk(
+        vkCreatePipelineLayout(device_, &layoutInfo, nullptr, &uiPipelineLayout_),
+        "vkCreatePipelineLayout(UI)"
+    );
+
+    VkGraphicsPipelineCreateInfo pipelineInfo{};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &inputAssembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &rasterization;
+    pipelineInfo.pMultisampleState = &multisampling;
+    pipelineInfo.pDepthStencilState = &depthStencil;
+    pipelineInfo.pColorBlendState = &colorBlending;
+    pipelineInfo.pDynamicState = &dynamicState;
+    pipelineInfo.layout = uiPipelineLayout_;
+    pipelineInfo.renderPass = oitCompositeRenderPass_;
+    pipelineInfo.subpass = 0;
+
+    checkVk(
+        vkCreateGraphicsPipelines(
+            device_,
+            VK_NULL_HANDLE,
+            1,
+            &pipelineInfo,
+            nullptr,
+            &uiPipeline_
+        ),
+        "vkCreateGraphicsPipelines(UI)"
+    );
+
+    vkDestroyShaderModule(device_, vertexShader, nullptr);
+    vkDestroyShaderModule(device_, fragmentShader, nullptr);
 }
 
 void Engine::Impl::createRayTracingResources(){
@@ -3978,10 +4336,9 @@ void Engine::Impl::buildRayTracingScene(const std::vector<RenderItem>& items){
 void Engine::Impl::recordRayTracingCommandBuffer(
     VkCommandBuffer commandBuffer,
     uint32_t imageIndex,
-    const std::vector<CameraView>& cameras
+    const std::vector<CameraView>& cameras,
+    const std::vector<UiRect>& uiRects
 ){
-    (void)cameras;
-
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -4055,14 +4412,14 @@ void Engine::Impl::recordRayTracingCommandBuffer(
     );
 
     RtPushConstants pushConstants{};
-    const int sampleCount =
-        (rayTracingSupersamplingRequest_ != nullptr && *rayTracingSupersamplingRequest_)
-            ? 4
-            : 1;
+    const int supersampling = std::max(
+        cameras.empty() ? 1 : cameras.front().camera.rayTracingSupersampling,
+        1
+    );
     pushConstants.counts = glm::ivec4(
         rtTriangleCount_,
         rtMaterialCount_,
-        sampleCount,
+        supersampling,
         static_cast<int>(rtFrameIndex_++)
     );
     pushConstants.resolution = glm::vec4(
@@ -4125,14 +4482,53 @@ void Engine::Impl::recordRayTracingCommandBuffer(
 
     vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
+    VkClearAttachment colorClearAttachment{};
+    colorClearAttachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    colorClearAttachment.colorAttachment = 0;
+    colorClearAttachment.clearValue.color.float32[0] = 0.04f;
+    colorClearAttachment.clearValue.color.float32[1] = 0.05f;
+    colorClearAttachment.clearValue.color.float32[2] = 0.08f;
+    colorClearAttachment.clearValue.color.float32[3] = 1.0f;
+
+    VkClearRect colorClearRect{};
+    colorClearRect.rect.offset = {0, 0};
+    colorClearRect.rect.extent = swapchainExtent_;
+    colorClearRect.baseArrayLayer = 0;
+    colorClearRect.layerCount = 1;
+    vkCmdClearAttachments(commandBuffer, 1, &colorClearAttachment, 1, &colorClearRect);
+
+    const glm::vec4 normalizedViewport = cameras.empty()
+        ? glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)
+        : cameras.front().viewport;
+    const int rtSwapWidth = static_cast<int>(swapchainExtent_.width);
+    const int rtSwapHeight = static_cast<int>(swapchainExtent_.height);
+    const int rtRectX = std::clamp(
+        static_cast<int>(std::lround(normalizedViewport.x * rtSwapWidth)), 0, rtSwapWidth
+    );
+    const int rtRectY = std::clamp(
+        static_cast<int>(std::lround(normalizedViewport.y * rtSwapHeight)), 0, rtSwapHeight
+    );
+    const int rtRectWidth = std::clamp(
+        static_cast<int>(std::lround(normalizedViewport.z * rtSwapWidth)), 0, rtSwapWidth - rtRectX
+    );
+    const int rtRectHeight = std::clamp(
+        static_cast<int>(std::lround(normalizedViewport.w * rtSwapHeight)), 0, rtSwapHeight - rtRectY
+    );
+
     VkViewport viewport{};
-    viewport.width = static_cast<float>(swapchainExtent_.width);
-    viewport.height = static_cast<float>(swapchainExtent_.height);
+    viewport.x = static_cast<float>(rtRectX);
+    viewport.y = static_cast<float>(rtRectY);
+    viewport.width = static_cast<float>(rtRectWidth);
+    viewport.height = static_cast<float>(rtRectHeight);
     viewport.maxDepth = 1.0f;
     vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 
     VkRect2D scissor{};
-    scissor.extent = swapchainExtent_;
+    scissor.offset = {rtRectX, rtRectY};
+    scissor.extent = {
+        static_cast<uint32_t>(rtRectWidth),
+        static_cast<uint32_t>(rtRectHeight)
+    };
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
     vkCmdBindPipeline(
@@ -4151,11 +4547,22 @@ void Engine::Impl::recordRayTracingCommandBuffer(
         nullptr
     );
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    drawUiRects(commandBuffer, uiRects);
     vkCmdEndRenderPass(commandBuffer);
     checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer(RT)");
 }
 
 void Engine::Impl::destroyOitResources(){
+    if(uiPipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, uiPipeline_, nullptr);
+        uiPipeline_ = VK_NULL_HANDLE;
+    }
+
+    if(uiPipelineLayout_ != VK_NULL_HANDLE){
+        vkDestroyPipelineLayout(device_, uiPipelineLayout_, nullptr);
+        uiPipelineLayout_ = VK_NULL_HANDLE;
+    }
+
     if(oitPipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, oitPipeline_, nullptr);
         oitPipeline_ = VK_NULL_HANDLE;
@@ -4235,7 +4642,8 @@ void Engine::Impl::destroyOitResources(){
 void Engine::Impl::recordOitPass(
     VkCommandBuffer commandBuffer,
     const std::vector<RenderItem>& items,
-    uint32_t cameraIndex
+    uint32_t cameraIndex,
+    const glm::vec4& viewportRect
 ){
     VkClearValue clearValues[3]{};
     clearValues[0].color.float32[0] = 0.0f;
@@ -4257,13 +4665,33 @@ void Engine::Impl::recordOitPass(
     vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
     VkViewport viewport{};
-    viewport.width = static_cast<float>(swapchainExtent_.width);
-    viewport.height = static_cast<float>(swapchainExtent_.height);
+    VkRect2D scissor{};
+    const int oitSwapWidth = static_cast<int>(swapchainExtent_.width);
+    const int oitSwapHeight = static_cast<int>(swapchainExtent_.height);
+    const int oitX = std::clamp(
+        static_cast<int>(std::lround(viewportRect.x * oitSwapWidth)), 0, oitSwapWidth
+    );
+    const int oitY = std::clamp(
+        static_cast<int>(std::lround(viewportRect.y * oitSwapHeight)), 0, oitSwapHeight
+    );
+    const int oitWidth = std::clamp(
+        static_cast<int>(std::lround(viewportRect.z * oitSwapWidth)), 0, oitSwapWidth - oitX
+    );
+    const int oitHeight = std::clamp(
+        static_cast<int>(std::lround(viewportRect.w * oitSwapHeight)), 0, oitSwapHeight - oitY
+    );
+    viewport.x = static_cast<float>(oitX);
+    viewport.y = static_cast<float>(oitY);
+    viewport.width = static_cast<float>(oitWidth);
+    viewport.height = static_cast<float>(oitHeight);
     viewport.maxDepth = 1.0f;
     vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 
-    VkRect2D scissor{};
-    scissor.extent = swapchainExtent_;
+    scissor.offset = {oitX, oitY};
+    scissor.extent = {
+        static_cast<uint32_t>(oitWidth),
+        static_cast<uint32_t>(oitHeight)
+    };
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
     const uint32_t dynamicOffset = static_cast<uint32_t>(cameraUniformStride_ * cameraIndex);
@@ -4340,7 +4768,11 @@ void Engine::Impl::recordOitPass(
     vkCmdEndRenderPass(commandBuffer);
 }
 
-void Engine::Impl::recordOitComposite(VkCommandBuffer commandBuffer, uint32_t imageIndex){
+void Engine::Impl::recordOitComposite(
+    VkCommandBuffer commandBuffer,
+    uint32_t imageIndex,
+    const std::vector<UiRect>& uiRects
+){
     VkClearValue clearValue{};
     clearValue.depthStencil.depth = 1.0f;
 
@@ -4377,7 +4809,45 @@ void Engine::Impl::recordOitComposite(VkCommandBuffer commandBuffer, uint32_t im
         nullptr
     );
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    drawUiRects(commandBuffer, uiRects);
     vkCmdEndRenderPass(commandBuffer);
+}
+
+void Engine::Impl::drawUiRects(
+    VkCommandBuffer commandBuffer,
+    const std::vector<UiRect>& uiRects
+){
+    if(uiRects.empty()){
+        return;
+    }
+
+    VkViewport viewport{};
+    viewport.width = static_cast<float>(swapchainExtent_.width);
+    viewport.height = static_cast<float>(swapchainExtent_.height);
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+
+    VkRect2D scissor{};
+    scissor.extent = swapchainExtent_;
+    vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipeline_);
+
+    for(const UiRect& item : uiRects){
+        UiPushConstants pushConstants{};
+        pushConstants.rect = item.rect;
+        pushConstants.color = item.color;
+
+        vkCmdPushConstants(
+            commandBuffer,
+            uiPipelineLayout_,
+            VK_SHADER_STAGE_VERTEX_BIT,
+            0,
+            sizeof(UiPushConstants),
+            &pushConstants
+        );
+        vkCmdDraw(commandBuffer, 6, 1, 0, 0);
+    }
 }
 
 void Engine::Impl::createDepthResources(){
@@ -4938,15 +5408,6 @@ void Engine::Impl::render(){
         return;
     }
 
-    {
-        std::lock_guard<std::recursive_mutex> modeLock(*sceneMutex_);
-
-        if(rayTracingRequest_ != nullptr && *rayTracingRequest_ != lastRayTracingRequest_){
-            lastRayTracingRequest_ = *rayTracingRequest_;
-            switchRenderPipeline(lastRayTracingRequest_);
-        }
-    }
-
     int framebufferWidth = 0;
     int framebufferHeight = 0;
     glfwGetFramebufferSize(window_, &framebufferWidth, &framebufferHeight);
@@ -4979,8 +5440,56 @@ void Engine::Impl::render(){
     std::unique_lock<std::recursive_mutex> sceneLock(*sceneMutex_);
 
     renderObjectsRecursive(rootObject_);
+    render2DRecursive(root2D_);
 
     collectRenderItems(rootObject_, glm::mat4(1.0f), items, cameras, lights);
+
+    std::vector<CanvasView> canvases;
+    canvases.reserve(4);
+    collectCanvases(root2D_, canvases);
+
+    std::vector<UiRect> uiRects;
+    uiRects.reserve(8);
+    collectUiRects(root2D_, uiRects);
+    std::stable_sort(
+        uiRects.begin(),
+        uiRects.end(),
+        [](const UiRect& left, const UiRect& right){
+            return left.z < right.z;
+        }
+    );
+
+    std::stable_sort(
+        canvases.begin(),
+        canvases.end(),
+        [](const CanvasView& left, const CanvasView& right){
+            return left.z < right.z;
+        }
+    );
+
+    for(const CanvasView& canvas : canvases){
+        if(canvas.camera == nullptr){
+            continue;
+        }
+
+        for(CameraView& cameraView : cameras){
+            if(cameraView.object == canvas.camera){
+                cameraView.viewport = canvas.rect;
+                cameraView.renderOrder = canvas.z;
+                break;
+            }
+        }
+    }
+
+    if(!canvases.empty()){
+        std::stable_sort(
+            cameras.begin(),
+            cameras.end(),
+            [](const CameraView& left, const CameraView& right){
+                return left.renderOrder < right.renderOrder;
+            }
+        );
+    }
 
     if(cameras.empty()){
         Camera fallbackCamera;
@@ -4996,6 +5505,10 @@ void Engine::Impl::render(){
             warnedNoCamera_ = true;
         }
     }
+
+    renderMode_ = cameras.front().camera.rayTracing
+        ? RenderMode::ComputeRayTracing
+        : RenderMode::Raster;
 
     std::vector<GpuLight> gpuLights;
     gpuLights.reserve(std::min(lights.size(), static_cast<size_t>(kMaxLights)));
@@ -5064,12 +5577,16 @@ void Engine::Impl::render(){
 
     ensureCameraUniformCapacity(static_cast<uint32_t>(cameras.size()));
 
-    const float aspect = static_cast<float>(swapchainExtent_.width) / static_cast<float>(swapchainExtent_.height);
     std::vector<CameraUniform> cameraUniforms;
     cameraUniforms.reserve(cameras.size());
 
     for(const CameraView& cameraView : cameras){
         const Camera& camera = cameraView.camera;
+        const float viewportWidth = std::max(cameraView.viewport.z, 1.0e-4f);
+        const float viewportHeight = std::max(cameraView.viewport.w, 1.0e-4f);
+        const float aspect =
+            (viewportWidth * static_cast<float>(swapchainExtent_.width)) /
+            (viewportHeight * static_cast<float>(swapchainExtent_.height));
         const glm::mat4 viewMatrix = glm::inverse(cameraView.worldMatrix);
         const glm::vec3 cameraPosition(
             cameraView.worldMatrix[3].x,
@@ -5127,14 +5644,16 @@ void Engine::Impl::render(){
         recordRayTracingCommandBuffer(
             commandBuffers_[currentFrame_],
             imageIndex,
-            cameras
+            cameras,
+            uiRects
         );
     }else{
         recordCommandBuffer(
             commandBuffers_[currentFrame_],
             imageIndex,
             items,
-            cameras
+            cameras,
+            uiRects
         );
     }
 
@@ -5205,7 +5724,8 @@ void Engine::Impl::recordCommandBuffer(
     VkCommandBuffer commandBuffer,
     uint32_t imageIndex,
     const std::vector<RenderItem>& items,
-    const std::vector<CameraView>& cameras
+    const std::vector<CameraView>& cameras,
+    const std::vector<UiRect>& uiRects
 ){
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -5245,8 +5765,46 @@ void Engine::Impl::recordCommandBuffer(
     scissor.extent = swapchainExtent_;
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-    // Each camera renders the full viewport in order. Overlapping views are UB.
+    // Each camera renders into its Canvas rectangle (or the full viewport when
+    // it is not bound to a Canvas). Cameras are ordered by Canvas z.
     for(uint32_t cameraIndex = 0; cameraIndex < cameras.size(); ++cameraIndex){
+        const glm::vec4 normalized = cameras[cameraIndex].viewport;
+        const int swapWidth = static_cast<int>(swapchainExtent_.width);
+        const int swapHeight = static_cast<int>(swapchainExtent_.height);
+        const int rectX = std::clamp(
+            static_cast<int>(std::lround(normalized.x * swapWidth)), 0, swapWidth
+        );
+        const int rectY = std::clamp(
+            static_cast<int>(std::lround(normalized.y * swapHeight)), 0, swapHeight
+        );
+        const int rectWidth = std::clamp(
+            static_cast<int>(std::lround(normalized.z * swapWidth)), 0, swapWidth - rectX
+        );
+        const int rectHeight = std::clamp(
+            static_cast<int>(std::lround(normalized.w * swapHeight)), 0, swapHeight - rectY
+        );
+
+        if(rectWidth <= 0 || rectHeight <= 0){
+            continue;
+        }
+
+        VkViewport cameraViewport{};
+        cameraViewport.x = static_cast<float>(rectX);
+        cameraViewport.y = static_cast<float>(rectY);
+        cameraViewport.width = static_cast<float>(rectWidth);
+        cameraViewport.height = static_cast<float>(rectHeight);
+        cameraViewport.minDepth = 0.0f;
+        cameraViewport.maxDepth = 1.0f;
+        vkCmdSetViewport(commandBuffer, 0, 1, &cameraViewport);
+
+        VkRect2D cameraScissor{};
+        cameraScissor.offset = {rectX, rectY};
+        cameraScissor.extent = {
+            static_cast<uint32_t>(rectWidth),
+            static_cast<uint32_t>(rectHeight)
+        };
+        vkCmdSetScissor(commandBuffer, 0, 1, &cameraScissor);
+
         if(cameraIndex > 0){
             VkClearAttachment clearAttachment{};
             clearAttachment.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -5254,8 +5812,11 @@ void Engine::Impl::recordCommandBuffer(
             clearAttachment.clearValue.depthStencil.stencil = 0;
 
             VkClearRect clearRect{};
-            clearRect.rect.offset = {0, 0};
-            clearRect.rect.extent = swapchainExtent_;
+            clearRect.rect.offset = {rectX, rectY};
+            clearRect.rect.extent = {
+                static_cast<uint32_t>(rectWidth),
+                static_cast<uint32_t>(rectHeight)
+            };
             clearRect.baseArrayLayer = 0;
             clearRect.layerCount = 1;
 
@@ -5349,9 +5910,10 @@ void Engine::Impl::recordCommandBuffer(
         recordOitPass(
             commandBuffer,
             items,
-            static_cast<uint32_t>(cameras.size() - 1)
+            static_cast<uint32_t>(cameras.size() - 1),
+            cameras.back().viewport
         );
-        recordOitComposite(commandBuffer, imageIndex);
+        recordOitComposite(commandBuffer, imageIndex, uiRects);
     }
 
     checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
@@ -5374,7 +5936,14 @@ void Engine::Impl::collectRenderItems(
         CameraView cameraView{};
         cameraView.camera = cameraProp->camera;
         cameraView.worldMatrix = worldMatrix;
+        cameraView.object = object;
         cameras.push_back(cameraView);
+
+        if(GraphicPipeInputProp* pipeProp = dynamic_cast<GraphicPipeInputProp*>(object)){
+            if(pipeProp->pipe != nullptr){
+                pipeProp->pipe->bindInput(object);
+            }
+        }
     }
 
     if(LightProp* lightProp = dynamic_cast<LightProp*>(object)){
@@ -5411,6 +5980,80 @@ void Engine::Impl::collectRenderItems(
 
     for(BasicObject* child : object->dynamic_children){
         collectRenderItems(child, worldMatrix, items, cameras, lights);
+    }
+}
+
+void Engine::Impl::collectCanvases(
+    BasicObject2D* object,
+    std::vector<CanvasView>& canvases
+){
+    if(object == nullptr){
+        return;
+    }
+
+    if(CanvasProp* canvasProp = dynamic_cast<CanvasProp*>(object)){
+        Canvas& canvas = canvasProp->canvas;
+        Transform2DProp* transform = dynamic_cast<Transform2DProp*>(object);
+
+        if(canvas.pipe != nullptr && transform != nullptr){
+            canvas.pipe->bindOutput(&canvas);
+
+            CanvasView view{};
+            view.camera = canvas.pipe->input();
+            view.rect = glm::vec4(
+                static_cast<float>(transform->transform2D.position.x),
+                static_cast<float>(transform->transform2D.position.y),
+                static_cast<float>(transform->transform2D.width),
+                static_cast<float>(transform->transform2D.height)
+            );
+            view.z = transform->transform2D.position.z;
+            canvases.push_back(view);
+        }
+    }
+
+    for(BasicObject2D* child : object->const_children){
+        collectCanvases(child, canvases);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        collectCanvases(child, canvases);
+    }
+}
+
+void Engine::Impl::collectUiRects(
+    BasicObject2D* object,
+    std::vector<UiRect>& uiRects
+){
+    if(object == nullptr){
+        return;
+    }
+
+    if(Rect2DProp* rectProp = dynamic_cast<Rect2DProp*>(object)){
+        if(Transform2DProp* transform = dynamic_cast<Transform2DProp*>(object)){
+            UiRect item{};
+            item.rect = glm::vec4(
+                static_cast<float>(transform->transform2D.position.x),
+                static_cast<float>(transform->transform2D.position.y),
+                static_cast<float>(transform->transform2D.width),
+                static_cast<float>(transform->transform2D.height)
+            );
+            item.color = glm::vec4(
+                static_cast<float>(rectProp->color.x),
+                static_cast<float>(rectProp->color.y),
+                static_cast<float>(rectProp->color.z),
+                static_cast<float>(rectProp->color.w)
+            );
+            item.z = transform->transform2D.position.z;
+            uiRects.push_back(item);
+        }
+    }
+
+    for(BasicObject2D* child : object->const_children){
+        collectUiRects(child, uiRects);
+    }
+
+    for(BasicObject2D* child : object->dynamic_children){
+        collectUiRects(child, uiRects);
     }
 }
 

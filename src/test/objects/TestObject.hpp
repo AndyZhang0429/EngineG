@@ -7,10 +7,12 @@
 
 #include <string>
 
+#include "ModelInitScript.hpp"
+
 class TestObject : public BasicObject, registerProperty(MeshProp), registerProperty(ShaderProp) {
     public:
-        explicit TestObject(const std::string& shaderConfigFile = "mesh.json"){
-            shader.configFile = shaderConfigFile;
+        TestObject(){
+            shader.configFile = "mesh.json";
 
             mesh.vertices = {
                 {-0.6, -0.6, -0.6},
@@ -40,6 +42,17 @@ class TestObject : public BasicObject, registerProperty(MeshProp), registerPrope
 
             mesh.color = {0.85, 0.52, 0.28};
         }
+};
+
+class TestModelObject : public TestObject {
+    public:
+        TestModelObject(){
+            initScript.setOwner(this);
+            registerBehavior(&initScript);
+        }
+
+    private:
+        ModelInitScript initScript;
 };
 
 #endif

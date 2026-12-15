@@ -1,0 +1,241 @@
+# EngineG 脚本设计（v2）
+
+> 状态：v2（2026-12-15）。取代 v1（[归档](archive/script-design-v1.md)）。
+> 配套：[编辑器设计](editor-design.md) · [生成代码规范](codegen-spec.md) · [项目结构设计](project-structure.md)
+> 本文是脚本系统唯一规格。3D 与 2D 各一套对偶类型，生命周期与挂载规则相同。
+
+## 1. 现状（已实现）
+
+| 能力 | 实现 | 状态 |
+| --- | --- | --- |
+| 3D 行为基类 `MonoBehavior`（`owner()`、`engine()`、四钩子） | `objects/MonoBehavior.hpp` | 已有 |
+| 3D 物体 `BasicObject` 的 behavior 聚合、`onUpdate/onRender`、`attach/start/destroy` | `objects/BasicObject.hpp/.cpp` | 已有 |
+| 2D 行为基类 `MonoBehavior2D` | `objects/MonoBehavior2D.hpp` | 已有 |
+| 2D 物体 `BasicObject2D` 的 behavior 聚合 | `objects/BasicObject2D.hpp/.cpp` | 已有 |
+| Engine 构造/析构中的 attach/start、destroy/detach | `Engine.cpp` | 已有（3D 与 2D 两个根） |
+| `Engine::update()` / `update(delta)` 驱动 `onUpdate`；`render()` 驱动 `onRender` | `Engine.cpp` | 已有 |
+| 编辑器前脚本目录 `src/test/scripts/` | `CameraOrbit`、`ToggleRendererBehavior` | 已有 |
+| 编辑器、代码生成器、脚本反射 | `src/editor` 仍为空 | 待做 |
+
+## 2. 类型对照
+
+| | 3D | 2D |
+| --- | --- | --- |
+| 物体基类 | `BasicObject`（`TransformProp`） | `BasicObject2D`（`Transform2DProp`） |
+| 行为基类 | `MonoBehavior` | `MonoBehavior2D` |
+| `owner()` | `BasicObject*` | `BasicObject2D*` |
+| `engine()` | `Engine&` | `Engine&` |
+| 属性组合宏 | `registerProperty(X)` | 同 |
+| 场景根 | `BasicObject`（根类继承） | `Root2D`（根类继承） |
+| 典型属性 | `MeshProp`/`ShaderProp`/`CameraProp`/`LightProp`/`GraphicPipeInputProp` | `Rect2DProp`/`CanvasProp` |
+| 脚本基类约束 | 直接继承 `MonoBehavior`、非虚 | 直接继承 `MonoBehavior2D`、非虚 |
+
+3D/2D 的钩子签名一致，但 owner 类型不同；生成类按物体所在树选择 behavior 基类。除 `onStart/onUpdate/onRender/onDestroy` 外，两个基类还提供**后序**回调 `onReversedUpdate(double)` / `onReversedRender()`：父物体的前置回调先于子物体，后序回调在整棵子树之后执行。当前尚无脚本示例覆盖它们（`LogicFpsBehavior`、`RenderTimeBehavior` 只覆盖 `onUpdate`/`onRender`），但引擎已实现调度。
+
+## 3. 生命周期
+
+由 Engine 拥有 start/stop，生成类只负责注册：
+
+```text
+Scene 构造
+  每个物体：构造 → setOwner(this) → registerBehavior(...)        （不调 onStart）
+  Scene 构造函数体：挂 const_children
+Engine 构造
+  3D：attachBehaviorsRecursive → startBehaviorsRecursive → onStart
+  2D：attach2DRecursive       → start2DRecursive       → onStart   （首帧前）
+每帧（先序 + 后序）
+  逻辑线程：update(dt)
+    DFS：object->onUpdate → 子物体 → object->onReversedUpdate
+    先 3D 根，再 2D 根
+  渲染线程：render() 持锁
+    DFS：object->onRender → 子物体 → object->onReversedRender
+    先 3D 根，再 2D 根
+Engine 析构
+  3D/2D：destroyBehaviorsRecursive（onDestroy，engine 仍有效）→ detach
+Scene 析构
+  生成类析构函数 destroyBehaviors()（幂等，不重复回调）
+```
+
+要点：
+
+- `startBehaviors/destroyBehaviors` 幂等；未 start 过的对象析构时不回调 `onDestroy`；
+- `onStart` 在首帧前、层级已挂接、`engine()` 有效；此时输入尚未轮询；
+- `onDestroy` 在 Engine 析构内、engine 仍有效、层级完整；
+- 生成类析构里的 `destroyBehaviors()` 只是兜底；
+- `Engine` 构造里 start 抛异常时先清理已启动 behavior 再释放 impl；析构中的 `onDestroy` 异常被捕获并打印（析构不抛）；
+- 场景对象必须比 `Engine` 活得久（生成 main 中 `Scene_Main` 先声明、`Engine` 后声明）。
+
+### 3.1 线程
+
+- `Engine::update(dt)`（包括 `update()` 自动计时）锁 `sceneMutex_`，在调用线程执行 3D+2D `onUpdate`；
+- `Engine::render()` 在锁内执行 `onRender` 与收集，随后释放锁、记录 GPU 命令；
+- 生成工程默认沿用 `src/test/main.cpp`：逻辑线程固定 1/60 步长调用 `update(fixedDelta)`，渲染线程调用 `render()`；
+- 编辑器预览为单线程（`update` → ImGui → `render`），且不实例化脚本；
+- 脚本回调内直接修改 Transform/属性是安全的（处于 `sceneMutex_` 内）；**`Engine` 当前没有公开的 `updateScene`/加锁接口**，其他线程不要直接改场景，应把改动排入队列到 `onUpdate` 再应用；
+- `dt` 被引擎钳制在 `[0, 0.1]`；显式 `update(dt)` 同。
+
+## 4. API
+
+```cpp
+// 3D（2D 对偶仅类型不同：BasicObject2D / MonoBehavior2D）
+class MonoBehavior {
+public:
+    virtual ~MonoBehavior() = default;
+
+    void setOwner(BasicObject* owner);
+    BasicObject* owner() const;          // 基类指针
+
+    void setEngine(Engine& engine);
+    void clearEngine();
+    Engine& engine() const;              // 引用；四钩子期间有效
+
+    virtual void onStart() {}
+    virtual void onUpdate(double deltaSeconds) { (void)deltaSeconds; }
+    virtual void onReversedUpdate(double deltaSeconds) { (void)deltaSeconds; }
+    virtual void onRender() {}
+    virtual void onReversedRender() {}
+    virtual void onDestroy() {}
+
+private:
+    BasicObject* owner_ = nullptr;
+    Engine* engine_ = nullptr;
+};
+```
+
+`engine()` 在 `onStart/onUpdate/onReversedUpdate/onRender/onReversedRender/onDestroy` 六个阶段都保证已绑定（内部用指针存储以支持 detach，访问器返回引用并 assert）。
+
+`BasicObject`/`BasicObject2D`（已实现）额外提供：
+
+```cpp
+template <class T> T* getBehavior();     // 同物体脚本互查
+void attachEngine(Engine&); void detachEngine();
+void startBehaviors(); void destroyBehaviors();
+```
+
+生成类用 `using BasicObject::onUpdate; using BasicObject::onReversedUpdate; using BasicObject::onRender; using BasicObject::onReversedRender;`（2D：`using BasicObject2D::...`）消除与 behavior 同名的二义性。不要对生成类直接 `static_cast<MonoBehavior*>`/`static_cast<MonoBehavior2D*>`（多个 behavior 时有多个基类副本）；按具体脚本类型 `dynamic_cast`。
+
+## 5. 生成代码契约
+
+```cpp
+class Table final :
+    public BasicObject,
+    registerProperty(MeshProp),
+    registerProperty(ShaderProp),
+    registerProperty(Spin)
+{
+public:
+    using BasicObject::onUpdate;
+    using BasicObject::onReversedUpdate;
+    using BasicObject::onRender;
+    using BasicObject::onReversedRender;
+
+    Table();
+    ~Table() override;
+};
+
+Table::Table() {
+    Spin* spin = static_cast<Spin*>(this);
+    spin->setOwner(this);
+    registerBehavior(spin);
+}
+
+Table::~Table() {
+    destroyBehaviors();
+}
+```
+
+- 注册顺序 = `scripts` 数组顺序；
+- 只有挂了脚本才生成 `using` 与析构函数；
+- 生成器不写 `startBehaviors()`；首帧前由 Engine 调用；
+- 2D 完全对偶：`BasicObject2D` + `registerProperty(...)` + `using BasicObject2D::onUpdate/onReversedUpdate/onRender/onReversedRender`。
+
+## 6. 脚本文件与规则
+
+### 6.1 目录
+
+| 阶段 | 位置 |
+| --- | --- |
+| 仓库根 `scripts/` | Python 工具（`generate_table_scene.py`），不参与 C++ include |
+| 编辑器前（现在） | `src/test/scripts/`；`test` 目标把该目录加入 include，并把 `.cpp` 加入源列表 |
+| 编辑器阶段 | `<Project>/scripts/` 或 `project.engineg.scriptDir` 指向的外部共享目录 |
+
+生成代码/手写物体类均写 `#include "<Name>.hpp"`，由 `scriptDir` 作为 include 根。
+
+### 6.2 规则
+
+| 规则 | 原因 |
+| --- | --- |
+| 类名 = 文件名词干 | 扫描目录即可发现脚本 |
+| 直接继承 `public MonoBehavior`（或 `MonoBehavior2D`，**非虚**） | 每个 behavior 一份基类副本；生成器靠基类区分 3D/2D |
+| 不得 `final` | 生成类要继承它 |
+| 全局命名空间 | 生成代码写 `registerProperty(<Name>)` |
+| 默认构造函数 | 生成类只能 `registerProperty(Name)` |
+| 不得继承另一个脚本 | 改变副本数量与生命周期 |
+| 3D 脚本只能挂 3D 物体；2D 只能挂 2D | owner/engine 类型不同 |
+| 类名/文件名不与引擎类型、3D/2D 物体类、其它脚本冲突 | 全局名字空间 |
+| Windows 下大小写不重复 | 磁盘冲突 |
+
+3D/2D 脚本示例：
+
+```cpp
+// src/test/scripts/CameraOrbit.hpp
+class CameraOrbit : public MonoBehavior {
+public:
+    CameraOrbit() = default;
+    void onStart() override;
+    void onUpdate(double deltaSeconds) override;
+private:
+    double orbitRadius_ = 0.0;
+    double orbitHeight_ = 0.0;
+    double orbitAngle_ = 0.0;
+};
+```
+
+```cpp
+// 2D 脚本模板（编辑器“新建 2D 脚本”）
+#include <engine/objects/MonoBehavior2D.hpp>
+
+class UiHover : public MonoBehavior2D {
+public:
+    UiHover() = default;
+    void onUpdate(double deltaSeconds) override;
+};
+```
+
+## 7. 校验
+
+| 情况 | 处理 |
+| --- | --- |
+| 文件/类名不匹配、命令空间、`final`、虚继承、继承脚本 | 拒绝（能解析的部分）；否则编译期报错 |
+| 3D 物体挂 2D 脚本或反向 | 拒绝 |
+| 重复挂载、大小写重名、保留名/物体类重名 | 拒绝 |
+| 脚本文件不存在但被挂载 | 拒绝 |
+| 脚本没有 `.cpp` | 警告（链接时可能失败） |
+
+## 8. 非目标 / 已知限制
+
+- 无热重载、无运行期增删 behavior；
+- 脚本字段不进 Inspector（无反射/元数据）；
+- 无协程/定时器/事件系统；累计 `dt` 自建；
+- 脚本与生成类之间共享全局 C++ 符号；同一工程不能有两个同名类；
+- 编辑器预览不跑脚本，行为只在 `Build & Run` 生效；
+- 2D 脚本目前没有示例；实现与 3D 完全对偶，首个 2D 脚本可在编辑器阶段补充。
+
+## 9. 测试
+
+| 用例 | 断言 |
+| --- | --- |
+| 3D/2D 单 behavior 生命周期 | 首帧前 onStart、每帧 onUpdate/onRender、Engine 析构时 onDestroy |
+| 多 behavior 顺序 | 注册顺序；`owner()`/`engine()` 正确 |
+| 后序回调 | onReversedUpdate/onReversedRender 在子物体之后执行；3D/2D 各自遍历 |
+| 无 behavior | 空实现，不影响编译/性能 |
+| `getBehavior<T>()` | 同物体命中，异物体返回 null |
+| 输入 | `isKeyPressed` 只一帧；`mouseDelta/scroll` 每帧清零（见 ToggleRendererBehavior 用 Enter 切换光追） |
+| dt | 第一帧 0；最大 0.1 |
+| 异常 | update 传播到 main；析构中的 onDestroy 被捕获 |
+
+## 10. 待确认
+
+1. 脚本字段是否需要在 Inspector 可编辑（需要反射/元数据）？
+2. 是否需要 2D/3D 统一基类或公共接口（目前刻意分开，避免类型混淆）？
+3. 是否支持按工程选单线程/双线程运行时（影响脚本线程约定）？

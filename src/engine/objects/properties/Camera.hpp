@@ -10,6 +10,11 @@ class Camera {
         double nearPlane = 0.1;
         double farPlane = 1000.0;
         Vec2 screenPosition = {0.0, 0.0};
+
+        // Renderer properties belong to the camera, not the Engine.
+        bool rayTracing = false;
+        // Integer supersampling factor: 1 = off, 2 = 2x2 = 4 rays per pixel.
+        int rayTracingSupersampling = 1;
 };
 
 class CameraProp {

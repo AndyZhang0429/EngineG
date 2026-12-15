@@ -4,14 +4,32 @@
 #include <engine/objects/BasicObject.hpp>
 #include <engine/objects/properties/Light.hpp>
 
+#include "PointLightInitScript.hpp"
+#include "DirectionalLightInitScript.hpp"
+
 class TestLight : public BasicObject, registerProperty(LightProp) {
+};
+
+class TestPointLight : public TestLight {
     public:
-        TestLight(){
-            light.type = LightType::Point;
-            light.color = {1.0, 0.95, 0.85};
-            light.intensity = 2.0;
-            light.range = 15.0;
+        TestPointLight(){
+            initScript.setOwner(this);
+            registerBehavior(&initScript);
         }
+
+    private:
+        PointLightInitScript initScript;
+};
+
+class TestDirectionalLight : public TestLight {
+    public:
+        TestDirectionalLight(){
+            initScript.setOwner(this);
+            registerBehavior(&initScript);
+        }
+
+    private:
+        DirectionalLightInitScript initScript;
 };
 
 #endif

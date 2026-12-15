@@ -1,194 +1,139 @@
-# EngineG 生成代码规范（v2）
+# EngineG 生成代码规范（v4）
 
-> 状态：v2 草案（2026-12-12；脚本部分 2026-12-14 对齐[脚本设计](script-design.md)）。
-> 上游：[编辑器设计](editor-design.md) · [项目结构](project-structure.md) · [脚本设计](script-design.md)
-> 本文是 `engineg_codegen` 的实现契约：输入 JSON、命名规则、文件模板、再生成策略与校验。生成器与编辑器必须共同遵守。
+> 状态：v4 草案（2026-12-15）。取代 v3（[归档](archive/codegen-spec-v3.md)）。
+> 配套：[项目结构](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md)
+> 本版没有 scene 概念：输入是 `data.json` + `Objects/`（物体 + 引擎状态），输出是 `Generated/`（Classes + EngineState + main）。
 
-## 1. 范围
+## 1. 输入与输出
 
-生成器把"工程模型"编译成可编译的 C++：
+输入：
 
 ```text
-project.engineg + scenes/*.scene.json + <scriptDir>/*.hpp
-        └── engineg_codegen ──> generated/objects/*.hpp|.cpp
-                                 generated/Scene_*.hpp|.cpp
-                                 generated/main.cpp
-                                 generated/.manifest.json
+<Project>/data.json                 # 工程属性：name / target / window
+<Project>/Objects/engine.json      # 引擎状态：roots / pipes
+<Project>/Objects/<id>.json        # 每个物体一个文件
+<Project>/Assets/Scripts/**/*.hpp    # 脚本（类名 = 文件名词干）
 ```
 
-不生成：`CMakeLists.txt`、脚本文件、资产文件、运行时序列化代码。
+输出：
+
+```text
+<Project>/Generated/
+├─ Classes/<Class>.hpp|.cpp        # 每个物体一个类（3D + 2D）
+├─ EngineState.hpp|.cpp            # 所有物体实例、层级装配、pipe 绑定
+├─ main.cpp
+└─ .manifest.json
+```
+
+不生成：`CMakeLists.txt`、`.gitignore`、脚本、资产。
 
 ## 2. 输入格式
 
-### 2.1 `project.engineg`
+### 2.1 根目录 `data.json`
 
 ```json
 {
-  "format": "engineg.project",
+  "format": "engineg.data",
   "version": 1,
   "name": "Demo",
   "target": "Demo",
-  "startScene": "scenes/main.scene.json",
-  "window": { "width": 1600, "height": 900, "title": "Demo" },
-  "scriptDir": "scripts",
-  "generatedDir": "generated"
+  "window": { "width": 1600, "height": 900, "title": "Demo" }
 }
 ```
 
-| 字段 | 必填 | 规则 |
-| --- | --- | --- |
-| `format` | 是 | 固定 `engineg.project` |
-| `version` | 是 | 当前 `1`；大于当前版本拒绝打开 |
-| `name` | 是 | 显示名，可含中文 |
-| `target` | 是 | CMake 目标名：`[A-Za-z_][A-Za-z0-9_]*`，工程内唯一 |
-| `startScene` | 是 | 相对工程根、`/` 分隔 |
-| `window` | 否 | 缺省 1600×900，标题取 `name` |
-| `scriptDir` / `generatedDir` | 否 | 默认 `scripts` / `generated`；`scriptDir` 相对工程根解析，允许 `../SharedScripts` 这类工程外目录；生成器把它作为脚本 include 根 |
-
-### 2.2 `scenes/*.scene.json`
+### 2.2 `Objects/engine.json`（引擎状态）
 
 ```json
 {
-  "format": "engineg.scene",
+  "format": "engineg.engine",
   "version": 1,
-  "name": "main",
-  "objects": [
-    {
-      "id": 1,
-      "name": "Scene",
-      "parent": 0,
-      "class": "SceneRoot",
-      "kind": "group",
-      "transform": {
-        "translate": [0.0, 0.0, 0.0],
-        "rotate": [0.0, 0.0, 0.0, 1.0],
-        "scale": [1.0, 1.0, 1.0]
-      },
-      "scripts": []
-    },
-    {
-      "id": 2,
-      "name": "Table",
-      "parent": 1,
-      "class": "Table",
-      "kind": "mesh",
-      "transform": { "translate": [0.0, 0.0, 0.0], "rotate": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
-      "mesh": {
-        "source": "table_scene/table_scene.obj",
-        "shader": "mesh.json",
-        "color": [1.0, 1.0, 1.0]
-      },
-      "scripts": ["Spin"]
-    },
-    {
-      "id": 3,
-      "name": "Main Camera",
-      "parent": 1,
-      "class": "MainCamera",
-      "kind": "camera",
-      "transform": { "translate": [2.4, 2.1, 3.6], "rotate": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
-      "camera": { "fov": 1.0471975511965976, "near": 0.1, "far": 1000.0 }
-    },
-    {
-      "id": 4,
-      "name": "Sun",
-      "parent": 1,
-      "class": "Sun",
-      "kind": "light",
-      "transform": { "translate": [2.2, 3.2, 2.6], "rotate": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
-      "light": { "type": "directional", "color": [1.0, 0.82, 0.68], "intensity": 3.0, "range": 0.0 }
-    }
+  "roots": { "world3D": 1, "ui2D": 2 },
+  "pipes": [
+    { "id": 1, "imageWidth": 1280, "imageHeight": 720 }
   ]
 }
 ```
 
-| 字段 | 规则 |
-| --- | --- |
-| `objects` | **DFS 先序**；`objects[0]` 必须是根（`parent == 0`），且只有这一个根 |
-| `id` | 正整数，场景内唯一，不复用 |
-| `parent` | `0` = 根；否则必须是已存在的 `id` |
-| `name` | 显示名，可中文；仅用于编辑与注释 |
-| `class` | C++ 类名，显式存储；默认由 `name` 生成（见 §3），重命名物体不改它 |
-| `kind` | `group` / `mesh` / `camera` / `light` |
-| `transform` | 三组数；`rotate` 固定 `[x, y, z, w]` |
-| `mesh.source` | 相对 `assets/models/` 的模型路径（与 `Mesh::loadModel` 的查找规则一致） |
-| `mesh.shader` | `assets/shaders/*.json` 的文件名（如 `mesh.json`） |
-| `camera` | `fov` 弧度、`near`、`far` |
-| `light` | `type`: `directional`/`point`；`color`、`intensity`、`range` |
-| `scripts` | 脚本类名数组；顺序 = 生成类中 `start/update/destroy` 的调用顺序 |
+- 两份文件 `version` 高于 1 拒绝；
+- `roots.world3D` / `roots.ui2D` 必须指向对应世界的根物体；
+- `pipes` 只定义 `GraphicPipe`（id/尺寸），**没有名字、不存相机/Canvas 绑定**；
+- 绑定存在物体 props 上：3D camera 的 `props.graphicPipeInput.pipe`、2D canvas 的 `props.canvas.pipe` 指向 `pipes[].id`；
+- 每个相机/Canvas 最多一个 pipe；每个 pipe 最多被一个相机和一个 Canvas 引用（GraphicPipe 单 input/output）。
 
-## 3. 命名规则
+### 2.3 `Objects/<id>.json`
 
-### 3.1 物体类名
+公共字段：`id`（与文件名一致、工程内唯一）、`name`、`class`（物品类名，必须保留）、`world`（`3d`/`2d`）、`parent`、`children`（顺序）、`props`（属性对象）、`behavior`（脚本路径数组，顺序）。
 
-1. 从显示名生成 ASCII 标识符：保留 `[A-Za-z0-9_]`，其他字节替换为 `_`；
-2. 连续 `_` 合并，去掉首尾 `_`；
-3. 空串 → `Object`；首字符是数字 → 前缀 `Object_`；
-4. 是 C++ 关键字、以下划线加大写字母开头、或保留名列表成员 → 前缀 `O_`；
-5. 工程内唯一：冲突时依次追加 `_2`、`_3`……；
-6. 与脚本类名冲突 → 同样追加后缀。
-
-保留名（不区分大小写比较）：C++ 关键字全集，外加引擎公开类型：
-
-```text
-Engine BasicObject Transform Mesh MeshProp Camera CameraProp Light LightProp
-Shader ShaderProp MonoBehavior Vec2 Vec3 Vec4 Face SubMesh MeshMaterial AlphaMode LightType
+```json
+{
+  "id": 3,
+  "name": "Table",
+  "class": "Table",
+  "world": "3d",
+  "parent": 1,
+  "children": [],
+  "transform": { "translate": [0, 0, 0], "rotate": [0, 0, 0, 1], "scale": [1, 1, 1] },
+  "props": {
+    "mesh": { "source": "table_scene/table_scene.egm", "color": [1, 1, 1] },
+    "shader": { "config": "mesh.json" }
+  },
+  "behavior": ["Assets/Scripts/Spin"]
+}
 ```
 
-类名一旦写入 scene JSON 就**不随显示名变化**；编辑器只在"新建"或显式"重命名类"时重新生成。这样文件路径、`#include`、脚本引用的变动都是用户可见的操作，而不是重命名物体的副作用。
+**没有 `kind`。** 物体能力完全由 `props` 决定，可以同时有多个：
 
-### 3.2 脚本名
+| props 键 | 世界 | C++ 属性 | 字段 |
+| --- | --- | --- | --- |
+| `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color:[r,g,b]` |
+| `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
+| `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling`（正整数，1=关闭，2=2×2） |
+| `light` | 3D | `LightProp` | `type, color, intensity, range` |
+| `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
+| `animator` | 3D | `AnimatorProp` | `clip, speed, loop, autoplay` |
+| `rect` | 2D | `Rect2DProp` | `color:[r,g,b,a]` |
+| `canvas` | 2D | `CanvasProp` | `pipe`（pipe id） |
 
-- 只扫描 `<scriptDir>/*.hpp`（平铺）；
-- 类名 = 文件名词干；词干必须是合法标识符，且不是保留名；
-- 头文件必须包含 `class <词干>`（正则 `\bclass\s+<词干>\b`），且能匹配 `public MonoBehavior`（拒绝 `virtual public MonoBehavior`），否则报错；
-- 类必须**非虚**继承 `MonoBehavior`（`class <Name> : public MonoBehavior`），不得 `final`，必须有默认构造函数；
-- 脚本只能直接继承 `MonoBehavior`，不要继承另一个脚本（会改变基类副本数量，生成器无法校验）；
-- 类必须在全局命名空间（生成代码直接写 `registerProperty(<Name>)`）；
-- Windows 大小写不敏感：`Spin.hpp` 与 `spin.hpp` 同时存在 → 报"重复脚本名"；
-- 生成器只读脚本，不解析成员、不生成反射。
+- `transform`（3D）/`transform2D`（2D）不是 props，是物体固有字段（由 `BasicObject`/`BasicObject2D` 的 Transform 基类提供）；
+- 任何 props 或 behavior 组合都允许（生成时按固定顺序组合基类）；`graphicPipeInput` 没有 `camera`、`animator` 没有 `mesh`、`mesh` 没有 `shader` 等组合一般无效，生成器警告；
+- `behavior` 是工程相对脚本路径数组：每项是 `Assets/Scripts/` 下的头文件词干（不带扩展名或 `.hpp`，编辑器存不带扩展名），例如 `"Assets/Scripts/CameraOrbit"`；对应 `<path>.hpp` 与 `<path>.cpp` 必须存在，类名 = 文件名；
+- `props.mesh.source` 支持 `.egm` 与非 egm（glTF/GLB、FBX、OBJ、PMX/PMD 等）；`props.mesh.source` 相对 `Assets/Models/`；
+- `props.animator` 需要模型内含骨骼/动画 clip；clip 名由导入元数据校验；
+- pipe 绑定：`props.graphicPipeInput.pipe`（相机）与 `props.canvas.pipe`（Canvas）引用 `engine.json.pipes[].id`。每个 pipe 最多一个相机输入和一个 Canvas 输出。
 
-### 3.3 生成文件路径
+## 3. 命名
+
+1. 物体类名来自 `class` 字段；必须为合法标识符，工程内唯一（含脚本与生成的 `EngineState`）、非保留名；
+2. 根物体类：3D 根继承 `BasicObject`，2D 根继承 `Root2D`；其余 3D 继承 `BasicObject`，2D 继承 `BasicObject2D`；
+3. `EngineState` 成员名 = 类名 lowerCamel + `_`；冲突/关键字时追加后缀；3D/2D 根成员在 `root3D()`/`root2D()` 中返回；
+4. 生成文件路径：`Generated/Classes/<Class>.hpp|.cpp`；
+5. 保留名（大小写不敏感）：C++ 关键字 + `EngineState` + 引擎公开类型：
 
 ```text
-<generatedDir>/objects/<Class>.hpp
-<generatedDir>/objects/<Class>.cpp
-<generatedDir>/Scene_<SceneName>.hpp
-<generatedDir>/Scene_<SceneName>.cpp
-<generatedDir>/main.cpp
+Engine BasicObject BasicObject2D Transform TransformProp Transform2D Transform2DProp
+Mesh MeshProp Camera CameraProp Light LightProp Shader ShaderProp
+MonoBehavior MonoBehavior2D Canvas CanvasProp Canvas2D Root2D GraphicPipe
+GraphicPipeInputProp Rect2DProp AnimatorProp Face SubMesh MeshMaterial MeshTexture AlphaMode LightType
 ```
 
-`SceneName` 来自场景文件的 `name` 字段（sanitize 同 §3.1，且加 `Scene_` 前缀避免与物体类冲突）。
+6. behavior 路径规则见[脚本设计](script-design.md)：`behavior` 数组项为工程相对头文件词干（如 `Assets/Scripts/CameraOrbit`），类名 = 文件名；生成类写 `#include "<path>.hpp"`，工程根加入 include path。
 
-## 4. 文件模板
+## 4. 模板
 
-所有文件：
-
-- UTF-8 无 BOM，LF 换行，4 空格缩进；
-- 文件头两行：
+文件头：
 
 ```cpp
 // AUTO-GENERATED by engineg_codegen. DO NOT EDIT.
-// Source: projects/Demo/scenes/main.scene.json
+// Source: Objects/<id>.json
 ```
 
-> `Source` 用工程相对路径，不写盘符/绝对路径；不同机器生成结果一致。
+仅写工程相对路径，不写盘符/绝对路径；UTF-8 无 BOM、LF、4 空格。
 
-### 4.1 物体头文件
+### 4.1 3D 物体类
 
-以 `mesh + Spin` 为例：
+`mesh + Spin`：
 
 ```cpp
-// AUTO-GENERATED by engineg_codegen. DO NOT EDIT.
-// Source: projects/Demo/scenes/main.scene.json
-#pragma once
-
-#include <engine/objects/BasicObject.hpp>
-#include <engine/objects/properties/Mesh.hpp>
-#include <engine/objects/properties/Shader.hpp>
-
-#include "Spin.hpp"
-
 class Table final :
     public BasicObject,
     registerProperty(MeshProp),
@@ -196,147 +141,332 @@ class Table final :
     registerProperty(Spin)
 {
 public:
-    // behavior 基类也带 onUpdate/onRender；消除同名二义性
     using BasicObject::onUpdate;
+    using BasicObject::onReversedUpdate;
     using BasicObject::onRender;
+    using BasicObject::onReversedRender;
 
     Table();
     ~Table() override;
 };
 ```
 
-- 基类顺序固定：`BasicObject`，然后 `Mesh`、`Shader`、`Camera`、`Light`，最后按 JSON `scripts` 顺序；
-- 有脚本时才生成 `using BasicObject::onUpdate/onRender` 与析构函数；
-- `group` 没有属性基类，但挂了脚本时同样生成 `using` 与析构；
-- 脚本头文件按类名字母序 `#include "<Name>.hpp"`（`scriptDir` 是 include 根），基类顺序仍按 JSON；
-- 没有脚本时不生成任何 behavior 相关代码，也不生成析构函数。
-
-### 4.2 物体实现文件
-
 ```cpp
-// AUTO-GENERATED by engineg_codegen. DO NOT EDIT.
-// Source: projects/Demo/scenes/main.scene.json
-#include "objects/Table.hpp"
-
 Table::Table() {
     transform.translate = {0.0, 0.0, 0.0};
     transform.rotate = {0.0, 0.0, 0.0, 1.0};
     transform.scale = {1.0, 1.0, 1.0};
 
-    mesh.sourcePath = "table_scene/table_scene.obj";
+    mesh.sourcePath = "table_scene/table_scene.egm";
     mesh.loadModel(mesh.sourcePath);
     mesh.color = {1.0, 1.0, 1.0};
 
     shader.configFile = "mesh.json";
-}
-```
-
-有脚本时，构造函数只注册 behavior；`onStart` 由 Engine 在首帧前统一触发，析构只做幂等兜底：
-
-```cpp
-Table::Table() {
-    // ...同上的属性赋值...
 
     Spin* spin = static_cast<Spin*>(this);
     spin->setOwner(this);
     registerBehavior(spin);
-
-    // 不调用 startBehaviors()：Engine 构造末尾会 attach + start
 }
 
 Table::~Table() {
-    destroyBehaviors();        // 幂等；正常退出时 Engine 已调用过
+    destroyBehaviors();
 }
 ```
 
-- 多个 behavior 时按 JSON `scripts` 顺序逐个 `setOwner`、`registerBehavior`；
-- `Spin` 非虚继承 `MonoBehavior`，所以每个 behavior 有独立基类副本；`static_cast<Spin*>(this)` 后转 `MonoBehavior*` 无歧义；
-- 不要在生成类上直接 `static_cast<MonoBehavior*>`（多 behavior 时歧义）；
-- `onStart` 的时机是 `Engine` 构造末尾（首帧前，层级已挂接、`engine()` 有效）；`onDestroy` 在 `Engine` 析构内（engine 仍有效）；生成类析构的 `destroyBehaviors()` 只是幂等兜底。
-
-### 4.3 相机/灯光/空节点实现片段
+带 `animator` 的网格（模型可含骨骼/蒙皮/动画；`mesh.source` 也可为非 egm，如 `.glb`）：
 
 ```cpp
-// camera
-camera.fov = 1.0471975511965976;
-camera.nearPlane = 0.1;
-camera.farPlane = 1000.0;
-
-// light
-light.type = LightType::Directional;      // 或 LightType::Point
-light.color = {1.0, 0.82, 0.68};
-light.intensity = 3.0;
-light.range = 0.0;                        // 仅 Point 使用
-```
-
-### 4.4 场景头文件
-
-```cpp
-// AUTO-GENERATED by engineg_codegen. DO NOT EDIT.
-// Source: projects/Demo/scenes/main.scene.json
-#pragma once
-
-#include <engine/objects/BasicObject.hpp>
-
-#include "objects/SceneRoot.hpp"
-#include "objects/MainCamera.hpp"
-#include "objects/Sun.hpp"
-#include "objects/Table.hpp"
-
-class Scene_Main {
+class Character final :
+    public BasicObject,
+    registerProperty(MeshProp),
+    registerProperty(ShaderProp),
+    registerProperty(AnimatorProp)
+{
 public:
-    Scene_Main();
-    BasicObject* root() { return &root_; }
-
-private:
-    SceneRoot root_;
-    MainCamera mainCamera_;
-    Sun sun_;
-    Table table_;
+    Character();
 };
 ```
 
-- include 与成员顺序 = JSON 的 DFS 顺序（根第一）；
-- 成员名 = 类名首字母小写（冲突时追加 `_2`）；生成器内部维护，不暴露给用户。
-
-### 4.5 场景实现
-
 ```cpp
-// AUTO-GENERATED by engineg_codegen. DO NOT EDIT.
-// Source: projects/Demo/scenes/main.scene.json
-#include "Scene_Main.hpp"
+Character::Character() {
+    mesh.sourcePath = "character/character.glb";
+    mesh.loadModel(mesh.sourcePath);
+    mesh.color = {1.0, 1.0, 1.0};
+    shader.configFile = "mesh.json";
 
-Scene_Main::Scene_Main(){
-    root_.const_children.push_back(&mainCamera_);
-    root_.const_children.push_back(&sun_);
-    root_.const_children.push_back(&table_);
+    animator.clip = "Walk";
+    animator.speed = 1.0;
+    animator.loop = true;
+    animator.autoplay = true;
 }
 ```
 
-当前 `BasicObject` 只有 `const_children` / `dynamic_children`，生成器统一用 `const_children`（场景是静态的，不需要运行期 dynamic 列表）。
+- 有 `animator` 才包含 `<engine/objects/properties/AnimatorProp.hpp>` 与 `registerProperty(AnimatorProp)`；
+- 动画是引擎属性：`Engine::update` 在 behavior `onUpdate` 之后推进并计算骨骼矩阵；脚本可通过 `dynamic_cast<AnimatorProp*>(owner())` 控制；
+- 骨骼/蒙皮/动画 clip 由引擎从模型加载；默认 shader 提供蒙皮支持（场景预览用默认 shader 也能显示动画）；
+- 当前设计只支持"模型内嵌动画片段"；外部动画文件、混合树、IK、morph 后续再做。
 
-### 4.6 `main.cpp`
+相机（物体写了 `pipe` 时增加 `GraphicPipeInputProp`）：
 
 ```cpp
-// AUTO-GENERATED by engineg_codegen. DO NOT EDIT.
-// Source: projects/Demo/project.engineg
-#include "Scene_Main.hpp"
+class MainCamera final :
+    public BasicObject,
+    registerProperty(CameraProp),
+    registerProperty(GraphicPipeInputProp),
+    registerProperty(CameraOrbit)
+{
+public:
+    using BasicObject::onUpdate;
+    using BasicObject::onReversedUpdate;
+    using BasicObject::onRender;
+    using BasicObject::onReversedRender;
+
+    MainCamera();
+    ~MainCamera() override;
+};
+```
+
+```cpp
+MainCamera::MainCamera() {
+    transform.translate = {2.4, 2.1, 3.6};
+    transform.rotate = {0.0, 0.0, 0.0, 1.0};
+    transform.scale = {1.0, 1.0, 1.0};
+
+    camera.fov = 1.0471975511965976;
+    camera.nearPlane = 0.1;
+    camera.farPlane = 1000.0;
+    camera.rayTracing = false;
+    camera.rayTracingSupersampling = 1;
+
+    // camera.pipe 由 EngineState 构造时绑定
+    CameraOrbit* cameraOrbit = static_cast<CameraOrbit*>(this);
+    cameraOrbit->setOwner(this);
+    registerBehavior(cameraOrbit);
+}
+```
+
+- 基类顺序：`BasicObject`/`Root2D` → 按固定顺序的 props 基类（`mesh`→`MeshProp`，`shader`→`ShaderProp`，`camera`→`CameraProp`，`light`→`LightProp`，`graphicPipeInput`→`GraphicPipeInputProp`，`animator`→`AnimatorProp`）→ 按 `behavior` 数组顺序的 behavior；
+- 没有 `kind`；物体类名由 `class` 决定，2D 根类继承 `Root2D`，其余 3D 继承 `BasicObject`、2D 继承 `BasicObject2D`；无 props 的物体是空节点；
+- 只有 `behavior` 非空才生成四个 `using` 与析构函数；无 behavior 不生成 behavior 相关代码；
+
+### 4.2 2D 物体类
+
+`rect + UiHover`：
+
+```cpp
+class Panel final :
+    public BasicObject2D,
+    registerProperty(Rect2DProp),
+    registerProperty(UiHover)
+{
+public:
+    using BasicObject2D::onUpdate;
+    using BasicObject2D::onReversedUpdate;
+    using BasicObject2D::onRender;
+    using BasicObject2D::onReversedRender;
+
+    Panel();
+    ~Panel() override;
+};
+```
+
+```cpp
+Panel::Panel() {
+    transform2D.position = {0.62, 0.10, 1.0};
+    transform2D.width = 0.28;
+    transform2D.height = 0.28;
+
+    color = {0.95, 0.55, 0.15, 0.85};
+
+    UiHover* uiHover = static_cast<UiHover*>(this);
+    uiHover->setOwner(this);
+    registerBehavior(uiHover);
+}
+```
+
+Canvas：
+
+```cpp
+class GameCanvas final :
+    public BasicObject2D,
+    registerProperty(CanvasProp)
+{
+    // canvas.pipe 由 EngineState 绑定
+};
+```
+
+- 2D 根类继承 `Root2D`；其余继承 `BasicObject2D`；
+- props 基类：`rect` = `Rect2DProp`；`canvas` = `CanvasProp`；
+- 脚本只能是 `MonoBehavior2D` 派生；
+- 有脚本才生成四个 `using` 与析构函数。
+
+### 4.3 `EngineState`
+
+```cpp
+class EngineState {
+public:
+    EngineState();
+
+    BasicObject* root3D() { return &root3D_; }
+    BasicObject2D* root2D() { return &root2D_; }
+
+private:
+    Root3D root3D_;
+    MainCamera mainCamera_;
+    Sun sun_;
+    Table table_;
+    Root2D root2D_;
+    GameCanvas gameCanvas_;
+    Panel panel_;
+    GraphicPipe pipe1_;
+};
+```
+
+```cpp
+EngineState::EngineState() {
+    // 3D 层级
+    root3D_.const_children.push_back(&mainCamera_);
+    root3D_.const_children.push_back(&sun_);
+    root3D_.const_children.push_back(&table_);
+
+    // 2D 层级
+    root2D_.const_children.push_back(&gameCanvas_);
+    root2D_.const_children.push_back(&panel_);
+
+    // pipes
+    pipe1_.imageWidth = 1280;
+    pipe1_.imageHeight = 720;
+    mainCamera_.pipe = &pipe1_;
+    gameCanvas_.gameCanvas.pipe = &pipe1_;
+}
+```
+
+- 成员顺序：3D 根 DFS 先序 → 2D 根 DFS 先序 → pipes（`engine.json` 顺序）；
+- 成员名由类名 lowerCamel 生成；根类名示例为 `Root3D` / `Root2D`；
+- `const_children` 按 `children` 数组顺序装配；
+- 绑定方向：相机/Canvas 的 props 中 `graphicPipeInput.pipe` / `canvas.pipe` 指向 pipe id；EngineState 按此查找对应 `pipe<id>_` 成员并赋 `GraphicPipeInputProp::pipe` / `CanvasProp::canvas.pipe`；
+- 没有 `pipe` 的相机不加 `GraphicPipeInputProp`，没有 `pipe` 的 Canvas 不写指针赋值；
+- 没有 `Scene`/`Scene_Main` 类。
+
+### 4.4 `main.cpp`
+
+```cpp
+#include "EngineState.hpp"
 
 #include <engine/Engine.hpp>
+#include <engine/AssetRoot.hpp>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
+#include <functional>
+#include <stdexcept>
+#include <thread>
 
-int main(){
-    try{
-        Scene_Main scene;
-        Engine engine(scene.root(), 1600, 900, "Demo");
+#ifdef _WIN32
+#include <windows.h>
 
-        while(!engine.shouldClose()){
-            engine.update();
+namespace {
+
+std::filesystem::path executablePath() {
+    wchar_t buffer[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+
+    if (length == 0 || length == MAX_PATH) {
+        throw std::runtime_error("Executable path is unavailable");
+    }
+
+    return std::filesystem::path(buffer);
+}
+
+} // namespace
+#endif
+
+namespace {
+
+std::atomic<bool> stopRequested{false};
+std::atomic<bool> renderFailed{false};
+std::exception_ptr renderError;
+
+void logicFrameLoop(Engine& engine) {
+    constexpr double fixedDelta = 1.0 / 60.0;
+    constexpr int maxCatchUpSteps = 8;
+
+    auto previous = std::chrono::steady_clock::now();
+    double accumulator = 0.0;
+
+    while (!engine.shouldClose()) {
+        if (renderFailed.load(std::memory_order_acquire)) {
+            break;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        double frameSeconds = std::min(
+            std::chrono::duration<double>(now - previous).count(), 0.25);
+        previous = now;
+        accumulator += frameSeconds;
+
+        int steps = 0;
+        while (accumulator >= fixedDelta && steps < maxCatchUpSteps) {
+            engine.update(fixedDelta);
+            accumulator -= fixedDelta;
+            ++steps;
+        }
+        if (steps == maxCatchUpSteps) {
+            accumulator = 0.0;
+        }
+
+        std::this_thread::sleep_for(
+            std::chrono::duration<double>(std::max(0.0, fixedDelta - accumulator)));
+    }
+}
+
+void renderFrameLoop(Engine& engine) {
+    try {
+        while (!engine.shouldClose() &&
+               !stopRequested.load(std::memory_order_acquire)) {
             engine.render();
         }
-    }catch(const std::exception& exception){
+    } catch (...) {
+        renderError = std::current_exception();
+        renderFailed.store(true, std::memory_order_release);
+    }
+}
+
+} // namespace
+
+int main() {
+    try {
+        const std::filesystem::path projectRoot =
+            executablePath().parent_path().parent_path();
+
+        engineg::setAssetRoot(projectRoot / "Assets");
+
+        EngineState state;
+        Engine engine(state.root3D(), state.root2D(), 1600, 900, "Demo");
+
+        std::thread renderThread(renderFrameLoop, std::ref(engine));
+
+        std::exception_ptr logicError;
+        try {
+            logicFrameLoop(engine);
+        } catch (...) {
+            logicError = std::current_exception();
+        }
+
+        stopRequested.store(true, std::memory_order_release);
+        renderThread.join();
+
+        if (logicError != nullptr) {
+            std::rethrow_exception(logicError);
+        }
+        if (renderError != nullptr) {
+            std::rethrow_exception(renderError);
+        }
+    } catch (const std::exception& exception) {
         std::fprintf(stderr, "Demo: %s\n", exception.what());
         return 1;
     }
@@ -345,151 +475,103 @@ int main(){
 }
 ```
 
-### 4.7 脚本模板（新建脚本时由编辑器写入，不是每次生成）
-
-```cpp
-// projects/Demo/scripts/Spin.hpp
-#pragma once
-
-#include <engine/objects/MonoBehavior.hpp>
-
-class Spin : public MonoBehavior {   // 非虚继承：每个 behavior 一份基类副本
-public:
-    Spin() = default;
-
-    void onStart() override;
-    void onUpdate(double deltaSeconds) override;
-    void onRender() override;
-    void onDestroy() override;
-};
-```
-
-```cpp
-// projects/Demo/scripts/Spin.cpp
-#include "Spin.hpp"
-
-#include <engine/objects/BasicObject.hpp>
-
-void Spin::onStart() {}
-
-void Spin::onRender() {}
-
-void Spin::onDestroy() {}
-
-void Spin::onUpdate(double deltaSeconds){
-    (void)deltaSeconds;
-    // 通过 owner() 访问宿主物体；示例：绕世界 Y 轴旋转
-}
-```
-
-模板规则：生成器/编辑器只在用户点"新建脚本"时创建，已存在则拒绝覆盖。
+- 窗口尺寸/标题来自 `data.json.window`；
+- 资产根 = `<exe 所在 Bin 的父目录>/Assets`；设置后再构造 `EngineState`（模型的 `loadModel` 需要它）；
+- `EngineState` 必须先于 `Engine` 声明（Engine 先析构，触发 behavior 的 `onDestroy`）；
+- 逻辑线程固定 1/60，渲染线程 `render()`；异常处理同 `src/test/main.cpp`；
+- 需要 `Threads::Threads`，并链接 SDK 的 `engineg.dll`（MinGW 可直接把 DLL 作为链接输入；SDK 不提供导入库）；
 
 ## 5. 再生成策略
 
-### 5.1 原子写入
+1. 读取并完整校验 `Objects/`（失败不写盘）；
+2. 生成全部文件到内存；
+3. 写 `Generated/**`：每个文件 `.tmp` → 替换；重建后按 `.manifest.json` 删除旧类文件（物体改名/删除/换类）；
+4. `.manifest.json` 记录 `generator`、`version=1`、文件列表（相对 `Generated/`）；
+5. 生成器永不写 `Objects/`、`Assets/`、`CMakeLists.txt`、`.gitignore`；
+6. `--check` 模式只比较，不写盘。
 
-1. 在内存中构造完整文件集合（相对路径 → 字节串）；
-2. 写入 `<path>.tmp`；
-3. 删除旧文件，`rename` 覆盖（Windows 上先 `remove` 再 `rename`）；
-4. 读取旧 `.manifest.json`，删除不再生成的文件；
-5. 写新的 `.manifest.json`。
+## 6. 校验
 
-崩溃可能留下混合状态，但下次生成可完全修复；生成器不依赖旧文件。
-
-### 5.2 清单
-
-```json
-{
-  "generator": "engineg_codegen",
-  "version": 1,
-  "files": [
-    "objects/SceneRoot.hpp",
-    "objects/SceneRoot.cpp",
-    "Scene_Main.hpp",
-    "Scene_Main.cpp",
-    "main.cpp"
-  ]
-}
-```
-
-路径相对 `generatedDir`；清单本身不在 `files` 中。
-
-### 5.3 `--check`
-
-`engineg_codegen --check --project <dir>`：
-
-- 生成到内存，与磁盘逐字节比较；
-- 缺失/多余/内容不同 → 打印差异路径，退出码 1；
-- 不写盘。用于 CI 与"提交前确认生成物最新"。
-
-## 6. 校验与错误
-
-生成前全部校验通过才写盘；错误信息包含文件与对象 id/name。
-
-| 错误 | 处理 |
+| 情况 | 处理 |
 | --- | --- |
-| `format` 不匹配 / `version` 过高 | 拒绝，提示升级 |
-| 没有根或多于一个根 | 拒绝 |
-| `parent` 指向不存在的 id / 成环 | 拒绝 |
-| `id` 重复或为 0 | 拒绝 |
-| `class` 非法/保留名/重复 | 拒绝（提示建议名） |
-| `kind` 未知 | 拒绝 |
-| `mesh` 缺少 `source` 或 `shader` | 拒绝 |
-| `scripts` 引用不存在的脚本 | 拒绝 |
-| 同一脚本重复挂载 | 拒绝 |
-| 脚本文件类名不匹配 | 拒绝，指出期望的 `class <Name>` |
-| 脚本未直接 `public MonoBehavior` | 拒绝（含 `virtual public` 的情况） |
-| 脚本目录大小写重名 | 拒绝 |
-| 场景无相机（`kind == camera`） | **警告**（运行时会用引擎默认相机） |
-| 灯光数量 > 8、纹理 > 16 | 警告（引擎上限） |
+| `data.json` / `Objects/engine.json` 缺失/格式/版本过高 | 拒绝 |
+| `Objects` 文件 id 与文件名不符、缺字段 | 拒绝 |
+| 根 id 不存在/不是根/多个根/不可达物体 | 拒绝 |
+| `parent`/`children` 不一致、成环 | 拒绝 |
+| `world` 与 props 不匹配（如 3D 物体出现 `rect`/`canvas`，2D 出现 `mesh`/`camera`）；未知 props 键 | 拒绝 |
+| 类名非法/保留/重复（含脚本、`EngineState`） | 拒绝 |
+| `mesh` 缺 `source`；`camera` 参数非法；`light` 字段缺失；`shader` 缺 `config` | 拒绝 |
+| `animator` 所在物体没有 `mesh` prop、clip 不存在、模型无骨骼/动画 | 拒绝（模型字段由导入元数据校验） |
+| `props` 里出现未知键、`props` 不是对象、`behavior` 不是路径数组 | 拒绝 |
+| 蒙皮网格使用了不支持蒙皮的 shader | 警告（默认 shader 支持蒙皮） |
+| 2D `width/height <= 0`；rect 缺 color | 拒绝 |
+| `props.graphicPipeInput.pipe` / `props.canvas.pipe` 指向不存在的 pipe；同一 pipe 被多个相机或多个 Canvas 引用 | 拒绝 |
+| `graphicPipeInput` 所在物体没有 `camera` prop；`canvas` prop 所在物体不是 2D | 拒绝/警告（见上） |
+| behavior 路径对应脚本不存在/类名不匹配/基类与 world 不符/重复挂载/不在 Assets/Scripts 下 | 拒绝 |
+| `mesh` 没有 `shader` prop | 警告（引擎不会渲染网格） |
+| 物体挂多个重复脚本、大小写重名 | 拒绝 |
+| 相机 `rayTracing`/`supersampling` 不一致 | 警告 |
+| `rayTracingSupersampling` 不是 ≥1 的整数 | 拒绝 |
+| 相机没有 `graphicPipeInput`/pipe 为空 / Canvas 没有 `canvas.pipe` | 警告 |
+| 2D 同一组（rect / canvas）z 重复 | 警告（行为未定义） |
+| 无 3D camera | 警告（引擎默认相机） |
+| 灯光 > 8、纹理 > 16 | 警告（引擎上限） |
+| 模型/shader 文件不存在 | 警告（构建/运行可能失败） |
+| `Assets/Images` 为空/不存在 | 不出错；生成器只用 `Assets/Scripts` |
+| `pipes.imageWidth/Height` | 当前渲染器未使用，仅写入 |
 
-## 7. 与引擎的契约
+## 7. 与引擎/SDK 的契约
 
-| 生成代码依赖 | 引擎提供 | 状态 |
-| --- | --- | --- |
-| `BasicObject`、`const_children` | 现有 | 已有 |
-| `registerProperty` 宏 | `BasicObject.hpp` | 已有 |
-| `MeshProp`/`ShaderProp`/`CameraProp`/`LightProp` | 现有 | 已有 |
-| `Mesh::sourcePath` + `loadModel` | 需新增字段 | **待加** |
-| `MonoBehavior` 基类（`owner()`、`engine()`、四个虚钩子） | 需新增 | **待加** |
-| `BasicObject` 的 `behaviors_`、`onUpdate/onRender`、幂等 `startBehaviors/destroyBehaviors`、`attachEngine/detachEngine` | 需新增 | **待加** |
-| `Engine` 构造末尾 `attach + start`、析构内 `destroy + detach` | 需改 | **待加** |
-| `Engine::update()` 的 dt 与对象 `onUpdate` 遍历 | 需改 | **待加** |
-| `Engine::render()` 收集渲染项前的 `onRender` 遍历 | 需改 | **待加** |
+| 生成代码依赖 | 提供者 |
+| --- | --- |
+| 引擎公共头（`<engine/...>`）、`EngineG::engineg` 导入目标 | 编辑器自带 SDK（`engineg.dll`） |
+| `BasicObject`/`BasicObject2D`/`Root2D`、属性类型、`MonoBehavior`/`MonoBehavior2D`、`GraphicPipe`/`Canvas` | engineg.dll |
+| `onReversedUpdate/onReversedRender` 四个聚合方法与 `using` 消歧 | 已有 |
+| `mesh.sourcePath`、六钩子 behavior 生命周期（含后序回调） | 已有 |
+| `AnimatorProp`、骨骼/蒙皮/动画数据与蒙皮渲染 | 需新增（引擎设计） |
+| `Engine(BasicObject*, BasicObject2D*, w,h,title)`、`update(dt)`、`render()` | 已有 |
+| `engineg::setAssetRoot(path)` | 新增（SDK 导出的自由函数） |
+| 工具链一致：C++17、同一 MinGW 运行库、engineg.dll 与生成工程 ABI 匹配 | SDK `toolchain.json` |
 
-生成代码**不**直接调用 Vulkan/引擎内部函数，只构造对象树；这是它能长期稳定的原因。
+生成工程用 `find_package(EngineG CONFIG REQUIRED)` + `engineg_add_project(Demo)`；不访问 EngineG 源码树。
 
-## 8. 完整示例（`projects/demo`）
+## 8. 示例
 
-输入：
+根目录 `data.json`：`name=Demo, target=Demo, window=1600x900`。
 
-- `project.engineg`：`target = "Demo"`，`startScene = "scenes/main.scene.json"`；
-- 场景 4 个物体：`SceneRoot`、`MainCamera`、`Sun`、`Table`（挂 `Spin`）。
-
-输出（节选）：
+`Objects/`：
 
 ```text
-projects/demo/generated/
-├─ objects/SceneRoot.hpp/.cpp
-├─ objects/MainCamera.hpp/.cpp
-├─ objects/Sun.hpp/.cpp
-├─ objects/Table.hpp/.cpp
-├─ Scene_Main.hpp/.cpp
+Objects/
+├─ engine.json       # roots{world3D:1, ui2D:2}, pipes[{id:1, ...}]
+├─ 1.json            # Root3D（group）
+├─ 2.json            # Root2D（group）
+├─ 3.json            # MainCamera（camera, script CameraOrbit）
+├─ 4.json            # Sun（light）
+├─ 5.json            # Table（mesh, script Spin）
+├─ 6.json            # GameCanvas（props.canvas.pipe=1）
+└─ 7.json            # Panel（rect, script UiHover）
+```
+
+输出：
+
+```text
+Generated/
+├─ Classes/Root3D.hpp|.cpp
+├─ Classes/Root2D.hpp|.cpp
+├─ Classes/MainCamera.hpp|.cpp
+├─ Classes/Sun.hpp|.cpp
+├─ Classes/Table.hpp|.cpp
+├─ Classes/GameCanvas.hpp|.cpp
+├─ Classes/Panel.hpp|.cpp
+├─ EngineState.hpp|.cpp
 ├─ main.cpp
 └─ .manifest.json
 ```
 
-编译入口（工程 `CMakeLists.txt`，新建时写入一次）：
+## 9. 扩展点（不在 v4）
 
-```cmake
-# projects/demo/CMakeLists.txt
-engineg_define_project(Demo)
-```
-
-## 9. 扩展点（不在 v2）
-
-- **多场景**：为每个场景生成 `Scene_*`，`main` 增加 `--scene` 参数选择；
-- **脚本字段检视**：定义简单的 `MY_PROPERTY(...)` 宏，生成器扫描并生成反射/Inspector 元数据（需要解析头文件或让脚本自描述）；
-- **模型共享缓存**：生成代码不变，引擎在 `Mesh::loadModel` 内部做路径缓存；
-- **组件化**：`kind` 扩展为多属性组合，生成器按组件列表生成基类；
-- **生成物入库**：`--check` 已支持，是否提交由工程策略决定。
+- 生成代码单线程选项；
+- 图片资产属性（`Assets/Images` 的引擎侧消费）；
+- 代码生成对 `Objects` 文件变更的增量输出（当前全量重写）；
+- 通过 SDK 版本协商的 ABI 检查/运行时版本查询。
