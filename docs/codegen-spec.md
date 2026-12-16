@@ -1,8 +1,8 @@
 # EngineG 生成代码规范（v4）
 
-> 状态：v4 草案（2026-12-15）。取代 v3（[归档](archive/codegen-spec-v3.md)）。
-> 配套：[项目结构](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md)
-> 本版没有 scene 概念：输入是 `data.json` + `Objects/`（物体 + 引擎状态），输出是 `Generated/`（Classes + EngineState + main）。
+> 状态：v4 草案（2026-12-16 更新）。取代 v3（[归档](archive/codegen-spec-v3.md)）。
+> 配套：[项目结构](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
+> 本版没有 scene 概念：输入是 `data.json` + `Objects/`（物体 + 引擎状态），输出是 `Generated/`（Classes + EngineState + main）；已对接 `AnimatorProp` 与 `onInit` 生命周期。
 
 ## 1. 输入与输出
 
@@ -12,7 +12,7 @@
 <Project>/data.json                 # 工程属性：name / target / window
 <Project>/Objects/engine.json      # 引擎状态：roots / pipes
 <Project>/Objects/<id>.json        # 每个物体一个文件
-<Project>/Assets/Scripts/**/*.hpp    # 脚本（类名 = 文件名词干）
+<Project>/Scripts/**/*.hpp         # 脚本（类名 = 文件名词干；编译期源码，不进运行期）
 ```
 
 输出：
@@ -77,7 +77,7 @@
     "mesh": { "source": "table_scene/table_scene.egm", "color": [1, 1, 1] },
     "shader": { "config": "mesh.json" }
   },
-  "behavior": ["Assets/Scripts/Spin"]
+  "behavior": ["Scripts/Spin"]
 }
 ```
 
@@ -90,15 +90,15 @@
 | `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling`（正整数，1=关闭，2=2×2） |
 | `light` | 3D | `LightProp` | `type, color, intensity, range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
-| `animator` | 3D | `AnimatorProp` | `clip, speed, loop, autoplay` |
+| `animator` | 3D | `AnimatorProp` | `clip, speed, loop, autoplay`（默认 `""/1.0f/true/true`） |
 | `rect` | 2D | `Rect2DProp` | `color:[r,g,b,a]` |
 | `canvas` | 2D | `CanvasProp` | `pipe`（pipe id） |
 
 - `transform`（3D）/`transform2D`（2D）不是 props，是物体固有字段（由 `BasicObject`/`BasicObject2D` 的 Transform 基类提供）；
 - 任何 props 或 behavior 组合都允许（生成时按固定顺序组合基类）；`graphicPipeInput` 没有 `camera`、`animator` 没有 `mesh`、`mesh` 没有 `shader` 等组合一般无效，生成器警告；
-- `behavior` 是工程相对脚本路径数组：每项是 `Assets/Scripts/` 下的头文件词干（不带扩展名或 `.hpp`，编辑器存不带扩展名），例如 `"Assets/Scripts/CameraOrbit"`；对应 `<path>.hpp` 与 `<path>.cpp` 必须存在，类名 = 文件名；
-- `props.mesh.source` 支持 `.egm` 与非 egm（glTF/GLB、FBX、OBJ、PMX/PMD 等）；`props.mesh.source` 相对 `Assets/Models/`；
-- `props.animator` 需要模型内含骨骼/动画 clip；clip 名由导入元数据校验；
+- `behavior` 是工程相对脚本路径数组：每项是根目录 `Scripts/` 下的头文件词干（不带扩展名或 `.hpp`，编辑器存不带扩展名），例如 `"Scripts/CameraOrbit"`；对应 `<path>.hpp` 与 `<path>.cpp` 必须存在，类名 = 文件名；
+- `props.mesh.source` 支持 `.egm` 与非 egm（glTF/GLB、FBX、OBJ、PMX/PMD 等）；`props.mesh.source` 相对 `Assets/Models/`；骨骼/蒙皮/动画当前由 Assimp 路径支持，`.egm` 骨骼/动画块尚未实现；
+- `props.animator`：`clip` 可为空（静止姿态）；非空 clip 对应模型内嵌片段，可能由脚本 `onInit` 注入；`speed` 是 float（负值倒放）；`loop/autoplay` 是 bool；生成器不自动选第一个 clip；
 - pipe 绑定：`props.graphicPipeInput.pipe`（相机）与 `props.canvas.pipe`（Canvas）引用 `engine.json.pipes[].id`。每个 pipe 最多一个相机输入和一个 Canvas 输出。
 
 ## 3. 命名
@@ -116,7 +116,7 @@ MonoBehavior MonoBehavior2D Canvas CanvasProp Canvas2D Root2D GraphicPipe
 GraphicPipeInputProp Rect2DProp AnimatorProp Face SubMesh MeshMaterial MeshTexture AlphaMode LightType
 ```
 
-6. behavior 路径规则见[脚本设计](script-design.md)：`behavior` 数组项为工程相对头文件词干（如 `Assets/Scripts/CameraOrbit`），类名 = 文件名；生成类写 `#include "<path>.hpp"`，工程根加入 include path。
+6. behavior 路径规则见[脚本设计](script-design.md)：`behavior` 数组项为工程相对头文件词干（如 `Scripts/CameraOrbit`），类名 = 文件名；生成类写 `#include "<path>.hpp"`，工程根加入 include path。
 
 ## 4. 模板
 
@@ -194,19 +194,22 @@ Character::Character() {
     mesh.color = {1.0, 1.0, 1.0};
     shader.configFile = "mesh.json";
 
-    animator.clip = "Walk";
-    animator.speed = 1.0;
-    animator.loop = true;
-    animator.autoplay = true;
+    clip = "Walk";
+    speed = 1.0f;
+    loop = true;
+    autoplay = true;
 }
 ```
 
-- 有 `animator` 才包含 `<engine/objects/properties/AnimatorProp.hpp>` 与 `registerProperty(AnimatorProp)`；
-- 动画是引擎属性：`Engine::update` 在 behavior `onUpdate` 之后推进并计算骨骼矩阵；脚本可通过 `dynamic_cast<AnimatorProp*>(owner())` 控制；
-- 骨骼/蒙皮/动画 clip 由引擎从模型加载；默认 shader 提供蒙皮支持（场景预览用默认 shader 也能显示动画）；
-- 当前设计只支持"模型内嵌动画片段"；外部动画文件、混合树、IK、morph 后续再做。
+- 有 `animator` 才包含 `<engine/objects/properties/AnimatorProp.hpp>` 与 `registerProperty(AnimatorProp)`；没有时不生成该属性；
+- `AnimatorProp` 作为基类混入，生成构造函数中直接给 `clip/speed/loop/autoplay` 赋值（没有 `animator.` 前缀）；
+- 生成代码只写 `clip/speed/loop/autoplay` 四个控制字段，字段缺省值 `""/1.0f/true/true`；不写 `time()/duration()/playing()/finished()` 等运行态（只读）；
+- 动画是引擎属性：`Engine::update` 在**该物体 behavior 的 `onUpdate` 之后、子物体之前**推进动画并更新 palette；`onInit`/`onStart`/构造函数中的设置首次动画步生效，`onReversedUpdate`/`onRender` 中的修改下一步生效；脚本可通过 `dynamic_cast<AnimatorProp*>(owner())` 控制播放（`play/pause/stop/seek` 命令下一动画步消费）；
+- clip 切换直接重置时间、无交叉淡化；根运动不提取；`clip` 为空或不存在时回退静止姿态；模型无骨骼时 `AnimatorProp` 告警并跳过；
+- 骨骼/蒙皮/动画 clip 由引擎从模型加载；默认 shader（`mesh.json`）带 `skinVertex: mesh_skin.vert.spv`，覆盖光栅 GPU 蒙皮、OIT 与光追 CPU 蒙皮；自定义 shader 需在配置中声明 `skinVertex`，否则蒙皮网格回退绑定姿态并告警；
+- 当前只支持模型内嵌动画片段、LBS（每顶点影响不设上限）；外部动画文件、混合树/状态机、IK、morph、重定向后续再做；
 
-相机（物体写了 `pipe` 时增加 `GraphicPipeInputProp`）：
+相机（物体 props 含 `graphicPipeInput` 时增加 `GraphicPipeInputProp`）：
 
 ```cpp
 class MainCamera final :
@@ -247,7 +250,7 @@ MainCamera::MainCamera() {
 
 - 基类顺序：`BasicObject`/`Root2D` → 按固定顺序的 props 基类（`mesh`→`MeshProp`，`shader`→`ShaderProp`，`camera`→`CameraProp`，`light`→`LightProp`，`graphicPipeInput`→`GraphicPipeInputProp`，`animator`→`AnimatorProp`）→ 按 `behavior` 数组顺序的 behavior；
 - 没有 `kind`；物体类名由 `class` 决定，2D 根类继承 `Root2D`，其余 3D 继承 `BasicObject`、2D 继承 `BasicObject2D`；无 props 的物体是空节点；
-- 只有 `behavior` 非空才生成四个 `using` 与析构函数；无 behavior 不生成 behavior 相关代码；
+- 只有 `behavior` 非空才生成四个 `using` 与析构函数；无 behavior 不生成 behavior 相关代码；`onInit` 不是聚合方法，生成类无需为它生成 `using`，脚本可自行 override；
 
 ### 4.2 2D 物体类
 
@@ -298,7 +301,7 @@ class GameCanvas final :
 - 2D 根类继承 `Root2D`；其余继承 `BasicObject2D`；
 - props 基类：`rect` = `Rect2DProp`；`canvas` = `CanvasProp`；
 - 脚本只能是 `MonoBehavior2D` 派生；
-- 有脚本才生成四个 `using` 与析构函数。
+- 有脚本才生成四个 `using` 与析构函数；`onInit` 不需生成。
 
 ### 4.3 `EngineState`
 
@@ -501,13 +504,14 @@ int main() {
 | `world` 与 props 不匹配（如 3D 物体出现 `rect`/`canvas`，2D 出现 `mesh`/`camera`）；未知 props 键 | 拒绝 |
 | 类名非法/保留/重复（含脚本、`EngineState`） | 拒绝 |
 | `mesh` 缺 `source`；`camera` 参数非法；`light` 字段缺失；`shader` 缺 `config` | 拒绝 |
-| `animator` 所在物体没有 `mesh` prop、clip 不存在、模型无骨骼/动画 | 拒绝（模型字段由导入元数据校验） |
+| `animator` 所在物体没有 `mesh` prop | 警告（引擎告警一次并跳过） |
+| `animator.clip` 非空但模型无对应 clip；模型无骨骼/动画；`.egm` 使用 `animator` | 警告（clip 可能由脚本 `onInit` 注入；引擎静止回退；`.egm` 骨骼/动画尚未实现） |
 | `props` 里出现未知键、`props` 不是对象、`behavior` 不是路径数组 | 拒绝 |
-| 蒙皮网格使用了不支持蒙皮的 shader | 警告（默认 shader 支持蒙皮） |
+| 蒙皮网格使用的 shader 缺少可用的 `skinVertex` | 警告（默认 shader 含蒙皮变体；否则回退绑定姿态） |
 | 2D `width/height <= 0`；rect 缺 color | 拒绝 |
 | `props.graphicPipeInput.pipe` / `props.canvas.pipe` 指向不存在的 pipe；同一 pipe 被多个相机或多个 Canvas 引用 | 拒绝 |
 | `graphicPipeInput` 所在物体没有 `camera` prop；`canvas` prop 所在物体不是 2D | 拒绝/警告（见上） |
-| behavior 路径对应脚本不存在/类名不匹配/基类与 world 不符/重复挂载/不在 Assets/Scripts 下 | 拒绝 |
+| behavior 路径对应脚本不存在/类名不匹配/基类与 world 不符/重复挂载/不在 `Scripts/` 下 | 拒绝 |
 | `mesh` 没有 `shader` prop | 警告（引擎不会渲染网格） |
 | 物体挂多个重复脚本、大小写重名 | 拒绝 |
 | 相机 `rayTracing`/`supersampling` 不一致 | 警告 |
@@ -517,7 +521,7 @@ int main() {
 | 无 3D camera | 警告（引擎默认相机） |
 | 灯光 > 8、纹理 > 16 | 警告（引擎上限） |
 | 模型/shader 文件不存在 | 警告（构建/运行可能失败） |
-| `Assets/Images` 为空/不存在 | 不出错；生成器只用 `Assets/Scripts` |
+| `Assets/Images` 为空/不存在 | 不出错；生成器只用 `Scripts/`，不读取 Images |
 | `pipes.imageWidth/Height` | 当前渲染器未使用，仅写入 |
 
 ## 7. 与引擎/SDK 的契约
@@ -525,10 +529,10 @@ int main() {
 | 生成代码依赖 | 提供者 |
 | --- | --- |
 | 引擎公共头（`<engine/...>`）、`EngineG::engineg` 导入目标 | 编辑器自带 SDK（`engineg.dll`） |
-| `BasicObject`/`BasicObject2D`/`Root2D`、属性类型、`MonoBehavior`/`MonoBehavior2D`、`GraphicPipe`/`Canvas` | engineg.dll |
+| `BasicObject`/`BasicObject2D`/`Root2D`、属性类型、`MonoBehavior`/`MonoBehavior2D`、`GraphicPipe`/`Canvas` | engineg.dll（已 SHARED；导出/SDK 打包待完成） |
 | `onReversedUpdate/onReversedRender` 四个聚合方法与 `using` 消歧 | 已有 |
-| `mesh.sourcePath`、六钩子 behavior 生命周期（含后序回调） | 已有 |
-| `AnimatorProp`、骨骼/蒙皮/动画数据与蒙皮渲染 | 需新增（引擎设计） |
+| `onInit` + 六钩子 behavior 生命周期（含后序回调） | 已有（`onInit` 在窗口/Vulkan 创建前） |
+| `AnimatorProp`、`Skeleton`、`Mesh` 骨骼/影响/clip、`AnimationRuntime`、光栅/光追蒙皮 | 已有（Assimp 路径）；`.egm` 骨骼/动画待实现 |
 | `Engine(BasicObject*, BasicObject2D*, w,h,title)`、`update(dt)`、`render()` | 已有 |
 | `engineg::setAssetRoot(path)` | 新增（SDK 导出的自由函数） |
 | 工具链一致：C++17、同一 MinGW 运行库、engineg.dll 与生成工程 ABI 匹配 | SDK `toolchain.json` |

@@ -2,6 +2,7 @@
 #define OBJECT_PROPERTIES_MESH_HPP
 
 #include "../Utils.hpp"
+#include "Skeleton.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -87,6 +88,18 @@ class Mesh {
 
         // Path the geometry was loaded from, empty for procedural meshes.
         std::string sourcePath;
+
+        // Optional skeletal data. When skeleton exists, influenceOffsets has
+        // vertices.size() + 1 entries and vertex v uses
+        // influences[influenceOffsets[v] .. influenceOffsets[v + 1]).
+        std::optional<Skeleton> skeleton;
+        std::vector<AnimationClip> clips;
+        std::vector<uint32_t> influenceOffsets;
+        std::vector<VertexInfluence> influences;
+
+        // Incremented whenever loadModel/loadObj replaces geometry or
+        // animation data. Animators use it to detect a rebind.
+        uint64_t revision = 0;
 
         // Base color in linear RGB, used for an implicit untextured submesh.
         Vec3 color = {0.85, 0.52, 0.28};

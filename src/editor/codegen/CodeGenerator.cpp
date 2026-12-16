@@ -1,0 +1,887 @@
+#include "editor/codegen/CodeGenerator.hpp"
+
+#include "editor/project/ProjectValidation.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace editor {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+struct BehaviorInfo {
+    std::string includePath;
+    std::string className;
+};
+
+std::string cppString(const std::string& value){
+    std::string result = "\"";
+    for(const char character : value){
+        switch(character){
+            case '\\':
+                result += "\\\\";
+                break;
+            case '"':
+                result += "\\\"";
+                break;
+            case '\n':
+                result += "\\n";
+                break;
+            case '\r':
+                result += "\\r";
+                break;
+            case '\t':
+                result += "\\t";
+                break;
+            default:
+                result += character;
+                break;
+        }
+    }
+    result += '"';
+    return result;
+}
+
+std::string num(double value){
+    std::ostringstream stream;
+    stream << std::setprecision(17) << value;
+    return stream.str();
+}
+
+std::string floatLiteral(float value){
+    std::ostringstream stream;
+    stream << std::setprecision(9) << value;
+    std::string result = stream.str();
+    if(result.find('.') == std::string::npos &&
+       result.find('e') == std::string::npos &&
+       result.find('E') == std::string::npos){
+        result += ".0";
+    }
+    return result + "f";
+}
+
+std::string lowerFirst(std::string value){
+    if(!value.empty() && value[0] >= 'A' && value[0] <= 'Z'){
+        value[0] = static_cast<char>(value[0] - 'A' + 'a');
+    }
+    return value;
+}
+
+bool endsWith(const std::string& value, const std::string& suffix){
+    return value.size() >= suffix.size() &&
+           value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+BehaviorInfo behaviorInfo(const std::string& raw){
+    BehaviorInfo info;
+    info.includePath = endsWith(raw, ".hpp") ? raw : raw + ".hpp";
+    info.className = fs::path(info.includePath).stem().string();
+    return info;
+}
+
+std::string classBaseName(const ObjectData& object, bool root2D){
+    if(object.world == World::ThreeD){
+        return "BasicObject";
+    }
+    return root2D ? "Root2D" : "BasicObject2D";
+}
+
+std::string propBaseName(const std::string& key){
+    if(key == "mesh") return "MeshProp";
+    if(key == "shader") return "ShaderProp";
+    if(key == "camera") return "CameraProp";
+    if(key == "light") return "LightProp";
+    if(key == "graphicPipeInput") return "GraphicPipeInputProp";
+    if(key == "animator") return "AnimatorProp";
+    if(key == "rect") return "Rect2DProp";
+    if(key == "canvas") return "CanvasProp";
+    return {};
+}
+
+std::string propHeader(const std::string& key){
+    if(key == "mesh") return "<engine/objects/properties/Mesh.hpp>";
+    if(key == "shader") return "<engine/objects/properties/Shader.hpp>";
+    if(key == "camera") return "<engine/objects/properties/Camera.hpp>";
+    if(key == "light") return "<engine/objects/properties/Light.hpp>";
+    if(key == "graphicPipeInput") return "<engine/objects/properties/GraphicPipeInput.hpp>";
+    if(key == "animator") return "<engine/objects/properties/AnimatorProp.hpp>";
+    if(key == "rect") return "<engine/objects/properties/Rect2D.hpp>";
+    if(key == "canvas") return "<engine/objects/Canvas.hpp>";
+    return {};
+}
+
+std::vector<std::string> propKeys(const ObjectData& object){
+    std::vector<std::string> keys;
+    if(object.props.mesh.has_value()) keys.push_back("mesh");
+    if(object.props.shader.has_value()) keys.push_back("shader");
+    if(object.props.camera.has_value()) keys.push_back("camera");
+    if(object.props.light.has_value()) keys.push_back("light");
+    if(object.props.graphicPipeInput.has_value()) keys.push_back("graphicPipeInput");
+    if(object.props.animator.has_value()) keys.push_back("animator");
+    if(object.props.rect.has_value()) keys.push_back("rect");
+    if(object.props.canvas.has_value()) keys.push_back("canvas");
+    return keys;
+}
+
+std::vector<const ObjectData*> depthFirstOrder(
+    const Project& project,
+    int rootId,
+    const std::vector<const ObjectData*>& normalized
+){
+    (void)normalized;
+    std::vector<const ObjectData*> ordered;
+    std::unordered_set<int> visited;
+
+    const auto visit = [&](auto&& self, int id) -> void {
+        const ObjectData* object = project.findObject(id);
+        if(object == nullptr || !visited.insert(id).second){
+            return;
+        }
+        ordered.push_back(object);
+        for(const int childId : object->children){
+            self(self, childId);
+        }
+    };
+
+    if(project.findObject(rootId) != nullptr){
+        visit(visit, rootId);
+    }
+
+    return ordered;
+}
+
+std::string fileHeader(const ObjectData* source){
+    std::ostringstream stream;
+    stream << "// AUTO-GENERATED by engineg_codegen. DO NOT EDIT.\n";
+    if(source != nullptr){
+        stream << "// Source: Objects/" << source->id << ".json\n";
+    }
+    stream << "\n";
+    return stream.str();
+}
+
+std::string generateClassHeader(
+    const Project& project,
+    const ObjectData& object,
+    bool root2D
+){
+    (void)project;
+    std::ostringstream out;
+    out << fileHeader(&object);
+    out << "#pragma once\n\n";
+
+    const std::string base = classBaseName(object, root2D);
+    if(object.world == World::ThreeD){
+        out << "#include <engine/objects/BasicObject.hpp>\n";
+    }else{
+        out << "#include <engine/objects/BasicObject2D.hpp>\n";
+        if(root2D){
+            out << "#include <engine/objects/Canvas.hpp>\n";
+        }
+    }
+
+    for(const std::string& key : propKeys(object)){
+        out << "#include " << propHeader(key) << "\n";
+    }
+
+    std::vector<BehaviorInfo> behaviors;
+    for(const std::string& raw : object.behaviors){
+        const BehaviorInfo info = behaviorInfo(raw);
+        if(std::none_of(
+               behaviors.begin(),
+               behaviors.end(),
+               [&info](const BehaviorInfo& existing){
+                   return existing.includePath == info.includePath;
+               })){
+            behaviors.push_back(info);
+        }
+    }
+    for(const BehaviorInfo& info : behaviors){
+        out << "#include " << cppString(info.includePath) << "\n";
+    }
+    out << "\n";
+
+    out << "class " << object.className << " final :\n";
+    out << "    public " << base;
+    for(const std::string& key : propKeys(object)){
+        out << ",\n    registerProperty(" << propBaseName(key) << ")";
+    }
+    for(const BehaviorInfo& info : behaviors){
+        out << ",\n    registerProperty(" << info.className << ")";
+    }
+    out << "\n{\n";
+    out << "public:\n";
+    if(!behaviors.empty()){
+        out << "    using " << base << "::onUpdate;\n";
+        out << "    using " << base << "::onReversedUpdate;\n";
+        out << "    using " << base << "::onRender;\n";
+        out << "    using " << base << "::onReversedRender;\n\n";
+    }
+    out << "    " << object.className << "();\n";
+    if(!behaviors.empty()){
+        out << "    ~" << object.className << "() override;\n";
+    }
+    out << "};\n";
+    return out.str();
+}
+
+std::string generateClassSource(
+    const Project& project,
+    const ObjectData& object,
+    bool root2D
+){
+    (void)project;
+    (void)root2D;
+    std::ostringstream out;
+    out << fileHeader(&object);
+    out << "#include " << cppString(object.className + ".hpp") << "\n\n";
+
+    out << object.className << "::" << object.className << "(){\n";
+
+    if(object.world == World::ThreeD && object.transform.has_value()){
+        const TransformData& transform = *object.transform;
+        out << "    transform.translate = {"
+            << num(transform.translate[0]) << ", "
+            << num(transform.translate[1]) << ", "
+            << num(transform.translate[2]) << "};\n";
+        out << "    transform.rotate = {"
+            << num(transform.rotate[0]) << ", "
+            << num(transform.rotate[1]) << ", "
+            << num(transform.rotate[2]) << ", "
+            << num(transform.rotate[3]) << "};\n";
+        out << "    transform.scale = {"
+            << num(transform.scale[0]) << ", "
+            << num(transform.scale[1]) << ", "
+            << num(transform.scale[2]) << "};\n";
+    }
+
+    if(object.world == World::TwoD && object.transform2D.has_value()){
+        const Transform2DData& transform = *object.transform2D;
+        out << "    transform2D.position = {"
+            << num(transform.position[0]) << ", "
+            << num(transform.position[1]) << ", "
+            << num(transform.position[2]) << "};\n";
+        out << "    transform2D.width = " << num(transform.width) << ";\n";
+        out << "    transform2D.height = " << num(transform.height) << ";\n";
+    }
+
+    if(object.props.mesh.has_value()){
+        const MeshPropData& mesh = *object.props.mesh;
+        out << "\n";
+        out << "    mesh.sourcePath = " << cppString(mesh.source) << ";\n";
+        if(!mesh.source.empty()){
+            out << "    mesh.loadModel(mesh.sourcePath);\n";
+        }
+        out << "    mesh.color = {"
+            << num(mesh.color[0]) << ", "
+            << num(mesh.color[1]) << ", "
+            << num(mesh.color[2]) << "};\n";
+    }
+
+    if(object.props.shader.has_value()){
+        out << "\n";
+        out << "    shader.configFile = "
+            << cppString(object.props.shader->config) << ";\n";
+    }
+
+    if(object.props.camera.has_value()){
+        const CameraPropData& camera = *object.props.camera;
+        out << "\n";
+        out << "    camera.fov = " << num(camera.fov) << ";\n";
+        out << "    camera.nearPlane = " << num(camera.nearPlane) << ";\n";
+        out << "    camera.farPlane = " << num(camera.farPlane) << ";\n";
+        out << "    camera.rayTracing = " << (camera.rayTracing ? "true" : "false") << ";\n";
+        out << "    camera.rayTracingSupersampling = "
+            << camera.rayTracingSupersampling << ";\n";
+    }
+
+    if(object.props.light.has_value()){
+        const LightPropData& light = *object.props.light;
+        out << "\n";
+        out << "    light.type = LightType::"
+            << (light.type == "point" ? "Point" : "Directional") << ";\n";
+        out << "    light.color = {"
+            << num(light.color[0]) << ", "
+            << num(light.color[1]) << ", "
+            << num(light.color[2]) << "};\n";
+        out << "    light.intensity = " << num(light.intensity) << ";\n";
+        out << "    light.range = " << num(light.range) << ";\n";
+    }
+
+    if(object.props.animator.has_value()){
+        const AnimatorPropData& animator = *object.props.animator;
+        out << "\n";
+        // AnimatorProp is mixed in as a property base, so its control fields
+        // are direct members of the generated object.
+        out << "    clip = " << cppString(animator.clip) << ";\n";
+        out << "    speed = " << floatLiteral(animator.speed) << ";\n";
+        out << "    loop = " << (animator.loop ? "true" : "false") << ";\n";
+        out << "    autoplay = " << (animator.autoplay ? "true" : "false") << ";\n";
+    }
+
+    if(object.props.rect.has_value()){
+        const Rect2DPropData& rect = *object.props.rect;
+        out << "\n";
+        out << "    color = {"
+            << num(rect.color[0]) << ", "
+            << num(rect.color[1]) << ", "
+            << num(rect.color[2]) << ", "
+            << num(rect.color[3]) << "};\n";
+    }
+
+    int behaviorIndex = 0;
+    for(const std::string& raw : object.behaviors){
+        const BehaviorInfo info = behaviorInfo(raw);
+        out << "\n";
+        out << "    " << info.className << "* behavior" << behaviorIndex
+            << " = static_cast<" << info.className << "*>(this);\n";
+        out << "    behavior" << behaviorIndex << "->setOwner(this);\n";
+        out << "    registerBehavior(behavior" << behaviorIndex << ");\n";
+        ++behaviorIndex;
+    }
+
+    out << "}\n";
+
+    if(!object.behaviors.empty()){
+        out << "\n" << object.className << "::~" << object.className << "(){\n";
+        out << "    destroyBehaviors();\n";
+        out << "}\n";
+    }
+
+    return out.str();
+}
+
+std::string generateEngineStateHeader(
+    const Project& project,
+    const std::vector<const ObjectData*>& ordered,
+    const std::vector<const ObjectData*>& ordered3D,
+    const std::vector<const ObjectData*>& ordered2D,
+    const std::unordered_map<int, std::string>& memberNames,
+    const std::unordered_map<int, std::string>& pipeMemberNames
+){
+    (void)project;
+    std::ostringstream out;
+    out << fileHeader(nullptr);
+    out << "#pragma once\n\n";
+    out << "#include <engine/objects/BasicObject.hpp>\n";
+    out << "#include <engine/objects/BasicObject2D.hpp>\n";
+    out << "#include <engine/objects/GraphicPipe.hpp>\n\n";
+    for(const ObjectData* object : ordered){
+        out << "#include " << cppString("Classes/" + object->className + ".hpp") << "\n";
+    }
+    out << "\n";
+    out << "class EngineState {\n";
+    out << "public:\n";
+    out << "    EngineState();\n\n";
+    out << "    BasicObject* root3D(){ return &"
+        << memberNames.at(ordered3D.front()->id) << "; }\n";
+    out << "    BasicObject2D* root2D(){ return &"
+        << memberNames.at(ordered2D.front()->id) << "; }\n\n";
+    out << "private:\n";
+    for(const ObjectData* object : ordered){
+        out << "    " << object->className << " "
+            << memberNames.at(object->id) << ";\n";
+    }
+    for(const PipeData& pipe : project.engine.pipes){
+        out << "    GraphicPipe " << pipeMemberNames.at(pipe.id) << ";\n";
+    }
+    out << "};\n";
+    return out.str();
+}
+
+std::string generateEngineStateSource(
+    const Project& project,
+    const std::vector<const ObjectData*>& ordered,
+    const std::unordered_map<int, std::string>& memberNames,
+    const std::unordered_map<int, std::string>& pipeMemberNames
+){
+    std::ostringstream out;
+    out << fileHeader(nullptr);
+    out << "#include \"EngineState.hpp\"\n\n";
+    out << "EngineState::EngineState(){\n";
+
+    for(const ObjectData* object : ordered){
+        const std::string& member = memberNames.at(object->id);
+        for(const int childId : object->children){
+            const auto childIt = memberNames.find(childId);
+            if(childIt != memberNames.end()){
+                out << "    " << member << ".const_children.push_back(&"
+                    << childIt->second << ");\n";
+            }
+        }
+    }
+
+    if(!project.engine.pipes.empty()){
+        out << "\n";
+        for(const PipeData& pipe : project.engine.pipes){
+            out << "    " << pipeMemberNames.at(pipe.id) << ".imageWidth = "
+                << pipe.imageWidth << ";\n";
+            out << "    " << pipeMemberNames.at(pipe.id) << ".imageHeight = "
+                << pipe.imageHeight << ";\n";
+        }
+    }
+
+    bool wroteBinding = false;
+    for(const ObjectData* object : ordered){
+        const std::string& member = memberNames.at(object->id);
+        if(object->props.graphicPipeInput.has_value()){
+            const int pipeId = object->props.graphicPipeInput->pipe;
+            if(pipeId > 0 && pipeMemberNames.count(pipeId) != 0){
+                if(!wroteBinding){
+                    out << "\n";
+                    wroteBinding = true;
+                }
+                out << "    " << member << ".pipe = &" << pipeMemberNames.at(pipeId) << ";\n";
+            }
+        }
+        if(object->props.canvas.has_value()){
+            const int pipeId = object->props.canvas->pipe;
+            if(pipeId > 0 && pipeMemberNames.count(pipeId) != 0){
+                if(!wroteBinding){
+                    out << "\n";
+                    wroteBinding = true;
+                }
+                out << "    " << member << ".canvas.pipe = &"
+                    << pipeMemberNames.at(pipeId) << ";\n";
+            }
+        }
+    }
+
+    out << "}\n";
+    return out.str();
+}
+
+std::string generateMainSource(const Project& project){
+    std::ostringstream out;
+    out << fileHeader(nullptr);
+    out << "#include \"EngineState.hpp\"\n\n";
+    out << "#include <engine/Engine.hpp>\n\n";
+    out << "#include <algorithm>\n";
+    out << "#include <atomic>\n";
+    out << "#include <chrono>\n";
+    out << "#include <cstdio>\n";
+    out << "#include <exception>\n";
+    out << "#include <filesystem>\n";
+    out << "#include <stdexcept>\n";
+    out << "#include <system_error>\n";
+    out << "#include <thread>\n\n";
+    out << "namespace {\n\n";
+    out << "std::filesystem::path executableDirectory(int argc, char** argv){\n";
+    out << "    if(argc > 0 && argv[0] != nullptr){\n";
+    out << "        std::error_code error;\n";
+    out << "        const std::filesystem::path executable =\n";
+    out << "            std::filesystem::absolute(argv[0], error);\n";
+    out << "        if(!error){\n";
+    out << "            return executable.lexically_normal().parent_path();\n";
+    out << "        }\n";
+    out << "    }\n";
+    out << "    return std::filesystem::current_path();\n";
+    out << "}\n\n";
+    out << "std::atomic<bool> stopRequested{false};\n";
+    out << "std::atomic<bool> renderFailed{false};\n";
+    out << "std::exception_ptr renderError;\n\n";
+    out << "void logicFrameLoop(Engine& engine){\n";
+    out << "    constexpr double fixedDelta = 1.0 / 60.0;\n";
+    out << "    constexpr int maxCatchUpSteps = 8;\n\n";
+    out << "    auto previous = std::chrono::steady_clock::now();\n";
+    out << "    double accumulator = 0.0;\n\n";
+    out << "    while(!engine.shouldClose()){\n";
+    out << "        if(renderFailed.load(std::memory_order_acquire)){\n";
+    out << "            break;\n";
+    out << "        }\n\n";
+    out << "        const auto now = std::chrono::steady_clock::now();\n";
+    out << "        const double frameSeconds = std::min(\n";
+    out << "            std::chrono::duration<double>(now - previous).count(), 0.25);\n";
+    out << "        previous = now;\n";
+    out << "        accumulator += frameSeconds;\n\n";
+    out << "        int steps = 0;\n";
+    out << "        while(accumulator >= fixedDelta && steps < maxCatchUpSteps){\n";
+    out << "            engine.update(fixedDelta);\n";
+    out << "            accumulator -= fixedDelta;\n";
+    out << "            ++steps;\n";
+    out << "        }\n";
+    out << "        if(steps == maxCatchUpSteps){\n";
+    out << "            accumulator = 0.0;\n";
+    out << "        }\n\n";
+    out << "        std::this_thread::sleep_for(\n";
+    out << "            std::chrono::duration<double>(\n";
+    out << "                std::max(0.0, fixedDelta - accumulator)));\n";
+    out << "    }\n";
+    out << "}\n\n";
+    out << "void renderFrameLoop(Engine& engine){\n";
+    out << "    try{\n";
+    out << "        while(!engine.shouldClose() &&\n";
+    out << "              !stopRequested.load(std::memory_order_acquire)){\n";
+    out << "            engine.render();\n";
+    out << "        }\n";
+    out << "    }catch(...){\n";
+    out << "        renderError = std::current_exception();\n";
+    out << "        renderFailed.store(true, std::memory_order_release);\n";
+    out << "    }\n";
+    out << "}\n\n";
+    out << "} // namespace\n\n";
+    out << "int main(int argc, char** argv){\n";
+    out << "    try{\n";
+    out << "        // Bin/<target> -> project root, so the engine's asset lookup\n";
+    out << "        // finds Assets/ even when launched from Bin/.\n";
+    out << "        const std::filesystem::path projectRoot =\n";
+    out << "            executableDirectory(argc, argv).parent_path();\n";
+    out << "        std::filesystem::current_path(projectRoot);\n\n";
+    out << "        EngineState state;\n";
+    out << "        Engine engine(\n";
+    out << "            state.root3D(),\n";
+    out << "            state.root2D(),\n";
+    out << "            " << project.data.window.width << ",\n";
+    out << "            " << project.data.window.height << ",\n";
+    out << "            " << cppString(project.data.window.title) << "\n";
+    out << "        );\n\n";
+    out << "        std::thread renderThread(renderFrameLoop, std::ref(engine));\n\n";
+    out << "        std::exception_ptr logicError;\n";
+    out << "        try{\n";
+    out << "            logicFrameLoop(engine);\n";
+    out << "        }catch(...){\n";
+    out << "            logicError = std::current_exception();\n";
+    out << "        }\n\n";
+    out << "        stopRequested.store(true, std::memory_order_release);\n";
+    out << "        renderThread.join();\n\n";
+    out << "        if(logicError != nullptr){\n";
+    out << "            std::rethrow_exception(logicError);\n";
+    out << "        }\n";
+    out << "        if(renderError != nullptr){\n";
+    out << "            std::rethrow_exception(renderError);\n";
+    out << "        }\n";
+    out << "    }catch(const std::exception& exception){\n";
+    out << "        std::fprintf(stderr, \""
+        << project.data.target << ": %s\\n\", exception.what());\n";
+    out << "        return 1;\n";
+    out << "    }\n\n";
+    out << "    return 0;\n";
+    out << "}\n";
+    return out.str();
+}
+
+bool writeText(const fs::path& path, const std::string& text, std::string& error){
+    std::error_code filesystemError;
+    fs::create_directories(path.parent_path(), filesystemError);
+    if(filesystemError){
+        error = "Cannot create " + path.parent_path().generic_string() + ": "
+            + filesystemError.message();
+        return false;
+    }
+
+    // Make code generation CMake-friendly: keep unchanged files untouched so
+    // their timestamps stay stable and incremental builds skip them.
+    if(fs::is_regular_file(path, filesystemError)){
+        std::ifstream existing(path, std::ios::binary);
+        if(existing){
+            std::ostringstream current;
+            current << existing.rdbuf();
+            if(current.str() == text){
+                return true;
+            }
+        }
+    }
+
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    if(!stream){
+        error = "Cannot open " + path.generic_string() + " for writing";
+        return false;
+    }
+    stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+    if(!stream.good()){
+        error = "Cannot write " + path.generic_string();
+        return false;
+    }
+    return true;
+}
+
+struct GenerationContext {
+    std::vector<const ObjectData*> ordered;
+    std::vector<const ObjectData*> ordered3D;
+    std::vector<const ObjectData*> ordered2D;
+    std::unordered_map<int, std::string> memberNames;
+    std::unordered_map<int, std::string> pipeMemberNames;
+};
+
+bool collectGenerationContext(
+    const Project& project,
+    const fs::path& projectRoot,
+    GenerationContext& context,
+    std::string& error
+){
+    error.clear();
+
+    const ValidationResult validation = validateProject(project, projectRoot);
+    if(validation.hasErrors()){
+        error = "Fix validation errors before generating code:\n" +
+            validation.summary();
+        return false;
+    }
+
+    context.ordered3D = depthFirstOrder(
+        project,
+        project.engine.world3D,
+        {}
+    );
+    context.ordered2D = depthFirstOrder(
+        project,
+        project.engine.ui2D,
+        {}
+    );
+    if(context.ordered3D.empty() || context.ordered2D.empty()){
+        error = "Both the 3D and 2D root objects must exist before generating code.";
+        return false;
+    }
+
+    context.ordered.insert(
+        context.ordered.end(),
+        context.ordered3D.begin(),
+        context.ordered3D.end()
+    );
+    context.ordered.insert(
+        context.ordered.end(),
+        context.ordered2D.begin(),
+        context.ordered2D.end()
+    );
+
+    std::unordered_set<int> orderedIds;
+    for(const ObjectData* object : context.ordered){
+        orderedIds.insert(object->id);
+    }
+    for(const auto& entry : project.objects){
+        if(orderedIds.count(entry.first) == 0){
+            error = "Object " + std::to_string(entry.first)
+                + " is not reachable from the project roots.";
+            return false;
+        }
+    }
+
+    std::unordered_set<std::string> usedMembers;
+    for(const ObjectData* object : context.ordered){
+        std::string name = lowerFirst(object->className) + "_";
+        std::string candidate = name;
+        int suffix = 2;
+        while(!usedMembers.insert(candidate).second){
+            candidate = lowerFirst(object->className) +
+                std::to_string(suffix) + "_";
+            ++suffix;
+        }
+        context.memberNames[object->id] = candidate;
+    }
+
+    for(const PipeData& pipe : project.engine.pipes){
+        context.pipeMemberNames[pipe.id] =
+            "pipe" + std::to_string(pipe.id) + "_";
+    }
+
+    return true;
+}
+
+} // namespace
+
+bool CodeGenerator::generate(
+    const Project& project,
+    const std::filesystem::path& projectRoot,
+    std::string& error
+){
+    GenerationContext context;
+    if(!collectGenerationContext(
+           project,
+           projectRoot,
+           context,
+           error
+       )){
+        return false;
+    }
+    const auto& ordered = context.ordered;
+    const auto& ordered3D = context.ordered3D;
+    const auto& ordered2D = context.ordered2D;
+    const auto& memberNames = context.memberNames;
+    const auto& pipeMemberNames = context.pipeMemberNames;
+
+    std::vector<std::pair<std::string, std::string>> files;
+    for(const ObjectData* object : ordered){
+        const bool root2D = object->id == project.engine.ui2D;
+        files.emplace_back(
+            "Classes/" + object->className + ".hpp",
+            generateClassHeader(project, *object, root2D)
+        );
+        files.emplace_back(
+            "Classes/" + object->className + ".cpp",
+            generateClassSource(project, *object, root2D)
+        );
+    }
+    files.emplace_back(
+        "EngineState.hpp",
+        generateEngineStateHeader(
+            project,
+            ordered,
+            ordered3D,
+            ordered2D,
+            memberNames,
+            pipeMemberNames
+        )
+    );
+    files.emplace_back(
+        "EngineState.cpp",
+        generateEngineStateSource(project, ordered, memberNames, pipeMemberNames)
+    );
+    files.emplace_back("main.cpp", generateMainSource(project));
+
+    nlohmann::ordered_json manifest;
+    manifest["generator"] = "engineg_codegen";
+    manifest["version"] = 1;
+    manifest["files"] = nlohmann::ordered_json::array();
+    for(const auto& file : files){
+        manifest["files"].push_back(file.first);
+    }
+    manifest["files"].push_back(".manifest.json");
+    files.emplace_back(".manifest.json", manifest.dump(4, ' ', false) + "\n");
+
+    const fs::path generatedDir = projectRoot / "Generated";
+    std::error_code filesystemError;
+    fs::create_directories(generatedDir / "Classes", filesystemError);
+    if(filesystemError){
+        error = "Cannot create Generated/: " + filesystemError.message();
+        return false;
+    }
+
+    std::unordered_set<std::string> expectedFiles;
+    expectedFiles.reserve(files.size());
+    for(const auto& file : files){
+        expectedFiles.insert(fs::path(file.first).generic_string());
+    }
+
+    // Remove only generated files that are no longer part of the manifest.
+    // Leaving the rest in place keeps timestamps stable for CMake.
+    fs::recursive_directory_iterator iterator(
+        generatedDir,
+        fs::directory_options::skip_permission_denied,
+        filesystemError
+    );
+    const fs::recursive_directory_iterator end;
+    while(!filesystemError && iterator != end){
+        const fs::directory_entry& entry = *iterator;
+        std::error_code entryError;
+        if(entry.is_regular_file(entryError) && !entryError){
+            const std::string relative = entry.path()
+                .lexically_relative(generatedDir)
+                .generic_string();
+            if(expectedFiles.count(relative) == 0){
+                fs::remove(entry.path(), filesystemError);
+                if(filesystemError){
+                    error = "Cannot remove stale generated file " +
+                        entry.path().generic_string() + ": " +
+                        filesystemError.message();
+                    return false;
+                }
+            }
+        }
+        iterator.increment(filesystemError);
+    }
+    if(filesystemError){
+        error = "Cannot scan Generated/: " + filesystemError.message();
+        return false;
+    }
+
+    for(const auto& file : files){
+        if(!writeText(generatedDir / file.first, file.second, error)){
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool CodeGenerator::generateObject(
+    const Project& project,
+    const std::filesystem::path& projectRoot,
+    int objectId,
+    std::string& error
+){
+    GenerationContext context;
+    if(!collectGenerationContext(
+           project,
+           projectRoot,
+           context,
+           error
+       )){
+        return false;
+    }
+
+    const ObjectData* object = project.findObject(objectId);
+    if(object == nullptr){
+        error = "Object " + std::to_string(objectId) + " does not exist.";
+        return false;
+    }
+    if(std::find(
+           context.ordered.begin(),
+           context.ordered.end(),
+           object
+       ) == context.ordered.end()){
+        error = "Object " + std::to_string(objectId)
+            + " is not reachable from the project roots.";
+        return false;
+    }
+
+    const bool root2D = objectId == project.engine.ui2D;
+    std::vector<std::pair<std::string, std::string>> files;
+    files.emplace_back(
+        "Classes/" + object->className + ".hpp",
+        generateClassHeader(project, *object, root2D)
+    );
+    files.emplace_back(
+        "Classes/" + object->className + ".cpp",
+        generateClassSource(project, *object, root2D)
+    );
+    files.emplace_back(
+        "EngineState.hpp",
+        generateEngineStateHeader(
+            project,
+            context.ordered,
+            context.ordered3D,
+            context.ordered2D,
+            context.memberNames,
+            context.pipeMemberNames
+        )
+    );
+    files.emplace_back(
+        "EngineState.cpp",
+        generateEngineStateSource(
+            project,
+            context.ordered,
+            context.memberNames,
+            context.pipeMemberNames
+        )
+    );
+
+    const fs::path generatedDir = projectRoot / "Generated";
+    std::error_code filesystemError;
+    fs::create_directories(generatedDir / "Classes", filesystemError);
+    if(filesystemError){
+        error = "Cannot create Generated/: " + filesystemError.message();
+        return false;
+    }
+    for(const auto& file : files){
+        if(!writeText(generatedDir / file.first, file.second, error)){
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace editor

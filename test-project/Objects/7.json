@@ -1,0 +1,46 @@
+{
+    "id": 7,
+    "name": "Dancer",
+    "class": "Dancer",
+    "world": "3d",
+    "parent": 1,
+    "children": [],
+    "transform": {
+        "translate": [
+            2.0,
+            0.0,
+            0.0
+        ],
+        "rotate": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+        ],
+        "scale": [
+            1.0,
+            1.0,
+            1.0
+        ]
+    },
+    "props": {
+        "mesh": {
+            "source": "bend.gltf",
+            "color": [
+                1.0,
+                1.0,
+                1.0
+            ]
+        },
+        "shader": {
+            "config": "mesh.json"
+        },
+        "animator": {
+            "clip": "",
+            "speed": 1.0,
+            "loop": true,
+            "autoplay": true
+        }
+    },
+    "behavior": []
+}

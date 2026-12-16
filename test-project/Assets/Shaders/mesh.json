@@ -1,0 +1,5 @@
+{
+    "vertex": "mesh.vert.spv",
+    "fragment": "mesh.frag.spv",
+    "skinVertex": "mesh_skin.vert.spv"
+}

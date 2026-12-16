@@ -1,6 +1,9 @@
 #ifndef ENGINE_HPP
 #define ENGINE_HPP
 
+#include <vulkan/vulkan.h>
+
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -8,6 +11,24 @@
 class BasicObject;
 class BasicObject2D;
 class Pipe;
+struct GLFWwindow;
+
+// Public rendering seam used by the editor to host an ImGui overlay without
+// reaching into Engine internals. The handles stay valid for the lifetime of
+// the Engine; the UI render pass is the pass that receives the final 2D/UI
+// layer and the editor overlay.
+struct EngineRenderContext {
+    GLFWwindow* window = nullptr;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueue graphicsQueue = VK_NULL_HANDLE;
+    uint32_t graphicsFamily = 0;
+    VkRenderPass uiRenderPass = VK_NULL_HANDLE;
+    VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
+    VkExtent2D swapchainExtent = {0, 0};
+    uint32_t swapchainImageCount = 0;
+};
 
 struct MouseState {
     double x = 0.0;
@@ -71,8 +92,51 @@ class Engine {
         // Advances one logic step with an explicit delta. Use this from a
         // fixed-timestep logic loop.
         void update(double deltaSeconds);
+        // Freezes object and 2D updates while window events and rendering keep
+        // running. Used by the editor's Game preview Start/Stop controls.
+        void setPaused(bool paused);
+        bool isPaused() const;
         void render();
         BasicObject* rootObject() const;
+        BasicObject2D* root2D() const;
+
+        GLFWwindow* window() const;
+        EngineRenderContext renderContext() const;
+
+        // Called inside the UI render pass after the engine's 2D rectangles.
+        // The editor installs an ImGui renderer here. Only one overlay is
+        // supported.
+        using UiOverlay = std::function<void(VkCommandBuffer)>;
+        void setUiOverlay(UiOverlay overlay);
+
+        // Rebuilds GPU mesh/texture caches from the current object tree. Call
+        // after adding, removing or editing objects and before the next
+        // update/render pass.
+        void reloadSceneAssets();
+
+        // Swaps the active 3D/2D roots (used by the editor's Scene/Game
+        // preview switch). The caller should call reloadSceneAssets() before
+        // the next update/render pass. Preview roots must outlive the Engine.
+        void setSceneRoots(BasicObject* root3D, BasicObject2D* root2D);
+
+        // Optional editor/preview camera that is not part of the scene object
+        // tree. When ignoreSceneCameras is true, scene cameras are ignored for
+        // this frame (Scene preview).
+        void setPreviewCamera(
+            BasicObject* camera,
+            bool ignoreSceneCameras = true
+        );
+
+        // Maps the engine's normalized project UI/camera viewport space into a
+        // sub-rectangle of the window. (0,0,1,1) is the normal full-window
+        // mapping; the editor uses this to render the running project inside
+        // the Game dock window.
+        void setContentViewport(
+            float x,
+            float y,
+            float width,
+            float height
+        );
 
         // Pipes discovered in the scene plus any pipes registered by the user.
         std::vector<Pipe*> pipes;

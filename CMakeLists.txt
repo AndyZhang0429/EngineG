@@ -9,6 +9,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/")
 
+# The editor uses DockSpace, which lives in Dear ImGui's docking branch.
+set(IMGUI_DOCKING ON CACHE BOOL "Use the ImGui docking branch" FORCE)
+option(ENGINEG_BUILD_EDITOR "Build the EngineG editor (uses the imgui package)" ON)
+
 include("${CMAKE_CURRENT_LIST_DIR}/external/LibraryLoader/cmake/LibraryLoader.cmake")
 
 # Graphics libraries
@@ -23,6 +27,12 @@ load_package(assimp 5.4.3 NONE)
 load_package(stb NONE NONE)
 # Container decompression for the .egm loader (src/engine/objects/EgmModel.cpp).
 load_package(zlib NONE NONE)
+# JSON reader/writer for the editor project data layer.
+load_package(nlohmann_json 3.12.0 NONE)
+# Editor UI. The application compiles the GLFW/Vulkan backend sources it uses.
+if(ENGINEG_BUILD_EDITOR)
+    load_package(imgui NONE NONE)
+endif()
 
 # The Assimp package builds zlib internally but does not expose it through its
 # imported target, so link the bundled static archive explicitly.
@@ -107,9 +117,37 @@ add_custom_command(
 
 list(APPEND SHADER_OUTPUTS "${SHADER_OIT_OUTPUT}")
 
+set(SHADER_SKIN_OUTPUT "${SHADER_OUTPUT_DIR}/mesh_skin.vert.spv")
+
+add_custom_command(
+    OUTPUT "${SHADER_SKIN_OUTPUT}"
+    COMMAND "${GLSLC_EXECUTABLE}" --target-env=vulkan1.0 -DSKINNING=1
+        "${SHADER_SOURCE_DIR}/mesh.vert"
+        -o "${SHADER_SKIN_OUTPUT}"
+    DEPENDS "${SHADER_SOURCE_DIR}/mesh.vert" "${GLSLC_EXECUTABLE}"
+    COMMENT "Compiling shader mesh.vert (skinning variant)"
+    VERBATIM
+)
+
+list(APPEND SHADER_OUTPUTS "${SHADER_SKIN_OUTPUT}")
+
 add_custom_target(shaders ALL DEPENDS ${SHADER_OUTPUTS})
 
 include_directories("${PROJECT_SOURCE_DIR}/src")
+
+add_library(engineg_platform STATIC)
+if(WIN32)
+    target_sources(engineg_platform PRIVATE
+        platform/EngineGPlatformWindows.cpp
+    )
+else()
+    target_sources(engineg_platform PRIVATE
+        platform/EngineGPlatformPosix.cpp
+    )
+    target_link_libraries(engineg_platform PRIVATE ${CMAKE_DL_LIBS})
+endif()
+target_include_directories(engineg_platform PUBLIC "${PROJECT_SOURCE_DIR}")
+target_compile_features(engineg_platform PUBLIC cxx_std_17)
 
 add_executable(test
     src/test/main.cpp
@@ -127,12 +165,44 @@ add_executable(test
 )
 add_dependencies(test shaders)
 target_include_directories(test PRIVATE "${PROJECT_SOURCE_DIR}/src/test/scripts")
+
+add_executable(animation_demo
+    src/test/animation_demo.cpp
+    src/test/scripts/ArmSwingBehavior.cpp
+)
+add_dependencies(animation_demo shaders)
+target_include_directories(animation_demo PRIVATE "${PROJECT_SOURCE_DIR}/src/test/scripts")
+target_link_libraries(
+    animation_demo PRIVATE
+    engineg
+    glm::glm
+    Threads::Threads
+)
+copy_package_dlls(animation_demo)
+apply_warnings(animation_demo)
+install_layout(animation_demo)
+
+add_executable(animation_tests
+    src/test/animation_tests.cpp
+)
+target_link_libraries(
+    animation_tests PRIVATE
+    engineg
+    glm::glm
+    Threads::Threads
+)
+copy_package_dlls(animation_tests)
+apply_warnings(animation_tests)
+install_layout(animation_tests)
+
 add_library(engineg SHARED
     src/engine/Engine.cpp
+    src/engine/animation/AnimationRuntime.cpp
     src/engine/objects/BasicObject.cpp
     src/engine/objects/BasicObject2D.cpp
     src/engine/objects/EgmModel.cpp
     src/engine/objects/ModelLoader.cpp
+    src/engine/objects/properties/AnimatorProp.cpp
     src/engine/objects/properties/Mesh.cpp
 )
 set_target_properties(engineg PROPERTIES PREFIX "")
@@ -141,6 +211,8 @@ link_packages(
     engineg PRIVATE
     icu glm glfw vulkan cgltf ufbx assimp stb zlib
 )
+# Engine.hpp exposes EngineRenderContext, whose fields use Vulkan types.
+target_link_libraries(engineg PUBLIC vulkan::vulkan)
 
 if(ASSIMP_ZLIB_TARGET)
     target_link_libraries(engineg PRIVATE "${ASSIMP_ZLIB_TARGET}")
@@ -148,6 +220,21 @@ endif()
 copy_package_dlls(engineg)
 apply_warnings(engineg)
 install_layout(engineg)
+
+add_library(engineg_editor_data STATIC
+    src/editor/codegen/CodeGenerator.cpp
+    src/editor/project/ProjectData.cpp
+    src/editor/project/ProjectJson.cpp
+    src/editor/project/ProjectSession.cpp
+    src/editor/project/ProjectValidation.cpp
+)
+target_include_directories(engineg_editor_data PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+    engineg_editor_data PUBLIC
+    nlohmann_json::nlohmann_json
+    engineg_platform
+)
+apply_warnings(engineg_editor_data)
 
 find_package(Threads REQUIRED)
 
@@ -160,3 +247,73 @@ target_link_libraries(
 copy_package_dlls(test)
 apply_warnings(test)
 install_layout(test)
+
+add_executable(editor_data_tests
+    src/test/editor_data_tests.cpp
+)
+target_link_libraries(
+    editor_data_tests PRIVATE
+    engineg_editor_data
+)
+target_compile_definitions(
+    editor_data_tests PRIVATE
+    ENGINEG_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+)
+copy_package_dlls(editor_data_tests)
+apply_warnings(editor_data_tests)
+install_layout(editor_data_tests)
+
+if(ENGINEG_BUILD_EDITOR)
+    get_property(IMGUI_BACKEND_DIR GLOBAL PROPERTY LOADER_PACKAGE_SOURCE_DIR_imgui)
+    if(NOT IMGUI_BACKEND_DIR OR NOT IS_DIRECTORY "${IMGUI_BACKEND_DIR}")
+        message(FATAL_ERROR
+            "engineg_editor: the imgui package did not provide its backend sources")
+    endif()
+
+    find_program(ENGINEG_EDITOR_CMAKE_EXECUTABLE NAMES cmake)
+    if(NOT ENGINEG_EDITOR_CMAKE_EXECUTABLE)
+        set(ENGINEG_EDITOR_CMAKE_EXECUTABLE "cmake")
+    endif()
+    get_filename_component(
+        ENGINEG_EDITOR_TOOLCHAIN_DIR
+        "${CMAKE_CXX_COMPILER}"
+        DIRECTORY
+    )
+
+    add_executable(engineg_editor
+        src/editor/Editor.cpp
+        src/editor/main.cpp
+        src/editor/preview/GamePreviewWorld.cpp
+        src/editor/preview/PreviewWorld.cpp
+        "${IMGUI_BACKEND_DIR}/imgui_impl_glfw.cpp"
+        "${IMGUI_BACKEND_DIR}/imgui_impl_vulkan.cpp"
+    )
+    add_dependencies(engineg_editor shaders)
+    target_include_directories(
+        engineg_editor PRIVATE
+        "${PROJECT_SOURCE_DIR}/src"
+        "${PROJECT_SOURCE_DIR}/src/editor"
+        "${IMGUI_BACKEND_DIR}"
+    )
+    target_compile_definitions(
+        engineg_editor PRIVATE
+        ENGINEG_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+        ENGINEG_CMAKE_EXECUTABLE="${ENGINEG_EDITOR_CMAKE_EXECUTABLE}"
+        ENGINEG_TOOLCHAIN_DIR="${ENGINEG_EDITOR_TOOLCHAIN_DIR}"
+        ENGINEG_CMAKE_GENERATOR="${CMAKE_GENERATOR}"
+    )
+    target_link_libraries(
+        engineg_editor PRIVATE
+        engineg_editor_data
+        engineg_platform
+        engineg
+        glm::glm
+        imgui::imgui
+        glfw::glfw
+        vulkan::vulkan
+        Threads::Threads
+    )
+    copy_package_dlls(engineg_editor)
+    apply_warnings(engineg_editor)
+    install_layout(engineg_editor)
+endif()

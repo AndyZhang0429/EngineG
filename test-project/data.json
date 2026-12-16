@@ -1,0 +1,11 @@
+{
+    "format": "engineg.data",
+    "version": 1,
+    "name": "PreviewDemo",
+    "target": "PreviewDemo",
+    "window": {
+        "width": 1600,
+        "height": 900,
+        "title": "PreviewDemo"
+    }
+}

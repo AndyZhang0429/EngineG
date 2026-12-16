@@ -1,0 +1,42 @@
+{
+    "id": 6,
+    "name": "Table",
+    "class": "Table",
+    "world": "3d",
+    "parent": 1,
+    "children": [],
+    "transform": {
+        "translate": [
+            0.0,
+            0.0,
+            0.0
+        ],
+        "rotate": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+        ],
+        "scale": [
+            1.0,
+            1.0,
+            1.0
+        ]
+    },
+    "props": {
+        "mesh": {
+            "source": "table_scene/table_scene.egm",
+            "color": [
+                1.0,
+                1.0,
+                1.0
+            ]
+        },
+        "shader": {
+            "config": "mesh.json"
+        }
+    },
+    "behavior": [
+        "Scripts/Spin"
+    ]
+}

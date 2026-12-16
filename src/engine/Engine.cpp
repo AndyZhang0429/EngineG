@@ -2,6 +2,7 @@
 
 #include "Engine.hpp"
 
+#include "animation/AnimationRuntime.hpp"
 #include "objects/BasicObject.hpp"
 #include "objects/BasicObject2D.hpp"
 #include "objects/Canvas.hpp"
@@ -22,8 +23,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <limits>
+#include <exception>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -48,6 +51,7 @@ constexpr uint32_t kMaxLights = 8;
 constexpr uint32_t kMaxTextures = 16;
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
 
+
 enum class TextureRole {
     Albedo,
     Normal,
@@ -61,6 +65,20 @@ struct Vertex {
 };
 
 static_assert(sizeof(Vertex) == 32, "Vertex layout must be tightly packed");
+
+struct GpuInfluenceRange {
+    uint32_t first = 0;
+    uint32_t count = 0;
+};
+
+static_assert(sizeof(GpuInfluenceRange) == 8, "Influence range layout must be tightly packed");
+
+struct GpuInfluence {
+    uint32_t bone = 0;
+    float weight = 0.0f;
+};
+
+static_assert(sizeof(GpuInfluence) == 8, "Influence layout must be tightly packed");
 
 struct CameraUniform {
     glm::mat4 viewProjection;
@@ -347,14 +365,24 @@ struct ShaderConfig {
     std::string name;
     std::string vertexFile;
     std::string fragmentFile;
+    std::string skinVertexFile;
+    std::string skinFragmentFile;
     std::filesystem::path vertexPath;
     std::filesystem::path fragmentPath;
+    std::filesystem::path skinVertexPath;
+    std::filesystem::path skinFragmentPath;
+
+    bool hasSkinning() const{
+        return !skinVertexFile.empty() && !skinVertexPath.empty();
+    }
 
     static ShaderConfig fromJson(const std::string& text){
         const std::unordered_map<std::string, std::string> values = ShaderJsonReader(text).parse();
 
         const auto vertex = values.find("vertex");
         const auto fragment = values.find("fragment");
+        const auto skinVertex = values.find("skinVertex");
+        const auto skinFragment = values.find("skinFragment");
 
         if(vertex == values.end() || vertex->second.empty()){
             throw std::runtime_error("Shader config JSON is missing 'vertex'");
@@ -368,14 +396,32 @@ struct ShaderConfig {
         config.vertexFile = vertex->second;
         config.fragmentFile = fragment->second;
 
+        if(skinVertex != values.end()){
+            config.skinVertexFile = skinVertex->second;
+        }
+
+        if(skinFragment != values.end()){
+            config.skinFragmentFile = skinFragment->second;
+        }
+
         return config;
     }
 
     std::string toJson() const{
-        return std::string("{\n")
+        std::string result = std::string("{\n")
             + "    \"vertex\": \"" + escapeJsonString(vertexFile) + "\",\n"
-            + "    \"fragment\": \"" + escapeJsonString(fragmentFile) + "\"\n"
-            + "}";
+            + "    \"fragment\": \"" + escapeJsonString(fragmentFile) + "\"";
+
+        if(!skinVertexFile.empty()){
+            result += ",\n    \"skinVertex\": \"" + escapeJsonString(skinVertexFile) + "\"";
+        }
+
+        if(!skinFragmentFile.empty()){
+            result += ",\n    \"skinFragment\": \"" + escapeJsonString(skinFragmentFile) + "\"";
+        }
+
+        result += "\n}";
+        return result;
     }
 
     void save(const std::filesystem::path& path) const{
@@ -577,6 +623,14 @@ class Engine::Impl {
 
         void update();
         void update(double deltaSeconds);
+        void setPaused(bool paused);
+        bool isPaused() const;
+        void setContentViewport(
+            float x,
+            float y,
+            float width,
+            float height
+        );
         void render();
         bool shouldClose() const;
         bool isKeyDown(Engine::Key key) const;
@@ -593,6 +647,28 @@ class Engine::Impl {
 
         BasicObject2D* root2D() const{
             return root2D_;
+        }
+
+        GLFWwindow* window() const{
+            return window_;
+        }
+
+        EngineRenderContext renderContext() const;
+
+        void setUiOverlay(std::function<void(VkCommandBuffer)> overlay){
+            uiOverlay_ = std::move(overlay);
+        }
+
+        void reloadSceneAssets();
+
+        void setSceneRoots(BasicObject* rootObject, BasicObject2D* root2D){
+            rootObject_ = rootObject;
+            root2D_ = root2D;
+        }
+
+        void setPreviewCamera(BasicObject* camera, bool ignoreSceneCameras){
+            previewCamera_ = camera;
+            ignoreSceneCameras_ = ignoreSceneCameras;
         }
 
     private:
@@ -619,6 +695,15 @@ class Engine::Impl {
             VkBuffer indexBuffer = VK_NULL_HANDLE;
             VkDeviceMemory indexMemory = VK_NULL_HANDLE;
             std::vector<GpuSubMesh> subMeshes;
+
+            // Skinning data (only present when the source mesh has a skeleton).
+            bool skinned = false;
+            VkBuffer rangeBuffer = VK_NULL_HANDLE;
+            VkDeviceMemory rangeMemory = VK_NULL_HANDLE;
+            VkBuffer influenceBuffer = VK_NULL_HANDLE;
+            VkDeviceMemory influenceMemory = VK_NULL_HANDLE;
+            uint32_t influenceCount = 0;
+            std::vector<glm::mat4> restPalette;
         };
 
         struct GpuTexture {
@@ -633,6 +718,9 @@ class Engine::Impl {
             glm::vec3 color = glm::vec3(1.0f);
             const GpuMesh* gpuMesh = nullptr;
             size_t shaderIndex = kInvalidShaderIndex;
+            bool skinned = false;
+            std::vector<glm::mat4> skinPalette;
+            VkDescriptorSet skinSet = VK_NULL_HANDLE;
         };
 
         struct CameraView {
@@ -737,7 +825,9 @@ class Engine::Impl {
             VkImage image,
             const std::vector<VkBufferImageCopy>& regions
         );
-        void destroyTextures();
+        void destroyTextures(bool destroySampler = true);
+        void destroyMeshCache();
+        void updateTextureDescriptors();
         void createOitResources();
         void destroyOitResources();
         void createOitRenderPasses();
@@ -775,6 +865,13 @@ class Engine::Impl {
         void destroySyncObjects();
         void destroyFrameUniformBuffers();
         void ensureCameraUniformCapacity(uint32_t required);
+        void ensureSkinCapacity(VkDeviceSize requiredPaletteBytes, uint32_t requiredSets);
+        void prepareSkinFrame(
+            std::vector<RenderItem>& items,
+            const std::vector<VkDeviceSize>& paletteOffsets,
+            const std::vector<size_t>& skinnedItems
+        );
+        void destroySkinResources();
 
         void recreateSwapchain();
         void cleanupSwapchain();
@@ -817,8 +914,13 @@ class Engine::Impl {
         void copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size) const;
 
         GLFWwindow* window_ = nullptr;
+        std::function<void(VkCommandBuffer)> uiOverlay_;
+        bool paused_ = false;
+        glm::vec4 contentViewport_ = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
         BasicObject* rootObject_ = nullptr;
         BasicObject2D* root2D_ = nullptr;
+        BasicObject* previewCamera_ = nullptr;
+        bool ignoreSceneCameras_ = false;
         bool glfwInitialized_ = false;
         bool validationEnabled_ = false;
         bool warnedNoCamera_ = false;
@@ -846,10 +948,16 @@ class Engine::Impl {
 
         VkRenderPass renderPass_ = VK_NULL_HANDLE;
         VkDescriptorSetLayout descriptorSetLayout_ = VK_NULL_HANDLE;
+        VkDescriptorSetLayout skinDescriptorSetLayout_ = VK_NULL_HANDLE;
         VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+        VkPipelineLayout skinnedPipelineLayout_ = VK_NULL_HANDLE;
         std::vector<VkPipeline> shaderPipelines_;
         std::vector<VkPipeline> transparentShaderPipelines_;
         std::vector<VkPipeline> transparentBackShaderPipelines_;
+        std::vector<VkPipeline> skinnedShaderPipelines_;
+        std::vector<VkPipeline> skinnedTransparentShaderPipelines_;
+        std::vector<VkPipeline> skinnedTransparentBackShaderPipelines_;
+        std::unordered_set<size_t> warnedUnskinnedShaders_;
 
         std::vector<ShaderConfig> shaders_;
         std::unordered_map<std::string, size_t> shaderIndexByFile_;
@@ -867,6 +975,16 @@ class Engine::Impl {
         std::vector<VkBuffer> lightBuffers_;
         std::vector<VkDeviceMemory> lightMemories_;
         std::vector<void*> lightMapped_;
+
+        // Per-frame skinning palettes and ephemeral skin descriptor sets.
+        std::vector<VkBuffer> skinPaletteBuffers_;
+        std::vector<VkDeviceMemory> skinPaletteMemories_;
+        std::vector<void*> skinPaletteMapped_;
+        VkDeviceSize skinPaletteCapacity_ = 0;
+        VkDeviceSize skinPaletteAlignment_ = 1;
+        VkDeviceSize maxStorageBufferRange_ = 0;
+        std::vector<VkDescriptorPool> skinDescriptorPools_;
+        uint32_t skinDescriptorCapacity_ = 0;
 
         VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
         std::vector<VkDescriptorSet> descriptorSets_;
@@ -897,6 +1015,7 @@ class Engine::Impl {
         VkDeviceMemory oitRevealMemory_ = VK_NULL_HANDLE;
         VkImageView oitRevealView_ = VK_NULL_HANDLE;
         VkPipeline oitPipeline_ = VK_NULL_HANDLE;
+        VkPipeline oitSkinPipeline_ = VK_NULL_HANDLE;
         VkPipeline oitCompositePipeline_ = VK_NULL_HANDLE;
         VkDescriptorSetLayout oitCompositeSetLayout_ = VK_NULL_HANDLE;
         VkDescriptorPool oitCompositePool_ = VK_NULL_HANDLE;
@@ -938,6 +1057,7 @@ class Engine::Impl {
         uint32_t rtFrameIndex_ = 0;
 
         std::recursive_mutex* sceneMutex_ = nullptr;
+        AnimationRuntime animationRuntime_;
         bool rayTracingAvailable_ = false;
         bool warnedRayTracingUnavailable_ = false;
 
@@ -1040,19 +1160,20 @@ void destroyBehaviorsRecursive(BasicObject* object){
     }
 }
 
-void updateObjectsRecursive(BasicObject* object, double deltaSeconds){
+void updateObjectsRecursive(BasicObject* object, double deltaSeconds, AnimationRuntime& animationRuntime){
     if(object == nullptr){
         return;
     }
 
     object->onUpdate(deltaSeconds);
+    animationRuntime.stepObject(object, deltaSeconds);
 
     for(BasicObject* child : object->const_children){
-        updateObjectsRecursive(child, deltaSeconds);
+        updateObjectsRecursive(child, deltaSeconds, animationRuntime);
     }
 
     for(BasicObject* child : object->dynamic_children){
-        updateObjectsRecursive(child, deltaSeconds);
+        updateObjectsRecursive(child, deltaSeconds, animationRuntime);
     }
 
     object->onReversedUpdate(deltaSeconds);
@@ -1364,6 +1485,16 @@ void Engine::update(double deltaSeconds){
     impl->update(deltaSeconds);
 }
 
+void Engine::setPaused(bool paused){
+    if(impl != nullptr){
+        impl->setPaused(paused);
+    }
+}
+
+bool Engine::isPaused() const{
+    return impl != nullptr && impl->isPaused();
+}
+
 void Engine::render(){
     impl->render();
 }
@@ -1374,6 +1505,60 @@ bool Engine::shouldClose() const{
 
 BasicObject* Engine::rootObject() const{
     return impl != nullptr ? impl->rootObject() : nullptr;
+}
+
+BasicObject2D* Engine::root2D() const{
+    return impl != nullptr ? impl->root2D() : nullptr;
+}
+
+GLFWwindow* Engine::window() const{
+    return impl != nullptr ? impl->window() : nullptr;
+}
+
+EngineRenderContext Engine::renderContext() const{
+    return impl != nullptr ? impl->renderContext() : EngineRenderContext{};
+}
+
+void Engine::setUiOverlay(UiOverlay overlay){
+    if(impl != nullptr){
+        impl->setUiOverlay(std::move(overlay));
+    }
+}
+
+void Engine::reloadSceneAssets(){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->reloadSceneAssets();
+    }
+}
+
+void Engine::setSceneRoots(BasicObject* root3D, BasicObject2D* root2D){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->setSceneRoots(root3D, root2D);
+        pipes.clear();
+        collectPipesRecursive(root3D, pipes);
+        collectPipes2DRecursive(root2D, pipes);
+    }
+}
+
+void Engine::setPreviewCamera(BasicObject* camera, bool ignoreSceneCameras){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->setPreviewCamera(camera, ignoreSceneCameras);
+    }
+}
+
+void Engine::setContentViewport(
+    float x,
+    float y,
+    float width,
+    float height
+){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->setContentViewport(x, y, width, height);
+    }
 }
 
 bool Engine::rayTracingAvailable() const{
@@ -1456,8 +1641,44 @@ void Engine::Impl::update(double deltaSeconds){
     clearTransientInput();
     glfwPollEvents();
 
-    updateObjectsRecursive(rootObject_, deltaSeconds);
+    if(paused_){
+        return;
+    }
+
+    updateObjectsRecursive(rootObject_, deltaSeconds, animationRuntime_);
     update2DRecursive(root2D_, deltaSeconds);
+}
+
+void Engine::Impl::setPaused(bool paused){
+    paused_ = paused;
+}
+
+bool Engine::Impl::isPaused() const{
+    return paused_;
+}
+
+void Engine::Impl::setContentViewport(
+    float x,
+    float y,
+    float width,
+    float height
+){
+    contentViewport_ = glm::vec4(x, y, width, height);
+}
+
+EngineRenderContext Engine::Impl::renderContext() const{
+    EngineRenderContext context{};
+    context.window = window_;
+    context.instance = instance_;
+    context.physicalDevice = physicalDevice_;
+    context.device = device_;
+    context.graphicsQueue = graphicsQueue_;
+    context.graphicsFamily = graphicsFamily_;
+    context.uiRenderPass = oitCompositeRenderPass_;
+    context.swapchainFormat = swapchainFormat_;
+    context.swapchainExtent = swapchainExtent_;
+    context.swapchainImageCount = static_cast<uint32_t>(swapchainImages_.size());
+    return context;
 }
 
 void Engine::Impl::keyCallback(
@@ -1634,6 +1855,15 @@ void Engine::Impl::initVulkan(){
     createSurface();
     pickPhysicalDevice();
     createLogicalDevice();
+
+    VkPhysicalDeviceProperties deviceProperties{};
+    vkGetPhysicalDeviceProperties(physicalDevice_, &deviceProperties);
+    skinPaletteAlignment_ = std::max<VkDeviceSize>(
+        1,
+        static_cast<VkDeviceSize>(deviceProperties.limits.minStorageBufferOffsetAlignment)
+    );
+    maxStorageBufferRange_ = deviceProperties.limits.maxStorageBufferRange;
+
     loadShaderConfigs();
     resolveSceneShaders(rootObject_);
     createSwapchain();
@@ -1907,6 +2137,29 @@ void Engine::Impl::loadShaderConfigs(){
         shaderConfig.name = configPath.filename().string();
         shaderConfig.vertexPath = resolveShaderPath(configPath, shaderConfig.vertexFile);
         shaderConfig.fragmentPath = resolveShaderPath(configPath, shaderConfig.fragmentFile);
+
+        if(!shaderConfig.skinVertexFile.empty()){
+            try{
+                shaderConfig.skinVertexPath = resolveShaderPath(
+                    configPath,
+                    shaderConfig.skinVertexFile
+                );
+                shaderConfig.skinFragmentPath = shaderConfig.skinFragmentFile.empty()
+                    ? shaderConfig.fragmentPath
+                    : resolveShaderPath(configPath, shaderConfig.skinFragmentFile);
+            }catch(const std::exception& exception){
+                std::fprintf(
+                    stderr,
+                    "[engine] shader %s: skinning disabled: %s\n",
+                    configPath.filename().string().c_str(),
+                    exception.what()
+                );
+                shaderConfig.skinVertexFile.clear();
+                shaderConfig.skinFragmentFile.clear();
+                shaderConfig.skinVertexPath.clear();
+                shaderConfig.skinFragmentPath.clear();
+            }
+        }
 
         const size_t index = shaders_.size();
         shaders_.push_back(shaderConfig);
@@ -2223,6 +2476,28 @@ void Engine::Impl::createDescriptorSetLayout(){
         vkCreateDescriptorSetLayout(device_, &createInfo, nullptr, &descriptorSetLayout_),
         "vkCreateDescriptorSetLayout"
     );
+
+    VkDescriptorSetLayoutBinding skinBindings[2]{};
+
+    skinBindings[0].binding = 0;
+    skinBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    skinBindings[0].descriptorCount = 1;
+    skinBindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+
+    skinBindings[1].binding = 1;
+    skinBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    skinBindings[1].descriptorCount = 1;
+    skinBindings[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+
+    VkDescriptorSetLayoutCreateInfo skinCreateInfo{};
+    skinCreateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    skinCreateInfo.bindingCount = 2;
+    skinCreateInfo.pBindings = skinBindings;
+
+    checkVk(
+        vkCreateDescriptorSetLayout(device_, &skinCreateInfo, nullptr, &skinDescriptorSetLayout_),
+        "vkCreateDescriptorSetLayout(skin)"
+    );
 }
 
 void Engine::Impl::createShaderPipelines(){
@@ -2230,12 +2505,15 @@ void Engine::Impl::createShaderPipelines(){
         throw std::runtime_error("No shader configs were loaded");
     }
 
-    VkVertexInputBindingDescription binding{};
-    binding.binding = 0;
-    binding.stride = static_cast<uint32_t>(sizeof(Vertex));
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputBindingDescription bindings[2]{};
+    bindings[0].binding = 0;
+    bindings[0].stride = static_cast<uint32_t>(sizeof(Vertex));
+    bindings[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    bindings[1].binding = 1;
+    bindings[1].stride = static_cast<uint32_t>(sizeof(GpuInfluenceRange));
+    bindings[1].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
-    VkVertexInputAttributeDescription attributes[3]{};
+    VkVertexInputAttributeDescription attributes[4]{};
     attributes[0].location = 0;
     attributes[0].binding = 0;
     attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
@@ -2251,12 +2529,24 @@ void Engine::Impl::createShaderPipelines(){
     attributes[2].format = VK_FORMAT_R32G32_SFLOAT;
     attributes[2].offset = static_cast<uint32_t>(sizeof(glm::vec3) * 2);
 
+    attributes[3].location = 3;
+    attributes[3].binding = 1;
+    attributes[3].format = VK_FORMAT_R32G32_UINT;
+    attributes[3].offset = 0;
+
     VkPipelineVertexInputStateCreateInfo vertexInput{};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.pVertexBindingDescriptions = &bindings[0];
     vertexInput.vertexAttributeDescriptionCount = 3;
     vertexInput.pVertexAttributeDescriptions = attributes;
+
+    VkPipelineVertexInputStateCreateInfo skinnedVertexInput{};
+    skinnedVertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    skinnedVertexInput.vertexBindingDescriptionCount = 2;
+    skinnedVertexInput.pVertexBindingDescriptions = bindings;
+    skinnedVertexInput.vertexAttributeDescriptionCount = 4;
+    skinnedVertexInput.pVertexAttributeDescriptions = attributes;
 
     VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -2333,97 +2623,167 @@ void Engine::Impl::createShaderPipelines(){
 
     checkVk(vkCreatePipelineLayout(device_, &layoutInfo, nullptr, &pipelineLayout_), "vkCreatePipelineLayout");
 
-    shaderPipelines_.clear();
-    shaderPipelines_.reserve(shaders_.size());
-    transparentShaderPipelines_.clear();
-    transparentShaderPipelines_.reserve(shaders_.size());
-    transparentBackShaderPipelines_.clear();
-    transparentBackShaderPipelines_.reserve(shaders_.size());
+    VkDescriptorSetLayout skinnedSetLayouts[] = {descriptorSetLayout_, skinDescriptorSetLayout_};
+    VkPipelineLayoutCreateInfo skinnedLayoutInfo = layoutInfo;
+    skinnedLayoutInfo.setLayoutCount = 2;
+    skinnedLayoutInfo.pSetLayouts = skinnedSetLayouts;
 
-    for(const ShaderConfig& shaderConfig : shaders_){
-        const std::vector<uint32_t> vertexCode = readSpirv(shaderConfig.vertexPath);
-        const std::vector<uint32_t> fragmentCode = readSpirv(shaderConfig.fragmentPath);
+    checkVk(
+        vkCreatePipelineLayout(device_, &skinnedLayoutInfo, nullptr, &skinnedPipelineLayout_),
+        "vkCreatePipelineLayout(skin)"
+    );
 
-        const VkShaderModule vertexShader = createShaderModule(vertexCode.data(), vertexCode.size());
-        const VkShaderModule fragmentShader = createShaderModule(fragmentCode.data(), fragmentCode.size());
+    shaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
+    transparentShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
+    transparentBackShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
+    skinnedShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
+    skinnedTransparentShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
+    skinnedTransparentBackShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
 
-        VkPipelineShaderStageCreateInfo vertexStage{};
-        vertexStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        vertexStage.stage = VK_SHADER_STAGE_VERTEX_BIT;
-        vertexStage.module = vertexShader;
-        vertexStage.pName = "main";
+    auto createGraphicsPipeline = [&](
+        VkPipelineLayout layout,
+        const VkPipelineVertexInputStateCreateInfo& input,
+        VkShaderModule vertexShader,
+        VkShaderModule fragmentShader,
+        bool blend,
+        VkCullModeFlags cullMode,
+        bool depthWrite
+    ) -> VkPipeline {
+        VkPipelineShaderStageCreateInfo stages[2]{};
+        stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stages[0].module = vertexShader;
+        stages[0].pName = "main";
+        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = fragmentShader;
+        stages[1].pName = "main";
 
-        VkPipelineShaderStageCreateInfo fragmentStage{};
-        fragmentStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        fragmentStage.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        fragmentStage.module = fragmentShader;
-        fragmentStage.pName = "main";
+        VkPipelineColorBlendAttachmentState blendState = colorBlendAttachment;
+        blendState.blendEnable = blend ? VK_TRUE : VK_FALSE;
+        VkPipelineColorBlendStateCreateInfo blending = colorBlending;
+        blending.pAttachments = &blendState;
 
-        const VkPipelineShaderStageCreateInfo shaderStages[] = {vertexStage, fragmentStage};
+        VkPipelineDepthStencilStateCreateInfo depthState = depthStencil;
+        depthState.depthWriteEnable = depthWrite ? VK_TRUE : VK_FALSE;
+
+        VkPipelineRasterizationStateCreateInfo rasterState = rasterization;
+        rasterState.cullMode = cullMode;
 
         VkGraphicsPipelineCreateInfo pipelineInfo{};
         pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
         pipelineInfo.stageCount = 2;
-        pipelineInfo.pStages = shaderStages;
-        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pStages = stages;
+        pipelineInfo.pVertexInputState = &input;
         pipelineInfo.pInputAssemblyState = &inputAssembly;
         pipelineInfo.pViewportState = &viewportState;
-        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pRasterizationState = &rasterState;
         pipelineInfo.pMultisampleState = &multisampling;
-        pipelineInfo.pDepthStencilState = &depthStencil;
-        pipelineInfo.pColorBlendState = &colorBlending;
+        pipelineInfo.pDepthStencilState = &depthState;
+        pipelineInfo.pColorBlendState = &blending;
         pipelineInfo.pDynamicState = &dynamicState;
-        pipelineInfo.layout = pipelineLayout_;
+        pipelineInfo.layout = layout;
         pipelineInfo.renderPass = renderPass_;
         pipelineInfo.subpass = 0;
 
         VkPipeline pipeline = VK_NULL_HANDLE;
-        colorBlendAttachment.blendEnable = VK_FALSE;
-        depthStencil.depthWriteEnable = VK_TRUE;
 
         checkVk(
             vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline),
             "vkCreateGraphicsPipelines"
         );
 
-        shaderPipelines_.push_back(pipeline);
+        return pipeline;
+    };
 
-        VkPipeline transparentBackPipeline = VK_NULL_HANDLE;
-        colorBlendAttachment.blendEnable = VK_TRUE;
-        depthStencil.depthWriteEnable = VK_TRUE;
-        rasterization.cullMode = VK_CULL_MODE_FRONT_BIT;
+    for(size_t shaderIndex = 0; shaderIndex < shaders_.size(); ++shaderIndex){
+        const ShaderConfig& shaderConfig = shaders_[shaderIndex];
+        const std::vector<uint32_t> vertexCode = readSpirv(shaderConfig.vertexPath);
+        const std::vector<uint32_t> fragmentCode = readSpirv(shaderConfig.fragmentPath);
 
-        checkVk(
-            vkCreateGraphicsPipelines(
-                device_,
-                VK_NULL_HANDLE,
-                1,
-                &pipelineInfo,
-                nullptr,
-                &transparentBackPipeline
-            ),
-            "vkCreateGraphicsPipelines"
+        const VkShaderModule vertexShader = createShaderModule(vertexCode.data(), vertexCode.size());
+        const VkShaderModule fragmentShader = createShaderModule(fragmentCode.data(), fragmentCode.size());
+
+        shaderPipelines_[shaderIndex] = createGraphicsPipeline(
+            pipelineLayout_,
+            vertexInput,
+            vertexShader,
+            fragmentShader,
+            false,
+            VK_CULL_MODE_NONE,
+            true
+        );
+        transparentBackShaderPipelines_[shaderIndex] = createGraphicsPipeline(
+            pipelineLayout_,
+            vertexInput,
+            vertexShader,
+            fragmentShader,
+            true,
+            VK_CULL_MODE_FRONT_BIT,
+            true
+        );
+        transparentShaderPipelines_[shaderIndex] = createGraphicsPipeline(
+            pipelineLayout_,
+            vertexInput,
+            vertexShader,
+            fragmentShader,
+            true,
+            VK_CULL_MODE_BACK_BIT,
+            true
         );
 
-        transparentBackShaderPipelines_.push_back(transparentBackPipeline);
+        if(shaderConfig.hasSkinning()){
+            const std::vector<uint32_t> skinVertexCode = readSpirv(shaderConfig.skinVertexPath);
+            const VkShaderModule skinVertexShader = createShaderModule(
+                skinVertexCode.data(),
+                skinVertexCode.size()
+            );
+            VkShaderModule skinFragmentShader = fragmentShader;
+            bool ownSkinFragmentShader = false;
 
-        VkPipeline transparentPipeline = VK_NULL_HANDLE;
-        rasterization.cullMode = VK_CULL_MODE_BACK_BIT;
+            if(shaderConfig.skinFragmentPath != shaderConfig.fragmentPath){
+                const std::vector<uint32_t> skinFragmentCode = readSpirv(shaderConfig.skinFragmentPath);
+                skinFragmentShader = createShaderModule(
+                    skinFragmentCode.data(),
+                    skinFragmentCode.size()
+                );
+                ownSkinFragmentShader = true;
+            }
 
-        checkVk(
-            vkCreateGraphicsPipelines(
-                device_,
-                VK_NULL_HANDLE,
-                1,
-                &pipelineInfo,
-                nullptr,
-                &transparentPipeline
-            ),
-            "vkCreateGraphicsPipelines"
-        );
+            skinnedShaderPipelines_[shaderIndex] = createGraphicsPipeline(
+                skinnedPipelineLayout_,
+                skinnedVertexInput,
+                skinVertexShader,
+                skinFragmentShader,
+                false,
+                VK_CULL_MODE_NONE,
+                true
+            );
+            skinnedTransparentBackShaderPipelines_[shaderIndex] = createGraphicsPipeline(
+                skinnedPipelineLayout_,
+                skinnedVertexInput,
+                skinVertexShader,
+                skinFragmentShader,
+                true,
+                VK_CULL_MODE_FRONT_BIT,
+                true
+            );
+            skinnedTransparentShaderPipelines_[shaderIndex] = createGraphicsPipeline(
+                skinnedPipelineLayout_,
+                skinnedVertexInput,
+                skinVertexShader,
+                skinFragmentShader,
+                true,
+                VK_CULL_MODE_BACK_BIT,
+                true
+            );
 
-        transparentShaderPipelines_.push_back(transparentPipeline);
-        rasterization.cullMode = VK_CULL_MODE_NONE;
+            vkDestroyShaderModule(device_, skinVertexShader, nullptr);
+
+            if(ownSkinFragmentShader){
+                vkDestroyShaderModule(device_, skinFragmentShader, nullptr);
+            }
+        }
 
         vkDestroyShaderModule(device_, vertexShader, nullptr);
         vkDestroyShaderModule(device_, fragmentShader, nullptr);
@@ -3012,7 +3372,7 @@ void Engine::Impl::copyBufferToImage(
     vkFreeCommandBuffers(device_, commandPool_, 1, &commandBuffer);
 }
 
-void Engine::Impl::destroyTextures(){
+void Engine::Impl::destroyTextures(bool destroySampler){
     for(std::vector<GpuTexture>* textures : {&albedoTextures_, &normalTextures_, &ormTextures_}){
         for(GpuTexture& texture : *textures){
             if(texture.view != VK_NULL_HANDLE){
@@ -3035,10 +3395,110 @@ void Engine::Impl::destroyTextures(){
     normalTextureIndices_.clear();
     ormTextureIndices_.clear();
 
-    if(textureSampler_ != VK_NULL_HANDLE){
+    if(destroySampler && textureSampler_ != VK_NULL_HANDLE){
         vkDestroySampler(device_, textureSampler_, nullptr);
         textureSampler_ = VK_NULL_HANDLE;
     }
+}
+
+void Engine::Impl::destroyMeshCache(){
+    for(auto& entry : meshes_){
+        GpuMesh& mesh = entry.second;
+
+        if(mesh.vertexBuffer != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, mesh.vertexBuffer, nullptr);
+        }
+        if(mesh.vertexMemory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, mesh.vertexMemory, nullptr);
+        }
+        if(mesh.indexBuffer != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, mesh.indexBuffer, nullptr);
+        }
+        if(mesh.indexMemory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, mesh.indexMemory, nullptr);
+        }
+        if(mesh.rangeBuffer != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, mesh.rangeBuffer, nullptr);
+        }
+        if(mesh.rangeMemory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, mesh.rangeMemory, nullptr);
+        }
+        if(mesh.influenceBuffer != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, mesh.influenceBuffer, nullptr);
+        }
+        if(mesh.influenceMemory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, mesh.influenceMemory, nullptr);
+        }
+    }
+    meshes_.clear();
+}
+
+void Engine::Impl::updateTextureDescriptors(){
+    if(descriptorSets_.empty() ||
+       albedoTextures_.empty() ||
+       normalTextures_.empty() ||
+       ormTextures_.empty()){
+        return;
+    }
+
+    for(uint32_t frame = 0; frame < descriptorSets_.size(); ++frame){
+        std::array<VkDescriptorImageInfo, kMaxTextures> albedoInfos{};
+        std::array<VkDescriptorImageInfo, kMaxTextures> normalInfos{};
+        std::array<VkDescriptorImageInfo, kMaxTextures> ormInfos{};
+
+        for(uint32_t textureIndex = 0; textureIndex < kMaxTextures; ++textureIndex){
+            const GpuTexture& albedo = albedoTextures_[
+                textureIndex < albedoTextures_.size() ? textureIndex : 0
+            ];
+            const GpuTexture& normal = normalTextures_[
+                textureIndex < normalTextures_.size() ? textureIndex : 0
+            ];
+            const GpuTexture& orm = ormTextures_[
+                textureIndex < ormTextures_.size() ? textureIndex : 0
+            ];
+
+            albedoInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            albedoInfos[textureIndex].imageView = albedo.view;
+            albedoInfos[textureIndex].sampler = textureSampler_;
+
+            normalInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            normalInfos[textureIndex].imageView = normal.view;
+            normalInfos[textureIndex].sampler = textureSampler_;
+
+            ormInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            ormInfos[textureIndex].imageView = orm.view;
+            ormInfos[textureIndex].sampler = textureSampler_;
+        }
+
+        VkWriteDescriptorSet writes[3]{};
+        for(uint32_t writeIndex = 0; writeIndex < 3; ++writeIndex){
+            writes[writeIndex].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[writeIndex].dstSet = descriptorSets_[frame];
+            writes[writeIndex].dstBinding = 2 + writeIndex;
+            writes[writeIndex].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[writeIndex].descriptorCount = kMaxTextures;
+        }
+        writes[0].pImageInfo = albedoInfos.data();
+        writes[1].pImageInfo = normalInfos.data();
+        writes[2].pImageInfo = ormInfos.data();
+        vkUpdateDescriptorSets(device_, 3, writes, 0, nullptr);
+    }
+}
+
+void Engine::Impl::reloadSceneAssets(){
+    if(device_ == VK_NULL_HANDLE){
+        return;
+    }
+
+    vkDeviceWaitIdle(device_);
+    destroyMeshCache();
+    destroySkinResources();
+    animationRuntime_.clear();
+
+    // Keep textureSampler_ alive: the OIT/UI/ImGui descriptor sets hold it.
+    destroyTextures(false);
+    loadTextures(rootObject_);
+    updateTextureDescriptors();
 }
 
 void Engine::Impl::createOitRenderPasses(){
@@ -3435,6 +3895,61 @@ void Engine::Impl::createOitPipelines(){
         vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &oitPipeline_),
         "vkCreateGraphicsPipelines(OIT)"
     );
+
+    const std::filesystem::path skinVertexPath = shaderDirectory / "mesh_skin.vert.spv";
+
+    if(std::filesystem::is_regular_file(skinVertexPath)){
+        const std::vector<uint32_t> skinVertexCode = readSpirv(skinVertexPath);
+        const VkShaderModule skinVertexShader = createShaderModule(
+            skinVertexCode.data(),
+            skinVertexCode.size()
+        );
+
+        VkPipelineShaderStageCreateInfo skinStages[2] = {stages[0], stages[1]};
+        skinStages[0].module = skinVertexShader;
+
+        VkVertexInputBindingDescription skinBindings[2] = {binding, binding};
+        skinBindings[1].binding = 1;
+        skinBindings[1].stride = static_cast<uint32_t>(sizeof(GpuInfluenceRange));
+
+        VkVertexInputAttributeDescription skinAttributes[4] = {
+            attributes[0],
+            attributes[1],
+            attributes[2],
+            attributes[0]
+        };
+        skinAttributes[3].location = 3;
+        skinAttributes[3].binding = 1;
+        skinAttributes[3].format = VK_FORMAT_R32G32_UINT;
+        skinAttributes[3].offset = 0;
+
+        VkPipelineVertexInputStateCreateInfo skinVertexInput = vertexInput;
+        skinVertexInput.vertexBindingDescriptionCount = 2;
+        skinVertexInput.pVertexBindingDescriptions = skinBindings;
+        skinVertexInput.vertexAttributeDescriptionCount = 4;
+        skinVertexInput.pVertexAttributeDescriptions = skinAttributes;
+
+        VkGraphicsPipelineCreateInfo skinPipelineInfo = pipelineInfo;
+        skinPipelineInfo.pStages = skinStages;
+        skinPipelineInfo.pVertexInputState = &skinVertexInput;
+        skinPipelineInfo.layout = skinnedPipelineLayout_;
+
+        checkVk(
+            vkCreateGraphicsPipelines(
+                device_,
+                VK_NULL_HANDLE,
+                1,
+                &skinPipelineInfo,
+                nullptr,
+                &oitSkinPipeline_
+            ),
+            "vkCreateGraphicsPipelines(OIT skin)"
+        );
+
+        vkDestroyShaderModule(device_, skinVertexShader, nullptr);
+    }else{
+        std::fprintf(stderr, "[engine] mesh_skin.vert.spv not found; OIT skinning disabled\n");
+    }
 
     vkDestroyShaderModule(device_, vertexShader, nullptr);
     vkDestroyShaderModule(device_, oitFragmentShader, nullptr);
@@ -4111,6 +4626,10 @@ void Engine::Impl::buildRayTracingScene(const std::vector<RenderItem>& items){
 
         const Mesh& mesh = meshProp->mesh;
         const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(item.model)));
+        const bool itemSkinned =
+            item.skinned &&
+            !item.skinPalette.empty() &&
+            mesh.influenceOffsets.size() == mesh.vertices.size() + 1;
 
         const size_t subMeshCount = mesh.subMeshes.empty() ? 1 : mesh.subMeshes.size();
 
@@ -4163,30 +4682,65 @@ void Engine::Impl::buildRayTracingScene(const std::vector<RenderItem>& items){
                 glm::vec3 positions[3];
                 glm::vec3 normals[3];
                 glm::vec2 uvs[3];
+                glm::mat4 cornerSkinMatrices[3] = {
+                    glm::mat4(1.0f),
+                    glm::mat4(1.0f),
+                    glm::mat4(1.0f)
+                };
 
                 for(int corner = 0; corner < 3; ++corner){
-                    const Vec3& position = mesh.vertices[indices[corner]];
-                    const glm::vec3 worldPosition = glm::vec3(item.model * glm::vec4(
+                    const size_t vertexIndex = indices[corner];
+                    const Vec3& position = mesh.vertices[vertexIndex];
+                    glm::vec3 modelPosition(
                         static_cast<float>(position.x),
                         static_cast<float>(position.y),
-                        static_cast<float>(position.z),
-                        1.0f
-                    ));
+                        static_cast<float>(position.z)
+                    );
+
+                    if(itemSkinned){
+                        glm::mat4 skinMatrix(0.0f);
+                        const uint32_t first = mesh.influenceOffsets[vertexIndex];
+                        const uint32_t end = mesh.influenceOffsets[vertexIndex + 1];
+
+                        for(uint32_t influenceIndex = first;
+                            influenceIndex < end && influenceIndex < mesh.influences.size();
+                            ++influenceIndex){
+                            const VertexInfluence& influence = mesh.influences[influenceIndex];
+
+                            if(influence.bone < item.skinPalette.size()){
+                                skinMatrix += item.skinPalette[influence.bone] * influence.weight;
+                            }
+                        }
+
+                        cornerSkinMatrices[corner] = skinMatrix;
+                        modelPosition = glm::vec3(skinMatrix * glm::vec4(modelPosition, 1.0f));
+                    }
+
+                    const glm::vec3 worldPosition = glm::vec3(item.model * glm::vec4(modelPosition, 1.0f));
                     positions[corner] = worldPosition;
 
-                    if(mesh.normals.has_value() && indices[corner] < mesh.normals->size()){
-                        const Vec3& normal = (*mesh.normals)[indices[corner]];
-                        normals[corner] = glm::normalize(normalMatrix * glm::vec3(
+                    if(mesh.normals.has_value() && vertexIndex < mesh.normals->size()){
+                        const Vec3& normal = (*mesh.normals)[vertexIndex];
+                        glm::vec3 modelNormal(
                             static_cast<float>(normal.x),
                             static_cast<float>(normal.y),
                             static_cast<float>(normal.z)
-                        ));
+                        );
+
+                        if(itemSkinned){
+                            modelNormal = glm::mat3(cornerSkinMatrices[corner]) * modelNormal;
+                        }
+
+                        const glm::vec3 transformedNormal = normalMatrix * modelNormal;
+                        normals[corner] = glm::dot(transformedNormal, transformedNormal) > 1.0e-12f
+                            ? glm::normalize(transformedNormal)
+                            : glm::vec3(0.0f, 1.0f, 0.0f);
                     }else{
                         normals[corner] = glm::vec3(0.0f, 1.0f, 0.0f);
                     }
 
-                    if(mesh.texCoords.has_value() && indices[corner] < mesh.texCoords->size()){
-                        const Vec2& uv = (*mesh.texCoords)[indices[corner]];
+                    if(mesh.texCoords.has_value() && vertexIndex < mesh.texCoords->size()){
+                        const Vec2& uv = (*mesh.texCoords)[vertexIndex];
                         uvs[corner] = glm::vec2(
                             static_cast<float>(uv.x),
                             static_cast<float>(uv.y)
@@ -4548,6 +5102,9 @@ void Engine::Impl::recordRayTracingCommandBuffer(
     );
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
     drawUiRects(commandBuffer, uiRects);
+    if(uiOverlay_){
+        uiOverlay_(commandBuffer);
+    }
     vkCmdEndRenderPass(commandBuffer);
     checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer(RT)");
 }
@@ -4566,6 +5123,11 @@ void Engine::Impl::destroyOitResources(){
     if(oitPipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, oitPipeline_, nullptr);
         oitPipeline_ = VK_NULL_HANDLE;
+    }
+
+    if(oitSkinPipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, oitSkinPipeline_, nullptr);
+        oitSkinPipeline_ = VK_NULL_HANDLE;
     }
 
     if(oitCompositePipeline_ != VK_NULL_HANDLE){
@@ -4706,27 +5268,58 @@ void Engine::Impl::recordOitPass(
         &dynamicOffset
     );
 
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, oitPipeline_);
-
     for(const RenderItem& item : items){
         if(item.gpuMesh == nullptr){
             continue;
         }
 
+        const bool useSkin =
+            item.skinned &&
+            item.skinSet != VK_NULL_HANDLE &&
+            oitSkinPipeline_ != VK_NULL_HANDLE;
+        const VkPipeline pipeline = useSkin ? oitSkinPipeline_ : oitPipeline_;
+
+        if(pipeline == VK_NULL_HANDLE){
+            continue;
+        }
+
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        const VkPipelineLayout drawLayout = useSkin ? skinnedPipelineLayout_ : pipelineLayout_;
+
+        if(useSkin){
+            vkCmdBindDescriptorSets(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                skinnedPipelineLayout_,
+                1,
+                1,
+                &item.skinSet,
+                0,
+                nullptr
+            );
+            const VkBuffer vertexBuffers[] = {
+                item.gpuMesh->vertexBuffer,
+                item.gpuMesh->rangeBuffer
+            };
+            const VkDeviceSize offsets[] = {0, 0};
+            vkCmdBindVertexBuffers(commandBuffer, 0, 2, vertexBuffers, offsets);
+        }else{
+            const VkBuffer vertexBuffers[] = {item.gpuMesh->vertexBuffer};
+            const VkDeviceSize offsets[] = {0};
+            vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers, offsets);
+        }
+
+        vkCmdBindIndexBuffer(
+            commandBuffer,
+            item.gpuMesh->indexBuffer,
+            0,
+            VK_INDEX_TYPE_UINT32
+        );
+
         for(const GpuSubMesh& subMesh : item.gpuMesh->subMeshes){
             if(!subMesh.transparent || subMesh.indexCount == 0){
                 continue;
             }
-
-            const VkBuffer vertexBuffers[] = {item.gpuMesh->vertexBuffer};
-            const VkDeviceSize offsets[] = {0};
-            vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers, offsets);
-            vkCmdBindIndexBuffer(
-                commandBuffer,
-                item.gpuMesh->indexBuffer,
-                0,
-                VK_INDEX_TYPE_UINT32
-            );
 
             PushConstants pushConstants{};
             pushConstants.model = item.model;
@@ -4747,7 +5340,7 @@ void Engine::Impl::recordOitPass(
 
             vkCmdPushConstants(
                 commandBuffer,
-                pipelineLayout_,
+                drawLayout,
                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                 0,
                 sizeof(PushConstants),
@@ -4810,6 +5403,9 @@ void Engine::Impl::recordOitComposite(
     );
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
     drawUiRects(commandBuffer, uiRects);
+    if(uiOverlay_){
+        uiOverlay_(commandBuffer);
+    }
     vkCmdEndRenderPass(commandBuffer);
 }
 
@@ -5218,6 +5814,202 @@ void Engine::Impl::ensureCameraUniformCapacity(uint32_t required){
     createDescriptorSets();
 }
 
+void Engine::Impl::ensureSkinCapacity(VkDeviceSize requiredPaletteBytes, uint32_t requiredSets){
+    const bool needPaletteCapacity = requiredPaletteBytes > skinPaletteCapacity_;
+    const bool needDescriptorCapacity = requiredSets > skinDescriptorCapacity_;
+
+    if(!needPaletteCapacity && !needDescriptorCapacity){
+        return;
+    }
+
+    checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle");
+
+    if(needPaletteCapacity){
+        for(VkBuffer buffer : skinPaletteBuffers_){
+            if(buffer != VK_NULL_HANDLE){
+                vkDestroyBuffer(device_, buffer, nullptr);
+            }
+        }
+
+        for(VkDeviceMemory memory : skinPaletteMemories_){
+            if(memory != VK_NULL_HANDLE){
+                vkFreeMemory(device_, memory, nullptr);
+            }
+        }
+
+        skinPaletteBuffers_.assign(kFramesInFlight, VK_NULL_HANDLE);
+        skinPaletteMemories_.assign(kFramesInFlight, VK_NULL_HANDLE);
+        skinPaletteMapped_.assign(kFramesInFlight, nullptr);
+
+        VkDeviceSize capacity = skinPaletteCapacity_ == 0 ? 4096 : skinPaletteCapacity_;
+
+        while(capacity < requiredPaletteBytes){
+            capacity *= 2;
+        }
+
+        capacity = alignUp(capacity, skinPaletteAlignment_);
+
+        for(uint32_t frame = 0; frame < kFramesInFlight; ++frame){
+            createBuffer(
+                capacity,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                skinPaletteBuffers_[frame],
+                skinPaletteMemories_[frame]
+            );
+            checkVk(
+                vkMapMemory(device_, skinPaletteMemories_[frame], 0, capacity, 0, &skinPaletteMapped_[frame]),
+                "vkMapMemory(skin palette)"
+            );
+            std::memset(skinPaletteMapped_[frame], 0, static_cast<size_t>(capacity));
+        }
+
+        skinPaletteCapacity_ = capacity;
+    }
+
+    if(needDescriptorCapacity){
+        for(VkDescriptorPool pool : skinDescriptorPools_){
+            if(pool != VK_NULL_HANDLE){
+                vkDestroyDescriptorPool(device_, pool, nullptr);
+            }
+        }
+
+        skinDescriptorPools_.assign(kFramesInFlight, VK_NULL_HANDLE);
+        uint32_t capacity = skinDescriptorCapacity_ == 0 ? 4 : skinDescriptorCapacity_;
+
+        while(capacity < requiredSets){
+            capacity *= 2;
+        }
+
+        for(uint32_t frame = 0; frame < kFramesInFlight; ++frame){
+            VkDescriptorPoolSize poolSize{};
+            poolSize.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            poolSize.descriptorCount = capacity * 2;
+
+            VkDescriptorPoolCreateInfo createInfo{};
+            createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+            createInfo.poolSizeCount = 1;
+            createInfo.pPoolSizes = &poolSize;
+            createInfo.maxSets = capacity;
+
+            checkVk(
+                vkCreateDescriptorPool(device_, &createInfo, nullptr, &skinDescriptorPools_[frame]),
+                "vkCreateDescriptorPool(skin)"
+            );
+        }
+
+        skinDescriptorCapacity_ = capacity;
+    }
+}
+
+void Engine::Impl::prepareSkinFrame(
+    std::vector<RenderItem>& items,
+    const std::vector<VkDeviceSize>& paletteOffsets,
+    const std::vector<size_t>& skinnedItems
+){
+    if(skinnedItems.empty()){
+        return;
+    }
+
+    VkDescriptorPool pool = skinDescriptorPools_[currentFrame_];
+    checkVk(vkResetDescriptorPool(device_, pool, 0), "vkResetDescriptorPool(skin)");
+
+    std::vector<VkDescriptorSetLayout> layouts(
+        skinnedItems.size(),
+        skinDescriptorSetLayout_
+    );
+    std::vector<VkDescriptorSet> sets(skinnedItems.size(), VK_NULL_HANDLE);
+
+    VkDescriptorSetAllocateInfo allocateInfo{};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocateInfo.descriptorPool = pool;
+    allocateInfo.descriptorSetCount = static_cast<uint32_t>(skinnedItems.size());
+    allocateInfo.pSetLayouts = layouts.data();
+    checkVk(vkAllocateDescriptorSets(device_, &allocateInfo, sets.data()), "vkAllocateDescriptorSets(skin)");
+
+    char* paletteBase = static_cast<char*>(skinPaletteMapped_[currentFrame_]);
+
+    for(size_t skinIndex = 0; skinIndex < skinnedItems.size(); ++skinIndex){
+        RenderItem& item = items[skinnedItems[skinIndex]];
+        const VkDeviceSize paletteBytes =
+            static_cast<VkDeviceSize>(item.skinPalette.size()) * sizeof(glm::mat4);
+        const VkDeviceSize influenceBytes =
+            static_cast<VkDeviceSize>(item.gpuMesh->influenceCount) * sizeof(GpuInfluence);
+
+        if(paletteBytes > maxStorageBufferRange_){
+            throw std::runtime_error(
+                "Skin palette for an object exceeds the device's maxStorageBufferRange"
+            );
+        }
+
+        if(influenceBytes > maxStorageBufferRange_){
+            throw std::runtime_error(
+                "Vertex influence table for an object exceeds the device's maxStorageBufferRange"
+            );
+        }
+
+        std::memcpy(
+            paletteBase + paletteOffsets[skinnedItems[skinIndex]],
+            item.skinPalette.data(),
+            static_cast<size_t>(paletteBytes)
+        );
+
+        VkDescriptorBufferInfo paletteInfo{};
+        paletteInfo.buffer = skinPaletteBuffers_[currentFrame_];
+        paletteInfo.offset = paletteOffsets[skinnedItems[skinIndex]];
+        paletteInfo.range = paletteBytes;
+
+        VkDescriptorBufferInfo influenceInfo{};
+        influenceInfo.buffer = item.gpuMesh->influenceBuffer;
+        influenceInfo.offset = 0;
+        influenceInfo.range = influenceBytes;
+
+        VkWriteDescriptorSet writes[2]{};
+        writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet = sets[skinIndex];
+        writes[0].dstBinding = 0;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[0].descriptorCount = 1;
+        writes[0].pBufferInfo = &paletteInfo;
+
+        writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[1].dstSet = sets[skinIndex];
+        writes[1].dstBinding = 1;
+        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[1].descriptorCount = 1;
+        writes[1].pBufferInfo = &influenceInfo;
+
+        vkUpdateDescriptorSets(device_, 2, writes, 0, nullptr);
+        item.skinSet = sets[skinIndex];
+    }
+}
+
+void Engine::Impl::destroySkinResources(){
+    for(VkBuffer buffer : skinPaletteBuffers_){
+        if(buffer != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, buffer, nullptr);
+        }
+    }
+    skinPaletteBuffers_.clear();
+
+    for(VkDeviceMemory memory : skinPaletteMemories_){
+        if(memory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, memory, nullptr);
+        }
+    }
+    skinPaletteMemories_.clear();
+    skinPaletteMapped_.clear();
+    skinPaletteCapacity_ = 0;
+
+    for(VkDescriptorPool pool : skinDescriptorPools_){
+        if(pool != VK_NULL_HANDLE){
+            vkDestroyDescriptorPool(device_, pool, nullptr);
+        }
+    }
+    skinDescriptorPools_.clear();
+    skinDescriptorCapacity_ = 0;
+}
+
 void Engine::Impl::recreateSwapchain(){
     int width = 0;
     int height = 0;
@@ -5290,26 +6082,7 @@ void Engine::Impl::cleanup(){
 
         destroySyncObjects();
 
-        for(auto& entry : meshes_){
-            GpuMesh& mesh = entry.second;
-
-            if(mesh.vertexBuffer != VK_NULL_HANDLE){
-                vkDestroyBuffer(device_, mesh.vertexBuffer, nullptr);
-            }
-
-            if(mesh.vertexMemory != VK_NULL_HANDLE){
-                vkFreeMemory(device_, mesh.vertexMemory, nullptr);
-            }
-
-            if(mesh.indexBuffer != VK_NULL_HANDLE){
-                vkDestroyBuffer(device_, mesh.indexBuffer, nullptr);
-            }
-
-            if(mesh.indexMemory != VK_NULL_HANDLE){
-                vkFreeMemory(device_, mesh.indexMemory, nullptr);
-            }
-        }
-        meshes_.clear();
+        destroyMeshCache();
 
         if(descriptorPool_ != VK_NULL_HANDLE){
             vkDestroyDescriptorPool(device_, descriptorPool_, nullptr);
@@ -5322,6 +6095,8 @@ void Engine::Impl::cleanup(){
         destroyOitResources();
 
         destroyFrameUniformBuffers();
+
+        destroySkinResources();
 
         for(VkPipeline pipeline : shaderPipelines_){
             if(pipeline != VK_NULL_HANDLE){
@@ -5344,14 +6119,45 @@ void Engine::Impl::cleanup(){
         }
         transparentBackShaderPipelines_.clear();
 
+        for(VkPipeline pipeline : skinnedShaderPipelines_){
+            if(pipeline != VK_NULL_HANDLE){
+                vkDestroyPipeline(device_, pipeline, nullptr);
+            }
+        }
+        skinnedShaderPipelines_.clear();
+
+        for(VkPipeline pipeline : skinnedTransparentShaderPipelines_){
+            if(pipeline != VK_NULL_HANDLE){
+                vkDestroyPipeline(device_, pipeline, nullptr);
+            }
+        }
+        skinnedTransparentShaderPipelines_.clear();
+
+        for(VkPipeline pipeline : skinnedTransparentBackShaderPipelines_){
+            if(pipeline != VK_NULL_HANDLE){
+                vkDestroyPipeline(device_, pipeline, nullptr);
+            }
+        }
+        skinnedTransparentBackShaderPipelines_.clear();
+
         if(pipelineLayout_ != VK_NULL_HANDLE){
             vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
             pipelineLayout_ = VK_NULL_HANDLE;
         }
 
+        if(skinnedPipelineLayout_ != VK_NULL_HANDLE){
+            vkDestroyPipelineLayout(device_, skinnedPipelineLayout_, nullptr);
+            skinnedPipelineLayout_ = VK_NULL_HANDLE;
+        }
+
         if(descriptorSetLayout_ != VK_NULL_HANDLE){
             vkDestroyDescriptorSetLayout(device_, descriptorSetLayout_, nullptr);
             descriptorSetLayout_ = VK_NULL_HANDLE;
+        }
+
+        if(skinDescriptorSetLayout_ != VK_NULL_HANDLE){
+            vkDestroyDescriptorSetLayout(device_, skinDescriptorSetLayout_, nullptr);
+            skinDescriptorSetLayout_ = VK_NULL_HANDLE;
         }
 
         cleanupSwapchain();
@@ -5404,6 +6210,7 @@ void Engine::Impl::cleanup(){
 }
 
 void Engine::Impl::render(){
+
     if(shouldClose()){
         return;
     }
@@ -5444,6 +6251,27 @@ void Engine::Impl::render(){
 
     collectRenderItems(rootObject_, glm::mat4(1.0f), items, cameras, lights);
 
+    if(previewCamera_ != nullptr){
+        if(ignoreSceneCameras_){
+            cameras.clear();
+        }
+
+        if(GraphicPipeInputProp* pipeProp =
+               dynamic_cast<GraphicPipeInputProp*>(previewCamera_)){
+            if(pipeProp->pipe != nullptr){
+                pipeProp->pipe->bindInput(previewCamera_);
+            }
+        }
+
+        if(CameraProp* cameraProp = dynamic_cast<CameraProp*>(previewCamera_)){
+            CameraView previewView{};
+            previewView.camera = cameraProp->camera;
+            previewView.worldMatrix = toMatrix(previewCamera_->transform);
+            previewView.object = previewCamera_;
+            cameras.push_back(previewView);
+        }
+    }
+
     std::vector<CanvasView> canvases;
     canvases.reserve(4);
     collectCanvases(root2D_, canvases);
@@ -5466,6 +6294,31 @@ void Engine::Impl::render(){
             return left.z < right.z;
         }
     );
+
+    // Project-space cameras/UI/canvases are normalized to the full window.
+    // Map them into an optional content sub-rectangle (used when the editor's
+    // Game dock runs the real project state in-process).
+    for(CameraView& cameraView : cameras){
+        cameraView.viewport = contentViewport_;
+    }
+    for(UiRect& item : uiRects){
+        const glm::vec4 rect = item.rect;
+        item.rect = glm::vec4(
+            contentViewport_.x + rect.x * contentViewport_.z,
+            contentViewport_.y + rect.y * contentViewport_.w,
+            rect.z * contentViewport_.z,
+            rect.w * contentViewport_.w
+        );
+    }
+    for(CanvasView& canvas : canvases){
+        const glm::vec4 rect = canvas.rect;
+        canvas.rect = glm::vec4(
+            contentViewport_.x + rect.x * contentViewport_.z,
+            contentViewport_.y + rect.y * contentViewport_.w,
+            rect.z * contentViewport_.z,
+            rect.w * contentViewport_.w
+        );
+    }
 
     for(const CanvasView& canvas : canvases){
         if(canvas.camera == nullptr){
@@ -5498,6 +6351,7 @@ void Engine::Impl::render(){
         CameraView fallbackView{};
         fallbackView.camera = fallbackCamera;
         fallbackView.worldMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 4.0f));
+        fallbackView.viewport = contentViewport_;
         cameras.push_back(fallbackView);
 
         if(!warnedNoCamera_){
@@ -5565,9 +6419,61 @@ void Engine::Impl::render(){
         gpuLights.push_back(defaultLight);
     }
 
+
     for(RenderItem& item : items){
         item.gpuMesh = &ensureMesh(item.object);
+        item.skinned = false;
+        item.skinSet = VK_NULL_HANDLE;
+
+        const GpuMesh* gpuMesh = item.gpuMesh;
+
+        if(gpuMesh == nullptr || !gpuMesh->skinned){
+            continue;
+        }
+
+        const bool shaderSupportsSkinning =
+            item.shaderIndex < shaders_.size() &&
+            shaders_[item.shaderIndex].hasSkinning() &&
+            item.shaderIndex < skinnedShaderPipelines_.size() &&
+            skinnedShaderPipelines_[item.shaderIndex] != VK_NULL_HANDLE;
+
+        if(!shaderSupportsSkinning){
+            if(item.shaderIndex < shaders_.size() &&
+               warnedUnskinnedShaders_.insert(item.shaderIndex).second){
+                std::fprintf(
+                    stderr,
+                    "[engine] shader '%s' has no skinning variant; skinned meshes using it are drawn in bind pose\n",
+                    shaders_[item.shaderIndex].name.c_str()
+                );
+            }
+
+            continue;
+        }
+
+        MeshProp* meshProp = dynamic_cast<MeshProp*>(item.object);
+        AnimatorProp* animator = dynamic_cast<AnimatorProp*>(item.object);
+        const std::vector<glm::mat4>* palette = nullptr;
+
+        if(animator != nullptr && meshProp != nullptr){
+            palette = animationRuntime_.findPalette(
+                animator,
+                &meshProp->mesh,
+                meshProp->mesh.revision
+            );
+        }
+
+        if(palette == nullptr || palette->empty()){
+            palette = &gpuMesh->restPalette;
+        }
+
+        if(palette == nullptr || palette->empty()){
+            continue;
+        }
+
+        item.skinned = true;
+        item.skinPalette = *palette;
     }
+
 
     if(renderMode_ == RenderMode::ComputeRayTracing){
         buildRayTracingScene(items);
@@ -5576,6 +6482,30 @@ void Engine::Impl::render(){
     sceneLock.unlock();
 
     ensureCameraUniformCapacity(static_cast<uint32_t>(cameras.size()));
+
+    std::vector<VkDeviceSize> paletteOffsets(items.size(), 0);
+    std::vector<size_t> skinnedItems;
+
+    if(renderMode_ == RenderMode::Raster){
+        VkDeviceSize paletteBytes = 0;
+
+        for(size_t itemIndex = 0; itemIndex < items.size(); ++itemIndex){
+            const RenderItem& item = items[itemIndex];
+
+            if(!item.skinned || item.skinPalette.empty() || item.gpuMesh == nullptr){
+                continue;
+            }
+
+            paletteBytes = alignUp(paletteBytes, skinPaletteAlignment_);
+            paletteOffsets[itemIndex] = paletteBytes;
+            paletteBytes += static_cast<VkDeviceSize>(item.skinPalette.size()) * sizeof(glm::mat4);
+            skinnedItems.push_back(itemIndex);
+        }
+
+        if(!skinnedItems.empty()){
+            ensureSkinCapacity(paletteBytes, static_cast<uint32_t>(skinnedItems.size()));
+        }
+    }
 
     std::vector<CameraUniform> cameraUniforms;
     cameraUniforms.reserve(cameras.size());
@@ -5639,6 +6569,10 @@ void Engine::Impl::render(){
 
     updateCameraUniforms(currentFrame_, cameraUniforms);
     updateLightUniform(currentFrame_, gpuLights);
+
+    if(renderMode_ == RenderMode::Raster && !skinnedItems.empty()){
+        prepareSkinFrame(items, paletteOffsets, skinnedItems);
+    }
 
     if(renderMode_ == RenderMode::ComputeRayTracing){
         recordRayTracingCommandBuffer(
@@ -5835,71 +6769,97 @@ void Engine::Impl::recordCommandBuffer(
             &dynamicOffset
         );
 
-        // Draw the DFS-ordered list in adjacent same-shader runs.
-        size_t itemIndex = 0;
+        // Draw the DFS-ordered list. Each item may switch shader/skin pipeline
+        // and, when skinned, binds its own set=1 descriptor set.
+        for(const RenderItem& item : items){
+            const size_t shaderIndex = item.shaderIndex;
 
-        while(itemIndex < items.size()){
-            const size_t shaderIndex = items[itemIndex].shaderIndex;
-
-            if(shaderIndex >= shaderPipelines_.size()){
-                ++itemIndex;
+            if(shaderIndex >= shaderPipelines_.size() ||
+               item.gpuMesh == nullptr ||
+               item.gpuMesh->subMeshes.empty()){
                 continue;
             }
 
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shaderPipelines_[shaderIndex]);
+            const bool skinned =
+                item.skinned &&
+                item.skinSet != VK_NULL_HANDLE &&
+                shaderIndex < skinnedShaderPipelines_.size() &&
+                skinnedShaderPipelines_[shaderIndex] != VK_NULL_HANDLE;
+            const VkPipeline pipeline = skinned
+                ? skinnedShaderPipelines_[shaderIndex]
+                : shaderPipelines_[shaderIndex];
 
-            while(itemIndex < items.size() && items[itemIndex].shaderIndex == shaderIndex){
-                const RenderItem& item = items[itemIndex];
+            if(pipeline == VK_NULL_HANDLE){
+                continue;
+            }
 
-                if(item.gpuMesh != nullptr && !item.gpuMesh->subMeshes.empty()){
-                    const VkBuffer vertexBuffers[] = {item.gpuMesh->vertexBuffer};
-                    const VkDeviceSize offsets[] = {0};
-                    vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers, offsets);
-                    vkCmdBindIndexBuffer(commandBuffer, item.gpuMesh->indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            const VkPipelineLayout drawLayout = skinned ? skinnedPipelineLayout_ : pipelineLayout_;
 
-                    for(const GpuSubMesh& subMesh : item.gpuMesh->subMeshes){
-                        if(subMesh.indexCount == 0 || subMesh.transparent){
-                            continue;
-                        }
+            if(skinned){
+                vkCmdBindDescriptorSets(
+                    commandBuffer,
+                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    skinnedPipelineLayout_,
+                    1,
+                    1,
+                    &item.skinSet,
+                    0,
+                    nullptr
+                );
+                const VkBuffer vertexBuffers[] = {
+                    item.gpuMesh->vertexBuffer,
+                    item.gpuMesh->rangeBuffer
+                };
+                const VkDeviceSize offsets[] = {0, 0};
+                vkCmdBindVertexBuffers(commandBuffer, 0, 2, vertexBuffers, offsets);
+            }else{
+                const VkBuffer vertexBuffers[] = {item.gpuMesh->vertexBuffer};
+                const VkDeviceSize offsets[] = {0};
+                vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers, offsets);
+            }
 
-                        PushConstants pushConstants{};
-                        pushConstants.model = item.model;
-                        pushConstants.color = subMesh.baseColor;
-                        pushConstants.material = glm::ivec4(
-                            static_cast<int>(subMesh.albedoIndex),
-                            static_cast<int>(subMesh.normalIndex),
-                            static_cast<int>(subMesh.ormIndex),
-                            0
-                        );
-                        pushConstants.materialParams = glm::vec4(
-                            subMesh.metallic,
-                            subMesh.roughness,
-                            subMesh.normalScale,
-                            subMesh.alphaCutoff
-                        );
-                        pushConstants.reflectionColor = glm::vec4(subMesh.reflectionColor, 1.0f);
+            vkCmdBindIndexBuffer(commandBuffer, item.gpuMesh->indexBuffer, 0, VK_INDEX_TYPE_UINT32);
 
-                        vkCmdPushConstants(
-                            commandBuffer,
-                            pipelineLayout_,
-                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                            0,
-                            sizeof(PushConstants),
-                            &pushConstants
-                        );
-
-                        vkCmdDrawIndexed(
-                            commandBuffer,
-                            subMesh.indexCount,
-                            1,
-                            subMesh.firstIndex,
-                            0,
-                            0
-                        );
-                    }
+            for(const GpuSubMesh& subMesh : item.gpuMesh->subMeshes){
+                if(subMesh.indexCount == 0 || subMesh.transparent){
+                    continue;
                 }
 
-                ++itemIndex;
+                PushConstants pushConstants{};
+                pushConstants.model = item.model;
+                pushConstants.color = subMesh.baseColor;
+                pushConstants.material = glm::ivec4(
+                    static_cast<int>(subMesh.albedoIndex),
+                    static_cast<int>(subMesh.normalIndex),
+                    static_cast<int>(subMesh.ormIndex),
+                    0
+                );
+                pushConstants.materialParams = glm::vec4(
+                    subMesh.metallic,
+                    subMesh.roughness,
+                    subMesh.normalScale,
+                    subMesh.alphaCutoff
+                );
+                pushConstants.reflectionColor = glm::vec4(subMesh.reflectionColor, 1.0f);
+
+                vkCmdPushConstants(
+                    commandBuffer,
+                    drawLayout,
+                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                    0,
+                    sizeof(PushConstants),
+                    &pushConstants
+                );
+
+                vkCmdDrawIndexed(
+                    commandBuffer,
+                    subMesh.indexCount,
+                    1,
+                    subMesh.firstIndex,
+                    0,
+                    0
+                );
             }
         }
     }
@@ -6080,6 +7040,16 @@ const Engine::Impl::GpuMesh& Engine::Impl::ensureMesh(BasicObject* object){
         throw std::runtime_error("Mesh UV count does not match its vertex count");
     }
 
+    const bool hasSkin = mesh.skeleton.has_value();
+
+    if(hasSkin && (mesh.influenceOffsets.size() != mesh.vertices.size() + 1 || mesh.influences.empty())){
+        throw std::runtime_error("Mesh has a skeleton but its vertex influence table is incomplete");
+    }
+
+    if(hasSkin && mesh.influenceOffsets.back() != mesh.influences.size()){
+        throw std::runtime_error("Mesh influence offsets do not cover its influence array");
+    }
+
     struct FaceRange {
         size_t firstFace = 0;
         size_t faceCount = 0;
@@ -6115,8 +7085,13 @@ const Engine::Impl::GpuMesh& Engine::Impl::ensureMesh(BasicObject* object){
 
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+    std::vector<GpuInfluenceRange> gpuRanges;
     vertices.reserve(mesh.faces.size() * 3);
     indices.reserve(mesh.faces.size() * 3);
+
+    if(hasSkin){
+        gpuRanges.reserve(mesh.faces.size() * 3);
+    }
 
     const bool hasNormals = mesh.normals.has_value();
     const bool hasTexCoords = mesh.texCoords.has_value();
@@ -6258,6 +7233,18 @@ const Engine::Impl::GpuMesh& Engine::Impl::ensureMesh(BasicObject* object){
 
                 indices.push_back(static_cast<uint32_t>(vertices.size()));
                 vertices.push_back(gpuVertex);
+
+                if(hasSkin){
+                    const size_t sourceIndex = vertexIndices[corner];
+                    const uint32_t first = mesh.influenceOffsets[sourceIndex];
+                    const uint32_t end = mesh.influenceOffsets[sourceIndex + 1];
+
+                    if(end < first || end > mesh.influences.size() || end == first){
+                        throw std::runtime_error("Mesh contains a vertex without valid skin influences");
+                    }
+
+                    gpuRanges.push_back({first, end - first});
+                }
             }
         }
 
@@ -6326,6 +7313,94 @@ const Engine::Impl::GpuMesh& Engine::Impl::ensureMesh(BasicObject* object){
     vkFreeMemory(device_, vertexStagingMemory, nullptr);
     vkDestroyBuffer(device_, indexStagingBuffer, nullptr);
     vkFreeMemory(device_, indexStagingMemory, nullptr);
+
+    if(hasSkin){
+        const Skeleton& skeleton = *mesh.skeleton;
+
+        if(skeleton.bones.empty() || gpuRanges.size() != vertices.size()){
+            throw std::runtime_error("Mesh skeleton data is not valid for skinning");
+        }
+
+        for(const VertexInfluence& influence : mesh.influences){
+            if(influence.bone >= skeleton.bones.size()){
+                throw std::runtime_error("Mesh influence references a bone that does not exist");
+            }
+        }
+
+        const VkDeviceSize rangeBufferSize =
+            static_cast<VkDeviceSize>(sizeof(GpuInfluenceRange)) * gpuRanges.size();
+        VkBuffer rangeStagingBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory rangeStagingMemory = VK_NULL_HANDLE;
+        createBuffer(
+            rangeBufferSize,
+            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            rangeStagingBuffer,
+            rangeStagingMemory
+        );
+
+        void* rangeData = nullptr;
+        checkVk(
+            vkMapMemory(device_, rangeStagingMemory, 0, rangeBufferSize, 0, &rangeData),
+            "vkMapMemory(skin ranges)"
+        );
+        std::memcpy(rangeData, gpuRanges.data(), static_cast<size_t>(rangeBufferSize));
+        vkUnmapMemory(device_, rangeStagingMemory);
+
+        std::vector<GpuInfluence> gpuInfluences;
+        gpuInfluences.reserve(mesh.influences.size());
+
+        for(const VertexInfluence& influence : mesh.influences){
+            gpuInfluences.push_back({influence.bone, influence.weight});
+        }
+
+        const VkDeviceSize influenceBufferSize =
+            static_cast<VkDeviceSize>(sizeof(GpuInfluence)) * gpuInfluences.size();
+        VkBuffer influenceStagingBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory influenceStagingMemory = VK_NULL_HANDLE;
+        createBuffer(
+            influenceBufferSize,
+            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            influenceStagingBuffer,
+            influenceStagingMemory
+        );
+
+        void* influenceData = nullptr;
+        checkVk(
+            vkMapMemory(device_, influenceStagingMemory, 0, influenceBufferSize, 0, &influenceData),
+            "vkMapMemory(skin influences)"
+        );
+        std::memcpy(influenceData, gpuInfluences.data(), static_cast<size_t>(influenceBufferSize));
+        vkUnmapMemory(device_, influenceStagingMemory);
+
+        createBuffer(
+            rangeBufferSize,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            gpuMesh.rangeBuffer,
+            gpuMesh.rangeMemory
+        );
+        createBuffer(
+            influenceBufferSize,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            gpuMesh.influenceBuffer,
+            gpuMesh.influenceMemory
+        );
+
+        copyBuffer(rangeStagingBuffer, gpuMesh.rangeBuffer, rangeBufferSize);
+        copyBuffer(influenceStagingBuffer, gpuMesh.influenceBuffer, influenceBufferSize);
+
+        vkDestroyBuffer(device_, rangeStagingBuffer, nullptr);
+        vkFreeMemory(device_, rangeStagingMemory, nullptr);
+        vkDestroyBuffer(device_, influenceStagingBuffer, nullptr);
+        vkFreeMemory(device_, influenceStagingMemory, nullptr);
+
+        gpuMesh.skinned = true;
+        gpuMesh.influenceCount = static_cast<uint32_t>(gpuInfluences.size());
+        gpuMesh.restPalette = AnimationRuntime::restPalette(skeleton);
+    }
 
     return meshes_.emplace(object, gpuMesh).first->second;
 }

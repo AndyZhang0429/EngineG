@@ -1,8 +1,8 @@
 # EngineG 项目结构设计（v4）
 
-> 状态：v4 草案（2026-12-15）。取代 v3（[归档](archive/project-structure-v3.md)）。
-> 配套：[编辑器设计](editor-design.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md)
-> 本版变化：**没有 scene 概念**；物体与引擎状态存 `Objects/`；`Generated/` 生成代码；`Assets/Scripts` 放脚本；编辑器自带 `engineg.dll` SDK；工程可导出/导入 zip。
+> 状态：v4 草案（2026-12-16 更新）。取代 v3（[归档](archive/project-structure-v3.md)）。
+> 配套：[编辑器设计](editor-design.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
+> 本版变化：**没有 scene 概念**；物体与引擎状态存 `Objects/`；`Generated/` 生成代码；`Scripts/` 放脚本（独立于运行期 `Assets/`）；编辑器自带 `engineg.dll` SDK；工程可导出/导入 zip；接入已实现的骨骼/蒙皮/动画系统（`AnimatorProp`、`skinVertex`、`onInit`）。
 
 ## 1. 工程目录
 
@@ -12,10 +12,10 @@
 <Project>/
 ├─ Assets/
 │  ├─ Images/                  # 图片资源（导入/管理）
-│  ├─ Scripts/                 # behavior 脚本（.hpp/.cpp，类名=文件名）
 │  ├─ Models/                  # 模型（.egm/.obj/.gltf/.fbx…）
 │  ├─ Shaders/                 # 着色器配置 *.json 与 *.spv
-│  └─ ...                      # 其它资产子目录
+│  └─ ...                      # 运行时资产子目录
+├─ Scripts/                    # behavior 源码（.hpp/.cpp；编译期用，不拷到运行期）
 ├─ Bin/                        # 可执行文件、engineg.dll、运行期 DLL（生成物）
 ├─ Generated/                  # 生成的 C++（生成物）
 │  ├─ Classes/                 # 每个物体一个类
@@ -30,8 +30,8 @@
 └─ .gitignore
 ```
 
-必需项：`Assets/Images`、`Assets/Scripts`、`Bin`、`Generated`、`Objects`、`data.json`、`.gitignore`。
-`Assets/Models`、`Assets/Shaders` 是引擎当前需要的资产目录；`CMakeLists.txt` 是编译入口。
+必需项：`Assets/Images`、`Scripts`、`Bin`、`Generated`、`Objects`、`data.json`、`.gitignore`。
+`Assets/Models`、`Assets/Shaders` 是引擎当前需要的资产目录；`CMakeLists.txt` 是编译入口；`Assets/` 是运行期资产根，`Scripts/` 是编译期源码（不随运行期拷贝）。
 **没有 `project.engineg`、没有 `scenes/`、没有 Scene 类。**
 
 编辑器默认**不打开任何工程**；以上目录在新建、打开或导入工程后才存在。未打开工程时只有欢迎界面，工程操作/构建/预览均禁用。
@@ -40,7 +40,10 @@
 
 - `data.json`：工程属性（名称、target、窗口）；
 - `Objects/engine.json`：引擎状态（3D/2D 根 id、pipes）；
-- `Objects/<id>.json`：物体数据（层级、props、behavior 路径、Transform）。
+- `Objects/<id>.json`：物体数据（层级、props、behavior 路径、Transform）；
+- `Scripts/`：behavior 源码，编译进 exe；**不在 `Assets/` 内，也不通过资产根读取**；
+
+运行期分发只拷贝 `Bin/` 与 `Assets/`（保持 `<Root>/Bin/<exe>` 与 `<Root>/Assets/` 的相对布局）；`Scripts/` 编译进 exe，不需要随运行期拷贝，但仍属于工程源码，导出/版本控制要包含。
 
 ## 2. `Objects/`：物体与引擎状态（真源）
 
@@ -104,7 +107,7 @@
     "mesh": { "source": "table_scene/table_scene.egm", "color": [1.0, 1.0, 1.0] },
     "shader": { "config": "mesh.json" }
   },
-  "behavior": ["Assets/Scripts/Spin"]
+  "behavior": ["Scripts/Spin"]
 }
 ```
 
@@ -122,7 +125,7 @@
                 "rayTracing": false, "rayTracingSupersampling": 1 },
     "graphicPipeInput": { "pipe": 1 }
   },
-  "behavior": ["Assets/Scripts/CameraOrbit"]
+  "behavior": ["Scripts/CameraOrbit"]
 }
 ```
 
@@ -155,13 +158,14 @@
 | `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling`（超采样为**正整数**：1=关闭，2=2×2） |
 | `light` | 3D | `LightProp` | `type/color/intensity/range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
-| `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay` |
+| `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay`（默认 `""/1.0/true/true`） |
 | `rect` | 2D | `Rect2DProp` | `color` |
 | `canvas` | 2D | `CanvasProp` | `pipe`（pipe id） |
 
 - `transform`（3D）/`transform2D`（2D）是物体固有字段（对应 `TransformProp`/`Transform2DProp`），不放进 `props`；
-- `behavior` 是**脚本路径数组**，按顺序调用；路径是工程相对的头文件词干（不带扩展名或 `.hpp` 均可，编辑器统一存不带扩展名），例如 `Assets/Scripts/CameraOrbit`；生成器要求对应的 `.hpp`/`.cpp` 存在，类名 = 文件名；
+- `behavior` 是**脚本路径数组**，按顺序调用；路径是工程相对的头文件词干（不带扩展名或 `.hpp` 均可，编辑器统一存不带扩展名），例如 `Scripts/CameraOrbit`；生成器要求对应的 `.hpp`/`.cpp` 存在，类名 = 文件名；脚本可放在 `Scripts/` 子目录；
 - 管道绑定：相机 props 里的 `graphicPipeInput.pipe`、Canvas props 里的 `canvas.pipe` 指向 `engine.json.pipes[].id`；pipe 没有名字，用 id 标识；
+- `props.animator` 的 `clip` 为空表示静止姿态（引擎**不会**自动选择第一个 clip）；`speed` 为 `float`（负值倒放，0 不推进）；`loop`/`autoplay` 为 bool；
 - `mesh.source` 相对 `Assets/Models/`，`shader.config` 相对 `Assets/Shaders/`；
 
 ### 2.4 写入规则
@@ -199,15 +203,15 @@ Generated/
 | 目录 | 内容 | 说明 |
 | --- | --- | --- |
 | `Images/` | 图片 | 仅编辑器管理的资源目录；**不设计引擎侧 Image 属性/API** |
-| `Scripts/` | behavior `.hpp/.cpp`（可含子目录） | 3D 继承 `MonoBehavior`，2D 继承 `MonoBehavior2D`；类名=文件名；物体 `behavior` 存路径 |
-| `Models/` | 模型 | `.egm` 与 **非 egm 格式**（glTF/GLB、FBX、OBJ、PMX/PMD…）；可含骨骼与动画 |
-| `Shaders/` | 着色器配置与 spv | 新建工程时从编辑器 SDK 模板复制；可修改 |
+| `Models/` | 模型 | `.egm` 与 Assimp 非 egm（glTF/GLB、FBX、OBJ、PMX/PMD…）；**骨骼/蒙皮/动画当前由 Assimp 路径支持**，`.egm` 骨骼/动画块后续 |
+| `Shaders/` | 着色器配置与 spv | 配置可含 `vertex/fragment` 与可选 `skinVertex/skinFragment`；新建工程从 SDK 模板复制（含 `mesh_skin.vert.spv`），可修改 |
 | 其它 | 音频、数据… | 用户自定义 |
 
-- 生成类按 behavior 路径 `#include "Assets/Scripts/<Name>.hpp"`，构建时工程根加入 include path，同时保留 `Assets/Scripts` include 根；
+- `Scripts/` 放在工程根（不在 `Assets/` 下）；运行期只使用 `Assets/`，`Scripts/` 不拷贝到 `Bin/` 或运行期资产目录；
+- 生成类按 behavior 路径 `#include "Scripts/<Name>.hpp"`，构建时工程根加入 include path，同时保留 `Scripts` include 根；
 - 运行期资产根是 `<Project>/Assets`；模型路径相对 `Models/`，shader 配置相对 `Shaders/`；
-- 场景预览使用 SDK 默认 shader；运行预览/生成工程使用 `Assets/Shaders`；修改 shader 源文件时由编辑器调用本机 `glslc` 生成 `.spv`（glslc 不随 SDK 打包）；
-- **仓库根 `scripts/` 是 Python 工具**，`src/test/scripts/` 是编辑器前样例脚本，工程内脚本固定为 `Assets/Scripts/`，三者互不冲突。
+- 场景预览使用 SDK 默认 shader；运行预览/生成工程使用 `Assets/Shaders`；修改 shader 源文件时由编辑器调用本机 `glslc` 生成 `.spv`（glslc 不随 SDK 打包）；默认 `mesh.json` 带 `skinVertex`，对应 `mesh_skin.vert.spv`；
+- **仓库根 `scripts/` 是 Python 工具**，`src/test/scripts/` 是编辑器前样例脚本，工程内脚本固定为根目录 `Scripts/`，三者互不冲突；
 
 ### 4.1 资产根
 
@@ -228,7 +232,7 @@ Engine engine(state.root3D(), state.root2D(), width, height, title);
 
 - 模型支持 `.egm` 和**非 egm** 导入：glTF/GLB、FBX、OBJ、PMX/PMD 等（具体覆盖范围由 engine 的 assimp 构建决定）；不需要转换成 `.egm`；
 - 导入时编辑器把模型文件及其引用的纹理/依赖复制到 `Assets/Models/<asset>/`（保持相对路径），`Objects/<id>.json` 的 `mesh.source` 相对 `Assets/Models/`；
-- 导入的模型可带**骨骼（skeleton）**、**蒙皮权重**与**动画片段**；动画片段先按"模型内嵌"设计（clip 名称来自模型）；
+- 导入的模型可带**骨骼（skeleton）**、**蒙皮权重**与**内嵌动画片段**；当前由 Assimp 路径支持（glTF/GLB、FBX、PMX/PMD 等）；**`.egm` 的骨骼/动画数据块尚未实现**，目前 `.egm` 只作静态模型导入；
 - 带 `mesh` prop 的物体可在 `props` 里加 `animator`：
 
 ```json
@@ -237,18 +241,26 @@ Engine engine(state.root3D(), state.root2D(), width, height, title);
   "shader": { "config": "mesh.json" },
   "animator": { "clip": "Walk", "speed": 1.0, "loop": true, "autoplay": true }
 },
-"behavior": ["Assets/Scripts/Spin"]
+"behavior": ["Scripts/Spin"]
 ```
 
-- 生成类在存在 `props.animator` 时增加 `AnimatorProp`；没有则只生成静态网格；
-- 编辑器导入时读取模型的骨骼/动画列表，供 Inspector 选 clip；运行时由 engine 自己从模型加载，不依赖编辑器；
-- 引擎侧设计（待实现）：
-  - `Mesh` 扩展：骨骼、逆绑定矩阵、每顶点骨骼索引/权重、动画片段；
-  - `AnimatorProp`：clip/speed/loop/autoplay/运行时间；`Engine::update` 在 behavior `onUpdate` 之后推进动画、计算骨骼矩阵；
-  - 渲染：蒙皮管线变体 + 骨骼矩阵缓冲；默认 shader 提供蒙皮支持，自定义 shader 需声明支持；
-  - 场景预览用 SDK 默认 shader（含蒙皮）显示动画；运行预览/生成工程使用工程 shader；
+- `props.animator` 可省略字段，默认 `clip=""`、`speed=1.0`、`loop=true`、`autoplay=true`；`clip` 为空表示静止姿态，引擎**不自动选择第一个 clip**；
+- 有 `props.animator` 的物体生成类增加 `AnimatorProp`；没有时不生成该属性。模型带骨骼且 shader 支持蒙皮时，没有 `AnimatorProp` 的网格由引擎用静止姿态 palette 渲染；
+- 动画参数语义（已实现）：
+  - 可写字段：`clip`（string）、`speed`（float，负值倒放、0 不推进）、`loop`、`autoplay`；
+  - 只读运行态：`time()`、`duration()`、`playing()`、`finished()`；
+  - 控制方法：`play(name)`、`pause()`、`stop()`、`seek(seconds)`，由下一个动画步消费；同一帧多条命令按引擎语义覆盖/合并；
+  - 切换 clip 直接重置时间，不做交叉淡化；根运动不提取；
+  - 无骨骼/无 clip 或 clip 不存在时告警并回退/静止，不崩溃；
+- 推进时机（已实现）：`Engine::update` 对每个 3D 物体执行 `behavior.onUpdate → stepAnimator(该物体) → 子物体更新 → onReversedUpdate`；所以 `onUpdate` 中对 `AnimatorProp` 的修改当帧生效，`onReversedUpdate`/`onRender` 里的修改下一步生效；`onInit`/`onStart`/构造函数中的修改在首次动画步生效；
+- 动画器与 Mesh 懒绑定（`Mesh*` + `revision`）：脚本在 `onInit` 里 `mesh.loadModel(...)` 或向 `mesh.clips` 添加 clip 后，首个动画步会重新解析；没有 `MeshProp` 的 `AnimatorProp` 告警一次并跳过；
+- 渲染（已实现）：光栅化为 GPU 蒙皮（含 OIT 透明路径），光线追踪为 CPU 蒙皮，两者共用同一 palette；骨骼数/每顶点影响数不设固定上限；
+- shader 约定：配置增加可选 `skinVertex` 与 `skinFragment`；`skinVertex` 非空即声明蒙皮能力；默认 `mesh.json` 为 `"skinVertex": "mesh_skin.vert.spv"`；缺少 `skinVertex` 的 shader 对蒙皮网格告警并回退绑定姿态；
+- 引擎侧状态：Assimp 路径的加载、`AnimatorProp`/`AnimationRuntime`、光栅/光追蒙皮与默认 shader 变体已实现；`.egm` 骨骼/动画块、编辑器/SDK 接入尚未实现；详细方案见 [骨骼动画系统设计](skeletal-animation-design.md)；
+- 编辑器导入时读取模型的骨骼/clip 列表供 Inspector 选择；运行时由 engine 自己从模型加载，不依赖编辑器；非 egm 导入模型需复制其引用的纹理/依赖；
+- 编辑器预览：场景预览用 SDK 默认蒙皮 shader，运行预览用工程 `Assets/Shaders`；预览不跑脚本，但带 `AnimatorProp` 的物体仍会随 `Engine::update` 播放模型内嵌 clip（脚本注入的 clip 不会在预览中出现）；
 - `AnimatorProp` 是引擎属性，不是脚本；脚本可以 `dynamic_cast<AnimatorProp*>(owner())` 控制播放；
-- 不在本设计范围：动画状态机/混合树、重定向、IK、变形目标（morph）、外部动画文件。
+- 不在当前范围：动画状态机/混合树/交叉淡化、IK、morph、重定向、外部动画文件、根运动、2D 骨骼、非蒙皮节点跟随骨骼。
 
 ## 5. 编辑器发行版与 SDK（engineg.dll）
 
@@ -264,7 +276,7 @@ EngineGEditor/                      # 编辑器安装目录（示意）
 │  ├─ bin/engineg.dll + 运行期依赖  # 只打包 DLL，不打包导入库
 │  ├─ share/EngineG/EngineGConfig.cmake
 │  ├─ assets/                       # 默认模板资产（Shaders 等）
-│  └─ templates/project/            # CMakeLists、.gitignore、Assets 骨架
+│  └─ templates/project/            # CMakeLists、.gitignore、Assets 骨架、空 Scripts/
 └─ tools/                           # 暂不打包 CMake/gcc/glslc；使用系统安装/设置路径
 ```
 
@@ -272,11 +284,11 @@ SDK **不打包 CMake、MinGW(gcc)、glslc**；它们由本机安装并在编辑
 
 ### 5.1 引擎库改共享库
 
-- `engineg` 由 STATIC 改为 SHARED；新增导出宏 `ENGINEG_API`（`__declspec(dllexport/dllimport)`），公共类/自由函数全部导出：`Engine`、`BasicObject`/`BasicObject2D`、`MonoBehavior`/`MonoBehavior2D`、属性类型、`Canvas`/`GraphicPipe`/`Root2D`、`setAssetRoot` 等；
+- `engineg` 已是 SHARED（产物 `engineg.dll`，target `PREFIX ""`）；仍需新增导出宏 `ENGINEG_API`（`__declspec(dllexport/dllimport)`），公共类/自由函数全部导出：`Engine`、`BasicObject`/`BasicObject2D`、`MonoBehavior`/`MonoBehavior2D`、属性类型（含 `AnimatorProp`/`Skeleton` 等）、`Canvas`/`GraphicPipe`/`Root2D`、`setAssetRoot` 等；
 - 生成类通过 DLL 继承引擎类并做 `dynamic_cast`/RTTI，因此**编译器和运行库必须与 engineg.dll 一致**；SDK 记录 `toolchain.json`（MinGW-w64 版本、C++17、运行库策略），编辑器校验/选择同一工具链；不一致时拒绝构建并提示；
 - 运行库统一（动态 libstdc++/libgcc，DLL 随 SDK 分发，或全部静态且由同一工具链构建）；不允许引擎 DLL 与工程混用不同运行库；
 - SDK 的 `EngineGConfig.cmake` 提供 `EngineG::engineg` 与辅助函数 `engineg_add_project(target)`；`EngineG::engineg` 是带 include 路径的接口目标，**直接把 `sdk/bin/engineg.dll` 作为 MinGW 链接输入**（不依赖导入库）；该 profile 固定为 MinGW，若未来支持 MSVC 再单独提供 `.lib` 导入库；
-- 编辑器自身也用同一 `engineg.dll`；`src/test` 等仓库目标改为链接共享库。
+- 编辑器自身也用同一 `engineg.dll`；`src/test` 等仓库目标已链接共享库。`animation_demo`/`animation_tests` 仅用于引擎侧动画验证；
 
 ### 5.2 SDK 的 CMake 包
 
@@ -291,12 +303,12 @@ engineg_add_project(Demo)
 set(_sources)
 file(GLOB_RECURSE _sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Generated/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Scripts/*.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripts/*.cpp")
 add_executable(${target} ${_sources})
 target_include_directories(${target} PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}"              # behavior 路径 #include "Assets/Scripts/X.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}"              # behavior 路径 #include "Scripts/X.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Generated"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Scripts")
+    "${CMAKE_CURRENT_SOURCE_DIR}/Scripts")
 target_link_libraries(${target} PRIVATE EngineG::engineg Threads::Threads)
 target_compile_features(${target} PRIVATE cxx_std_17)
 set_target_properties(${target} PROPERTIES
@@ -342,18 +354,19 @@ engineg_add_project(Demo)
 *.tmp
 ```
 
-- `Assets/`、`Objects/`、`data.json`、`CMakeLists.txt`、`.gitignore` 入库；
-- `Generated/` 可重建；`Bin/` 是机器相关产物；导出包只带 `Assets/`、`Objects/`、`data.json`（见 §7）。
+- `Assets/`、`Scripts/`、`Objects/`、`data.json`、`CMakeLists.txt`、`.gitignore` 入库；
+- `Generated/` 可重建；`Bin/` 是机器相关产物；导出包带 `Assets/`、`Scripts/`、`Objects/`、`data.json`（见 §7）；`Scripts/` 只作为工程源码打包，不进入运行期拷贝；
 
 ## 7. 导出 / 导入压缩包
 
 ### 7.1 导出
 
 - 菜单 `File → Export Project…`，生成 `<ProjectName>.engineg.zip`；
-- 导出前只需保存 `Objects/`、`data.json`、`Assets/`（不导出生成物）；
+- 导出前只需保存 `Objects/`、`data.json`、`Assets/`、`Scripts/`（不导出生成物）；
 - 压缩包内容（工程目录相对路径）：
   ```text
   Assets/**
+  Scripts/**
   Objects/**
   data.json
   ```
@@ -364,7 +377,7 @@ engineg_add_project(Demo)
 ### 7.2 导入
 
 1. 选择 zip → 解压到临时目录；
-2. 校验：无绝对路径/`..`/符号链接；条目大小与数量上限；必须存在 `data.json`（`format=engineg.data`、`version <= 1`）、`Objects/engine.json`（`format=engineg.engine`、`version <= 1`）；
+2. 校验：无绝对路径/`..`/符号链接；条目大小与数量上限；必须存在 `data.json`（`format=engineg.data`、`version <= 1`）、`Objects/engine.json`（`format=engineg.engine`、`version <= 1`）；`Scripts/` 可空，缺失时编辑器创建空目录；
 3. **导入 = 新建工程**：选择一个**新的空文件夹**作为目标；不覆盖、不合并已有工程；编辑器在该文件夹创建项目并迁移内容；
 4. 原子移入目标目录；
 5. 打开工程：加载 `data.json`、`Objects/`，校验物体/管道；重新生成 `Generated/`、`CMakeLists.txt`、`.gitignore`；
@@ -374,10 +387,11 @@ engineg_add_project(Demo)
 
 ## 8. 当前仓库与迁移
 
-- 引擎库：`add_library(engineg SHARED ...)`；新增 `ENGINEG_API`；`CMakeLists.txt` 增加 install/export 与 SDK 打包；
-- 引擎新增 `setAssetRoot`；编辑器接入时再加 `window()/renderContext()/setUiOverlay/root2D()/reloadSceneAssets()`；
+- 引擎库已 `add_library(engineg SHARED ...)`（`engineg.dll`）；仍需 `ENGINEG_API`、install/export、SDK 打包；
+- 骨骼动画已加入：`src/engine/objects/properties/Skeleton.hpp`、`AnimatorProp.hpp/.cpp`、`src/engine/animation/AnimationRuntime.hpp/.cpp`，`Mesh` 增加骨骼/影响/clip/revision；`animation_demo`/`animation_tests` 仅作为引擎侧样例与测试；
+- 引擎已实现 `window()/root2D()/renderContext()/setUiOverlay()` 并接入编辑器 ImGui 覆盖层；`reloadSceneAssets()/setSceneRoots()/setPreviewCamera()/setPaused()` 已用于 Scene/Game 预览；`setAssetRoot` 待 SDK 阶段补上；
 - 新增 `src/codegen`（读 `Objects/`，写 `Generated/`）和 `src/editor`；
-- `src/test` 继续作为编辑器前样例，脚本位置不变（`src/test/scripts`）；
+- `src/test` 继续作为编辑器前样例，脚本位置不变（`src/test/scripts`）；其中 `ArmSwingBehavior` 演示通过 behavior `onInit` 生成 clip 并交给 `AnimatorProp`；
 - 仓库根 `scripts/` 继续放 Python 工具；
 - 旧的 `build/projects.cmake`、顶层 `add_subdirectory(工程)` 方案取消：工程独立 `find_package(EngineG)` 构建。
 
@@ -387,14 +401,15 @@ engineg_add_project(Demo)
 - ZIP 导出/导入使用 zlib，不引入新依赖；
 - 编辑器发行版打包需要带齐运行期 DLL（engineg.dll、标准运行库、Vulkan loader 等）；不下载；
 - 发布阶段的 CMake/MinGW/glslc 自动获取见 §5.4（当前开发版不实现、不联网下载）；
-- ImGui 源码手工放 `external/imgui/`，编辑器目标默认 OFF。
+- ImGui 由 LibraryLoader 的 `imgui` 包下载（docking 分支），编辑器入口由 `ENGINEG_BUILD_EDITOR` 控制，默认 ON。
 
 ## 10. 待确认
 
-已定：`Objects/` 是数据目录，每物体一个 `<id>.json`（`props` + `behavior` 路径，无 `kind`；管道无名字、由相机/Canvas 的 props 关联 pipe）；SDK 只打包 engineg.dll（不打包 CMake/gcc/glslc，发布阶段按地区镜像/代理/GitHub 自动获取）；默认 shaders 复制进工程；场景预览用默认 shader、运行预览正常；导出只含 `Assets/`、`Objects/`、`data.json`，扩展名 `.engineg.zip`；导入新建工程并选择新文件夹；每工程固定一个 3D 根、一个 2D 根；`Assets/Images` 仅编辑器管理，不设计引擎侧 Image 属性。
+已定：`Objects/` 是数据目录，每物体一个 `<id>.json`（`props` + `behavior` 路径，无 `kind`；管道无名字、由相机/Canvas 的 props 关联 pipe）；SDK 只打包 engineg.dll（不打包 CMake/gcc/glslc，发布阶段按地区镜像/代理/GitHub 自动获取）；默认 shaders 复制进工程（含 `mesh.json` 的 `skinVertex` 与 `mesh_skin.vert.spv`）；场景预览用默认 shader、运行预览正常；`Scripts/` 独立在工程根（behavior 路径如 `Scripts/CameraOrbit`），不放进运行期 `Assets/`、不拷贝到运行期；导出含 `Assets/`、`Scripts/`、`Objects/`、`data.json`，扩展名 `.engineg.zip`；导入新建工程并选择新文件夹；每工程固定一个 3D 根、一个 2D 根；`Assets/Images` 仅编辑器管理，不设计引擎侧 Image 属性；骨骼动画引擎侧（Assimp 路径、`AnimatorProp`/`AnimationRuntime`、GPU/CPU 蒙皮、默认 shader 蒙皮变体）已实现，`onInit` 已加入生命周期。
 
 仍待确认：
 
-1. 骨骼/动画的 v4 实现范围：内嵌动画 clip + AnimatorProp 先做；混合树/IK/变形目标等后续；
-2. 非 egm 导入的格式覆盖清单与纹理依赖复制规则（是否保留原目录结构/是否统一进 Models）；
-3. 发布阶段工具清单的版本与校验来源细节。
+1. `.egm` 的骨骼/动画数据块实现时间，以及编辑器何时允许在 `.egm` 上使用 `animator`；
+2. 编辑器侧 shader 编译规则：默认 `mesh_skin.vert.spv` 的 `-DSKINNING=1` 约定如何扩展到用户自定义 shader 的 `skinVertex` 变体；
+3. 非 egm 导入的格式覆盖清单与纹理依赖复制规则（是否保留原目录结构/是否统一进 Models）；
+4. 发布阶段工具清单的版本与校验来源细节。

@@ -1,0 +1,826 @@
+#include <editor/codegen/CodeGenerator.hpp>
+#include <editor/project/ProjectData.hpp>
+#include <editor/project/ProjectJson.hpp>
+#include <editor/project/ProjectSession.hpp>
+#include <editor/project/ProjectValidation.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace editor;
+namespace fs = std::filesystem;
+
+int failureCount = 0;
+
+void check(bool condition, const char* expression, int line){
+    if(!condition){
+        std::fprintf(stderr, "editor_data_tests:%d: check failed: %s\n", line, expression);
+        ++failureCount;
+    }
+}
+
+#define CHECK(expression) check((expression), #expression, __LINE__)
+
+bool hasIssue(
+    const ValidationResult& result,
+    Severity severity,
+    const std::string& text
+){
+    for(const ValidationIssue& issue : result.issues){
+        if(issue.severity == severity &&
+           issue.message.find(text) != std::string::npos){
+            return true;
+        }
+    }
+    return false;
+}
+
+bool verifyIssue(
+    const ValidationResult& result,
+    Severity severity,
+    const std::string& text,
+    int line
+){
+    if(hasIssue(result, severity, text)){
+        return true;
+    }
+
+    std::fprintf(
+        stderr,
+        "editor_data_tests:%d: missing %s containing \"%s\"\n%s\n",
+        line,
+        severity == Severity::Error ? "error" : "warning",
+        text.c_str(),
+        result.summary().c_str()
+    );
+    ++failureCount;
+    return false;
+}
+
+#define CHECK_ISSUE(result, severity, text) \
+    verifyIssue((result), (severity), (text), __LINE__)
+
+fs::path makeTempRoot(const std::string& label){
+    static int counter = 0;
+    const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()
+    ).count();
+
+    const fs::path root =
+        fs::temp_directory_path()
+        / ("engineg_editor_data_tests_" + label + "_"
+           + std::to_string(stamp) + "_" + std::to_string(++counter));
+    std::error_code error;
+    fs::remove_all(root, error);
+    return root;
+}
+
+ProjectCreateOptions makeOptions(){
+    ProjectCreateOptions options;
+    options.shaderTemplateDir = fs::path(ENGINEG_SOURCE_DIR) / "assets" / "shaders";
+    return options;
+}
+
+std::string readText(const fs::path& path){
+    std::ifstream stream(path, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    return buffer.str();
+}
+
+void writeText(const fs::path& path, const std::string& text){
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    stream << text;
+}
+
+std::string replaceOnce(
+    std::string text,
+    const std::string& from,
+    const std::string& to
+){
+    const std::size_t position = text.find(from);
+    if(position != std::string::npos){
+        text.replace(position, from.size(), to);
+    }
+    return text;
+}
+
+bool hasTemporaryFiles(const fs::path& root){
+    std::error_code error;
+    for(fs::recursive_directory_iterator iterator(root, error), end;
+        iterator != end;
+        iterator.increment(error)){
+        if(error){
+            return false;
+        }
+        if(iterator->is_regular_file() &&
+           iterator->path().extension() == ".tmp"){
+            return true;
+        }
+    }
+    return false;
+}
+
+ObjectData& addChild(Project& project, ObjectData object, int parentId){
+    object.id = 0;
+    object.parent = parentId;
+    ObjectData& added = project.addObject(std::move(object));
+    const int id = added.id;
+    ObjectData* parent = project.findObject(parentId);
+    CHECK(parent != nullptr);
+    if(parent != nullptr){
+        parent->children.push_back(id);
+    }
+    return added;
+}
+
+void testCreateOpenAndReopen(){
+    const fs::path root = makeTempRoot("create");
+    ProjectCreateOptions options = makeOptions();
+    options.data.name = "Demo";
+    options.data.target = "Demo";
+    options.data.window = WindowData{1600, 900, "Demo"};
+
+    ProjectSession session;
+    std::string error;
+    const bool created = session.create(root, options, error);
+    if(!created){
+        std::fprintf(stderr, "create failed: %s\n", error.c_str());
+    }
+    CHECK(created);
+    CHECK(session.isOpen());
+    CHECK(session.root() == fs::absolute(root).lexically_normal());
+
+    for(const char* directory : {
+            "Assets/Images", "Assets/Models", "Assets/Shaders", "Scripts",
+            "Bin", "Generated", "Objects"}){
+        CHECK(fs::is_directory(root / directory));
+    }
+    for(const char* file : {
+            "data.json", "Objects/engine.json", "Objects/1.json",
+            "Objects/2.json", "CMakeLists.txt", ".gitignore",
+            "Assets/Shaders/mesh.json", "Assets/Shaders/mesh_skin.vert.spv"}){
+        CHECK(fs::is_regular_file(root / file));
+    }
+
+    const std::string dataText = readText(root / "data.json");
+    CHECK(dataText.find("\"format\": \"engineg.data\"") != std::string::npos);
+    CHECK(dataText.find("\"version\": 1") != std::string::npos);
+    CHECK(dataText.find("\"name\": \"Demo\"") != std::string::npos);
+    CHECK(dataText.find('\r') == std::string::npos);
+    CHECK(!dataText.empty() && dataText.back() == '\n');
+
+    const std::string cmakeText = readText(root / "CMakeLists.txt");
+    CHECK(cmakeText.find("find_package(EngineG CONFIG REQUIRED)") != std::string::npos);
+    CHECK(cmakeText.find("engineg_add_project(Demo)") != std::string::npos);
+
+    const std::string gitignore = readText(root / ".gitignore");
+    CHECK(gitignore.find("/Bin/") != std::string::npos);
+    CHECK(gitignore.find("/Generated/") != std::string::npos);
+    CHECK(gitignore.find("*.tmp") != std::string::npos);
+
+    CHECK(!session.validation().hasErrors());
+    CHECK(hasIssue(session.validation(), Severity::Warning, "no 3D camera"));
+
+    const Project& project = session.project();
+    CHECK(project.data.name == "Demo");
+    CHECK(project.data.target == "Demo");
+    CHECK(project.data.window.width == 1600);
+    CHECK(project.data.window.height == 900);
+    CHECK(project.engine.format == kEngineStateFormat);
+    CHECK(project.engine.world3D == 1);
+    CHECK(project.engine.ui2D == 2);
+    CHECK(project.engine.pipes.empty());
+    CHECK(project.objects.size() == 2);
+    CHECK(project.nextObjectId == 3);
+
+    const ObjectData* root3D = project.findObject(1);
+    CHECK(root3D != nullptr);
+    if(root3D != nullptr){
+        CHECK(root3D->id == 1);
+        CHECK(root3D->name == "Root3D");
+        CHECK(root3D->className == "Root3D");
+        CHECK(root3D->world == World::ThreeD);
+        CHECK(root3D->parent == 0);
+        CHECK(root3D->children.empty());
+        CHECK(root3D->transform.has_value());
+        CHECK(!root3D->transform2D.has_value());
+        CHECK(root3D->behaviors.empty());
+    }
+
+    const ObjectData* root2D = project.findObject(2);
+    CHECK(root2D != nullptr);
+    if(root2D != nullptr){
+        CHECK(root2D->className == "UiRoot");
+        CHECK(root2D->world == World::TwoD);
+        CHECK(root2D->parent == 0);
+        CHECK(!root2D->transform.has_value());
+        CHECK(root2D->transform2D.has_value());
+    }
+
+    session.close();
+    CHECK(!session.isOpen());
+
+    ProjectSession reopened;
+    const bool opened = reopened.open(root, error);
+    if(!opened){
+        std::fprintf(stderr, "reopen failed: %s\n", error.c_str());
+    }
+    CHECK(opened);
+    CHECK(reopened.validation().errorCount() == 0);
+    CHECK(reopened.project().objects.size() == 2);
+    CHECK(reopened.project().nextObjectId == 3);
+    CHECK(reopened.project().data.window.title == "Demo");
+    const ObjectData* reopened2D = reopened.project().findObject(2);
+    CHECK(reopened2D != nullptr && reopened2D->className == "UiRoot");
+
+    ProjectSession second;
+    const bool createdAgain = second.create(root, options, error);
+    CHECK(!createdAgain);
+    CHECK(error.find("not empty") != std::string::npos);
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
+void testSaveRoundTrip(){
+    const fs::path root = makeTempRoot("save");
+    ProjectSession session;
+    std::string error;
+    const bool created = session.create(root, makeOptions(), error);
+    CHECK(created);
+
+    Project& project = session.project();
+    project.engine.pipes.push_back(PipeData{1, 1280, 720});
+
+    ObjectData cameraObject =
+        makeObjectData(0, World::ThreeD, "MainCamera", "MainCamera");
+    cameraObject.transform->translate = {2.4, 2.1, 3.6};
+    cameraObject.transform->rotate = {0.0, 0.3826834, 0.0, 0.9238795};
+    cameraObject.props.camera = CameraPropData{};
+    cameraObject.props.camera->fov = 1.2;
+    cameraObject.props.camera->nearPlane = 0.05;
+    cameraObject.props.camera->farPlane = 500.0;
+    cameraObject.props.camera->rayTracing = true;
+    cameraObject.props.camera->rayTracingSupersampling = 2;
+    cameraObject.props.graphicPipeInput = GraphicPipeInputPropData{1};
+    ObjectData& camera = addChild(project, std::move(cameraObject), 1);
+    const int cameraId = camera.id;
+    CHECK(cameraId == 3);
+
+    ObjectData canvasObject =
+        makeObjectData(0, World::TwoD, "GameCanvas", "GameCanvas");
+    canvasObject.transform2D->position = {0.05, 0.05, 1.0};
+    canvasObject.transform2D->width = 0.5;
+    canvasObject.transform2D->height = 0.5;
+    canvasObject.props.canvas = CanvasPropData{1};
+    ObjectData& canvas = addChild(project, std::move(canvasObject), 2);
+    const int canvasId = canvas.id;
+    CHECK(canvasId == 4);
+
+    ObjectData tableObject =
+        makeObjectData(0, World::ThreeD, "Table", "Table");
+    tableObject.transform->translate = {1.0, 0.0, -2.0};
+    tableObject.transform->scale = {0.8, 0.8, 0.8};
+    tableObject.props.mesh = MeshPropData{"tests/table.glb", {0.8, 0.7, 0.6}};
+    tableObject.props.shader = ShaderPropData{"mesh.json"};
+    tableObject.props.animator = AnimatorPropData{"Walk", 1.25f, false, true};
+    ObjectData& table = addChild(project, std::move(tableObject), 1);
+    const int tableId = table.id;
+    CHECK(tableId == 5);
+    CHECK(project.nextObjectId == 6);
+
+    const ValidationResult beforeSave = session.validate();
+    CHECK(!beforeSave.hasErrors());
+
+    const bool saved = session.save(error);
+    if(!saved){
+        std::fprintf(stderr, "save failed: %s\n", error.c_str());
+    }
+    CHECK(saved);
+
+    const std::string cameraText = readText(root / "Objects" / "3.json");
+    CHECK(cameraText.find("\"graphicPipeInput\"") != std::string::npos);
+    CHECK(cameraText.find("\"pipe\": 1") != std::string::npos);
+    CHECK(cameraText.find("\"transform2D\"") == std::string::npos);
+
+    const std::string canvasText = readText(root / "Objects" / "4.json");
+    CHECK(canvasText.find("\"canvas\"") != std::string::npos);
+
+    const std::string tableText = readText(root / "Objects" / "5.json");
+    CHECK(tableText.find("\"animator\"") != std::string::npos);
+    CHECK(tableText.find("\"clip\": \"Walk\"") != std::string::npos);
+    CHECK(tableText.find("\"speed\": 1.25") != std::string::npos);
+    CHECK(tableText.find("\"source\": \"tests/table.glb\"") != std::string::npos);
+
+    const std::string engineText = readText(root / "Objects" / "engine.json");
+    CHECK(engineText.find("\"imageWidth\": 1280") != std::string::npos);
+    CHECK(engineText.find("\"imageHeight\": 720") != std::string::npos);
+
+    session.close();
+    ProjectSession reopened;
+    const bool opened = reopened.open(root, error);
+    if(!opened){
+        std::fprintf(stderr, "reopen failed: %s\n", error.c_str());
+    }
+    CHECK(opened);
+    CHECK(!reopened.validation().hasErrors());
+
+    const Project& loaded = reopened.project();
+    CHECK(loaded.nextObjectId == 6);
+    CHECK(loaded.engine.pipes.size() == 1);
+    if(!loaded.engine.pipes.empty()){
+        CHECK(loaded.engine.pipes[0].id == 1);
+        CHECK(loaded.engine.pipes[0].imageWidth == 1280);
+        CHECK(loaded.engine.pipes[0].imageHeight == 720);
+    }
+
+    const ObjectData* loadedCamera = loaded.findObject(cameraId);
+    CHECK(loadedCamera != nullptr);
+    if(loadedCamera != nullptr){
+        CHECK(loadedCamera->parent == 1);
+        CHECK(loadedCamera->props.camera.has_value());
+        CHECK(loadedCamera->props.camera->rayTracing);
+        CHECK(loadedCamera->props.camera->rayTracingSupersampling == 2);
+        CHECK(std::fabs(loadedCamera->props.camera->fov - 1.2) < 1.0e-12);
+        CHECK(loadedCamera->props.camera->farPlane == 500.0);
+        CHECK(loadedCamera->props.graphicPipeInput.has_value());
+        CHECK(loadedCamera->props.graphicPipeInput->pipe == 1);
+        CHECK(std::fabs(loadedCamera->transform->translate[1] - 2.1) < 1.0e-12);
+    }
+
+    const ObjectData* loadedCanvas = loaded.findObject(canvasId);
+    CHECK(loadedCanvas != nullptr);
+    if(loadedCanvas != nullptr){
+        CHECK(loadedCanvas->parent == 2);
+        CHECK(loadedCanvas->transform2D.has_value());
+        CHECK(loadedCanvas->transform2D->width == 0.5);
+        CHECK(loadedCanvas->transform2D->height == 0.5);
+        CHECK(loadedCanvas->props.canvas.has_value());
+        CHECK(loadedCanvas->props.canvas->pipe == 1);
+    }
+
+    const ObjectData* loadedTable = loaded.findObject(tableId);
+    CHECK(loadedTable != nullptr);
+    if(loadedTable != nullptr){
+        CHECK(loadedTable->props.mesh.has_value());
+        CHECK(loadedTable->props.mesh->source == "tests/table.glb");
+        CHECK(loadedTable->props.shader.has_value());
+        CHECK(loadedTable->props.shader->config == "mesh.json");
+        CHECK(loadedTable->props.animator.has_value());
+        CHECK(loadedTable->props.animator->clip == "Walk");
+        CHECK(loadedTable->props.animator->speed == 1.25f);
+        CHECK(!loadedTable->props.animator->loop);
+        CHECK(loadedTable->props.animator->autoplay);
+    }
+
+    const ObjectData* loaded3DRoot = loaded.findObject(1);
+    const ObjectData* loaded2DRoot = loaded.findObject(2);
+    CHECK(loaded3DRoot != nullptr);
+    CHECK(loaded2DRoot != nullptr);
+    if(loaded3DRoot != nullptr){
+        CHECK(
+            loaded3DRoot->children ==
+            std::vector<int>({cameraId, tableId})
+        );
+    }
+    if(loaded2DRoot != nullptr){
+        CHECK(loaded2DRoot->children == std::vector<int>({canvasId}));
+    }
+
+    // Within an open session, deleted ids are not reused.
+    CHECK(reopened.project().allocateObjectId() == 6);
+    reopened.project().objects.erase(tableId);
+    if(loaded3DRoot != nullptr){
+        ObjectData* root3D = reopened.project().findObject(1);
+        CHECK(root3D != nullptr);
+        if(root3D != nullptr){
+            root3D->children.erase(
+                std::remove(root3D->children.begin(), root3D->children.end(), tableId),
+                root3D->children.end()
+            );
+        }
+    }
+
+    const bool savedAfterDelete = reopened.save(error);
+    CHECK(savedAfterDelete);
+    CHECK(!fs::exists(root / "Objects" / "5.json"));
+    CHECK(!hasTemporaryFiles(root));
+
+    ProjectSession third;
+    const bool openedAgain = third.open(root, error);
+    CHECK(openedAgain);
+    CHECK(third.project().findObject(tableId) == nullptr);
+    CHECK(third.project().objects.size() == 4);
+    CHECK(third.project().nextObjectId == 5);
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
+void testValidationWarnings(){
+    const fs::path root = makeTempRoot("warnings");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+
+    Project& project = session.project();
+
+    ObjectData animated =
+        makeObjectData(0, World::ThreeD, "AnimatedOnly", "AnimatedOnly");
+    animated.props.animator = AnimatorPropData{};
+    addChild(project, std::move(animated), 1);
+
+    ObjectData unshaded =
+        makeObjectData(0, World::ThreeD, "UnshadedMesh", "UnshadedMesh");
+    unshaded.props.mesh = MeshPropData{"bare/thing.obj", {1.0, 1.0, 1.0}};
+    addChild(project, std::move(unshaded), 1);
+
+    ObjectData rectA = makeObjectData(0, World::TwoD, "PanelA", "PanelA");
+    rectA.transform2D->position = {0.1, 0.1, 0.5};
+    rectA.transform2D->width = 0.2;
+    rectA.transform2D->height = 0.2;
+    rectA.props.rect = Rect2DPropData{{1.0, 0.0, 0.0, 0.5}};
+    addChild(project, std::move(rectA), 2);
+
+    ObjectData rectB = makeObjectData(0, World::TwoD, "PanelB", "PanelB");
+    rectB.transform2D->position = {0.4, 0.1, 0.5};
+    rectB.transform2D->width = 0.2;
+    rectB.transform2D->height = 0.2;
+    rectB.props.rect = Rect2DPropData{{0.0, 1.0, 0.0, 0.5}};
+    addChild(project, std::move(rectB), 2);
+
+    ObjectData cameraA =
+        makeObjectData(0, World::ThreeD, "CameraA", "CameraA");
+    cameraA.props.camera = CameraPropData{};
+    addChild(project, std::move(cameraA), 1);
+
+    ObjectData cameraB =
+        makeObjectData(0, World::ThreeD, "CameraB", "CameraB");
+    cameraB.props.camera = CameraPropData{};
+    cameraB.props.camera->rayTracing = true;
+    cameraB.props.camera->rayTracingSupersampling = 2;
+    addChild(project, std::move(cameraB), 1);
+
+    const ValidationResult result = session.validate();
+    CHECK(!result.hasErrors());
+    CHECK_ISSUE(result, Severity::Warning, "animator: object has no mesh");
+    CHECK_ISSUE(result, Severity::Warning, "mesh but no shader");
+    CHECK_ISSUE(result, Severity::Warning, "is duplicated by rect objects");
+    CHECK_ISSUE(result, Severity::Warning, "cameras disagree on rayTracing");
+    CHECK_ISSUE(result, Severity::Warning, "camera has no graphicPipeInput");
+    CHECK(!hasIssue(result, Severity::Warning, "no 3D camera"));
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
+void testValidationErrorsAndOpenWithErrors(){
+    const fs::path root = makeTempRoot("errors");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+
+    Project& project = session.project();
+    project.engine.pipes.push_back(PipeData{1, 1280, 720});
+    project.engine.pipes.push_back(PipeData{2, 800, 600});
+
+    ObjectData duplicateA =
+        makeObjectData(0, World::ThreeD, "Duplicate", "DuplicateA");
+    addChild(project, std::move(duplicateA), 1);
+    ObjectData duplicateB =
+        makeObjectData(0, World::ThreeD, "Duplicate", "DuplicateB");
+    addChild(project, std::move(duplicateB), 1);
+
+    ObjectData reserved =
+        makeObjectData(0, World::ThreeD, "Mesh", "ReservedName");
+    addChild(project, std::move(reserved), 1);
+
+    // Parent set, but the parent does not list this object in children.
+    ObjectData orphan =
+        makeObjectData(0, World::ThreeD, "Orphan", "Orphan");
+    orphan.parent = 1;
+    project.addObject(std::move(orphan));
+
+    ObjectData cameraOne =
+        makeObjectData(0, World::ThreeD, "CameraOne", "CameraOne");
+    cameraOne.props.camera = CameraPropData{};
+    cameraOne.props.graphicPipeInput = GraphicPipeInputPropData{1};
+    addChild(project, std::move(cameraOne), 1);
+
+    ObjectData cameraTwo =
+        makeObjectData(0, World::ThreeD, "CameraTwo", "CameraTwo");
+    cameraTwo.props.camera = CameraPropData{};
+    cameraTwo.props.graphicPipeInput = GraphicPipeInputPropData{1};
+    addChild(project, std::move(cameraTwo), 1);
+
+    ObjectData cameraThree =
+        makeObjectData(0, World::ThreeD, "CameraThree", "CameraThree");
+    cameraThree.props.camera = CameraPropData{};
+    cameraThree.props.graphicPipeInput = GraphicPipeInputPropData{2};
+    addChild(project, std::move(cameraThree), 1);
+
+    ObjectData cameraMissingPipe =
+        makeObjectData(0, World::ThreeD, "CameraMissingPipe", "CameraMissingPipe");
+    cameraMissingPipe.props.camera = CameraPropData{};
+    cameraMissingPipe.props.graphicPipeInput = GraphicPipeInputPropData{99};
+    addChild(project, std::move(cameraMissingPipe), 1);
+
+    ObjectData canvasOne =
+        makeObjectData(0, World::TwoD, "CanvasOne", "CanvasOne");
+    canvasOne.props.canvas = CanvasPropData{1};
+    addChild(project, std::move(canvasOne), 2);
+
+    ObjectData canvasTwo =
+        makeObjectData(0, World::TwoD, "CanvasTwo", "CanvasTwo");
+    canvasTwo.props.canvas = CanvasPropData{1};
+    addChild(project, std::move(canvasTwo), 2);
+
+    const ValidationResult result = session.validate();
+    CHECK(result.hasErrors());
+    CHECK_ISSUE(result, Severity::Error, "is already used by object");
+    CHECK_ISSUE(result, Severity::Error, "reserved name");
+    CHECK_ISSUE(result, Severity::Error, "does not list object");
+    CHECK_ISSUE(result, Severity::Error, "referenced as camera input by objects");
+    CHECK_ISSUE(result, Severity::Error, "GraphicPipe 99 does not exist");
+    CHECK_ISSUE(result, Severity::Error, "referenced as canvas output by objects");
+    CHECK_ISSUE(result, Severity::Warning, "has no canvas output");
+
+    // Semantic validation errors are persisted and reopened for repair; they
+    // are not treated as fatal load errors.
+    const bool saved = session.save(error);
+    CHECK(saved);
+    CHECK(session.validation().hasErrors());
+
+    session.close();
+    ProjectSession reopened;
+    const bool opened = reopened.open(root, error);
+    if(!opened){
+        std::fprintf(stderr, "open with semantic errors failed: %s\n", error.c_str());
+    }
+    CHECK(opened);
+    CHECK(reopened.validation().hasErrors());
+    CHECK_ISSUE(reopened.validation(), Severity::Error, "does not list object");
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
+void testFatalLoadErrors(){
+    std::string error;
+
+    {
+        const fs::path root = makeTempRoot("version");
+        ProjectSession session;
+        CHECK(session.create(root, makeOptions(), error));
+        session.close();
+        std::string data = readText(root / "data.json");
+        data = replaceOnce(data, "\"version\": 1", "\"version\": 2");
+        writeText(root / "data.json", data);
+
+        ProjectSession reopened;
+        CHECK(!reopened.open(root, error));
+        CHECK(error.find("unsupported version 2") != std::string::npos);
+
+        std::error_code removeError;
+        fs::remove_all(root, removeError);
+    }
+
+    {
+        const fs::path root = makeTempRoot("id_mismatch");
+        ProjectSession session;
+        CHECK(session.create(root, makeOptions(), error));
+        session.close();
+        std::string objectText = readText(root / "Objects" / "1.json");
+        objectText = replaceOnce(objectText, "\"id\": 1", "\"id\": 99");
+        writeText(root / "Objects" / "1.json", objectText);
+
+        ProjectSession reopened;
+        CHECK(!reopened.open(root, error));
+        CHECK(error.find("does not match file name") != std::string::npos);
+
+        std::error_code removeError;
+        fs::remove_all(root, removeError);
+    }
+
+    {
+        const fs::path root = makeTempRoot("invalid_json");
+        ProjectSession session;
+        CHECK(session.create(root, makeOptions(), error));
+        session.close();
+        writeText(root / "Objects" / "engine.json", "{ not it");
+
+        ProjectSession reopened;
+        CHECK(!reopened.open(root, error));
+        CHECK(error.find("invalid JSON") != std::string::npos);
+
+        std::error_code removeError;
+        fs::remove_all(root, removeError);
+    }
+
+    {
+        const fs::path root = makeTempRoot("bad_name");
+        ProjectSession session;
+        CHECK(session.create(root, makeOptions(), error));
+        session.close();
+        fs::copy_file(root / "Objects" / "1.json", root / "Objects" / "01.json");
+
+        ProjectSession reopened;
+        CHECK(!reopened.open(root, error));
+        CHECK(error.find("object file name must be <id>.json") != std::string::npos);
+
+        std::error_code removeError;
+        fs::remove_all(root, removeError);
+    }
+}
+
+void testFailedSessionOperationsPreserveProject(){
+    const fs::path root = makeTempRoot("preserve");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+
+    const fs::path openRoot = session.root();
+    const std::size_t objectCount = session.project().objects.size();
+
+    CHECK(!session.open(root / "does-not-exist", error));
+    CHECK(session.isOpen());
+    CHECK(session.root() == openRoot);
+    CHECK(session.project().objects.size() == objectCount);
+    CHECK(session.project().engine.world3D == 1);
+
+    CHECK(!session.create(root, makeOptions(), error));
+    CHECK(error.find("not empty") != std::string::npos);
+    CHECK(session.isOpen());
+    CHECK(session.root() == openRoot);
+    CHECK(session.project().objects.size() == objectCount);
+    CHECK(session.project().engine.world3D == 1);
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
+void testJsonDefaultsAndErrors(){
+    const std::string objectText =
+        "{\n"
+        "  \"id\": 3,\n"
+        "  \"name\": \"Animated\",\n"
+        "  \"class\": \"Animated\",\n"
+        "  \"world\": \"3d\",\n"
+        "  \"parent\": 1,\n"
+        "  \"children\": [],\n"
+        "  \"transform\": {\n"
+        "    \"translate\": [0, 0, 0],\n"
+        "    \"rotate\": [0, 0, 0, 1],\n"
+        "    \"scale\": [1, 1, 1]\n"
+        "  },\n"
+        "  \"props\": {\n"
+        "    \"graphicPipeInput\": {},\n"
+        "    \"animator\": {}\n"
+        "  },\n"
+        "  \"behavior\": []\n"
+        "}\n";
+
+    ValidationResult issues;
+    ObjectData object;
+    const bool parsed = parseObject(objectText, object, issues, "Objects/3.json");
+    CHECK(parsed);
+    CHECK(issues.issues.empty());
+    CHECK(object.props.animator.has_value());
+    if(object.props.animator.has_value()){
+        CHECK(object.props.animator->clip.empty());
+        CHECK(object.props.animator->speed == 1.0f);
+        CHECK(object.props.animator->loop);
+        CHECK(object.props.animator->autoplay);
+    }
+    CHECK(object.props.graphicPipeInput.has_value());
+    if(object.props.graphicPipeInput.has_value()){
+        CHECK(object.props.graphicPipeInput->pipe == 0);
+    }
+
+    const std::string unknownPropText = replaceOnce(
+        objectText,
+        "\"animator\": {}",
+        "\"animator\": {}, \"bogus\": {}"
+    );
+    issues = ValidationResult{};
+    ObjectData rejected;
+    CHECK(!parseObject(unknownPropText, rejected, issues, "Objects/3.json"));
+    CHECK_ISSUE(issues, Severity::Error, "unknown property");
+
+    const std::string wrongTypeText = replaceOnce(
+        objectText,
+        "\"transform\": {",
+        "\"transform\": \"invalid\", \"unused\": {"
+    );
+    issues = ValidationResult{};
+    CHECK(!parseObject(wrongTypeText, rejected, issues, "Objects/3.json"));
+
+    issues = ValidationResult{};
+    ProjectData data;
+    CHECK(!parseProjectData("{\"format\":\"engineg.data\"}", data, issues, "data.json"));
+    CHECK(issues.hasErrors());
+
+    issues = ValidationResult{};
+    EngineStateData engine;
+    CHECK(!parseEngineState(
+        "{\"format\":\"engineg.engine\",\"version\":1,"
+        "\"roots\":{\"world3D\":1,\"ui2D\":2},"
+        "\"pipes\":[{\"id\":1,\"name\":\"Main\",\"imageWidth\":1280,"
+        "\"imageHeight\":720}]}",
+        engine,
+        issues,
+        "Objects/engine.json"
+    ));
+    CHECK_ISSUE(issues, Severity::Error, "pipes[0].name: unknown field");
+}
+
+void testCodeGeneratorBasics(){
+    const fs::path root = makeTempRoot("codegen");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+
+    const bool generated = CodeGenerator::generate(
+        session.project(),
+        root,
+        error
+    );
+    if(!generated){
+        std::fprintf(stderr, "codegen failed: %s\n", error.c_str());
+    }
+    CHECK(generated);
+    CHECK(fs::is_regular_file(root / "Generated" / "Classes" / "Root3D.hpp"));
+    CHECK(fs::is_regular_file(root / "Generated" / "Classes" / "Root3D.cpp"));
+    CHECK(fs::is_regular_file(root / "Generated" / "Classes" / "UiRoot.hpp"));
+    CHECK(fs::is_regular_file(root / "Generated" / "Classes" / "UiRoot.cpp"));
+    CHECK(fs::is_regular_file(root / "Generated" / "EngineState.hpp"));
+    CHECK(fs::is_regular_file(root / "Generated" / "EngineState.cpp"));
+    CHECK(fs::is_regular_file(root / "Generated" / "main.cpp"));
+    CHECK(fs::is_regular_file(root / "Generated" / ".manifest.json"));
+
+    const std::string rootHeader =
+        readText(root / "Generated" / "Classes" / "Root3D.hpp");
+    CHECK(rootHeader.find("class Root3D final") != std::string::npos);
+    CHECK(rootHeader.find("public BasicObject") != std::string::npos);
+
+    const std::string uiHeader =
+        readText(root / "Generated" / "Classes" / "UiRoot.hpp");
+    CHECK(uiHeader.find("class UiRoot final") != std::string::npos);
+    CHECK(uiHeader.find("public Root2D") != std::string::npos);
+
+    const std::string engineStateHeader =
+        readText(root / "Generated" / "EngineState.hpp");
+    CHECK(engineStateHeader.find("class EngineState") != std::string::npos);
+    CHECK(engineStateHeader.find("BasicObject* root3D()") != std::string::npos);
+    CHECK(engineStateHeader.find("BasicObject2D* root2D()") != std::string::npos);
+
+    const std::string mainSource = readText(root / "Generated" / "main.cpp");
+    CHECK(mainSource.find("state.root3D()") != std::string::npos);
+    CHECK(mainSource.find("state.root2D()") != std::string::npos);
+
+    session.project().findObject(2)->className = "Mesh";
+    error.clear();
+    const bool rejected = CodeGenerator::generate(
+        session.project(),
+        root,
+        error
+    );
+    CHECK(!rejected);
+    CHECK(error.find("validation errors") != std::string::npos);
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
+} // namespace
+
+int main(){
+    testCreateOpenAndReopen();
+    testSaveRoundTrip();
+    testValidationWarnings();
+    testValidationErrorsAndOpenWithErrors();
+    testFatalLoadErrors();
+    testFailedSessionOperationsPreserveProject();
+    testJsonDefaultsAndErrors();
+    testCodeGeneratorBasics();
+
+    if(failureCount != 0){
+        std::fprintf(stderr, "editor_data_tests: %d check(s) failed\n", failureCount);
+        return 1;
+    }
+
+    std::printf("editor_data_tests: all checks passed\n");
+    return 0;
+}

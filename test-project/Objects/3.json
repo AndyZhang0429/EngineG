@@ -1,0 +1,39 @@
+{
+    "id": 3,
+    "name": "MainCamera",
+    "class": "MainCamera",
+    "world": "3d",
+    "parent": 1,
+    "children": [],
+    "transform": {
+        "translate": [
+            2.4,
+            2.0,
+            4.0
+        ],
+        "rotate": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+        ],
+        "scale": [
+            1.0,
+            1.0,
+            1.0
+        ]
+    },
+    "props": {
+        "camera": {
+            "fov": 1.0471975511965976,
+            "near": 0.1,
+            "far": 1000.0,
+            "rayTracing": false,
+            "rayTracingSupersampling": 1
+        },
+        "graphicPipeInput": {
+            "pipe": 1
+        }
+    },
+    "behavior": []
+}

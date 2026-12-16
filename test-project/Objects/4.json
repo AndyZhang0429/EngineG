@@ -1,0 +1,23 @@
+{
+    "id": 4,
+    "name": "GameCanvas",
+    "class": "GameCanvas",
+    "world": "2d",
+    "parent": 2,
+    "children": [],
+    "transform2D": {
+        "position": [
+            0.55,
+            0.08,
+            1.0
+        ],
+        "width": 0.4,
+        "height": 0.4
+    },
+    "props": {
+        "canvas": {
+            "pipe": 1
+        }
+    },
+    "behavior": []
+}

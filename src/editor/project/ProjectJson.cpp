@@ -1,0 +1,912 @@
+#include "ProjectJson.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+namespace editor {
+
+namespace {
+
+using ordered_json = nlohmann::ordered_json;
+
+struct ParseContext {
+    ValidationResult& issues;
+    std::string location;
+    bool failed = false;
+
+    void error(const std::string& field, const std::string& message){
+        if(field.empty()){
+            issues.addError(location, message);
+        }else{
+            issues.addError(location, field + ": " + message);
+        }
+        failed = true;
+    }
+};
+
+std::string joinField(const std::string& prefix, const std::string& name){
+    if(prefix.empty()){
+        return name;
+    }
+    return prefix + "." + name;
+}
+
+std::string indexPath(const std::string& prefix, std::size_t index){
+    return prefix + "[" + std::to_string(index) + "]";
+}
+
+void rejectUnknownFields(
+    const ordered_json& object,
+    std::initializer_list<const char*> allowed,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    for(auto it = object.begin(); it != object.end(); ++it){
+        const std::string& key = it.key();
+        const bool known = std::any_of(
+            allowed.begin(),
+            allowed.end(),
+            [&key](const char* candidate){
+                return key == candidate;
+            }
+        );
+
+        if(!known){
+            ctx.error(joinField(prefix, key), "unknown field");
+        }
+    }
+}
+
+bool readString(const ordered_json& object, const char* key,
+                const std::string& prefix, bool required,
+                std::string& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_string()){
+        ctx.error(path, "must be a string");
+        return false;
+    }
+
+    out = it->get<std::string>();
+    return true;
+}
+
+bool readBool(const ordered_json& object, const char* key,
+              const std::string& prefix, bool required,
+              bool& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_boolean()){
+        ctx.error(path, "must be a boolean");
+        return false;
+    }
+
+    out = it->get<bool>();
+    return true;
+}
+
+bool intFromJson(const ordered_json& value, int& out){
+    if(value.is_number_unsigned()){
+        const std::uint64_t number = value.get<std::uint64_t>();
+        if(number > static_cast<std::uint64_t>(std::numeric_limits<int>::max())){
+            return false;
+        }
+        out = static_cast<int>(number);
+        return true;
+    }
+    if(value.is_number_integer()){
+        const std::int64_t number = value.get<std::int64_t>();
+        if(number < std::numeric_limits<int>::min() ||
+           number > std::numeric_limits<int>::max()){
+            return false;
+        }
+        out = static_cast<int>(number);
+        return true;
+    }
+    return false;
+}
+
+bool readInt(const ordered_json& object, const char* key,
+             const std::string& prefix, bool required,
+             int& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_number_integer()){
+        ctx.error(path, "must be an integer");
+        return false;
+    }
+    if(!intFromJson(*it, out)){
+        ctx.error(path, "is outside the supported integer range");
+        return false;
+    }
+
+    return true;
+}
+
+bool numberFromJson(const ordered_json& value, double& out){
+    if(!value.is_number()){
+        return false;
+    }
+
+    const double number = value.get<double>();
+    if(!std::isfinite(number)){
+        return false;
+    }
+    out = number;
+    return true;
+}
+
+bool readNumber(const ordered_json& object, const char* key,
+                const std::string& prefix, bool required,
+                double& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_number()){
+        ctx.error(path, "must be a number");
+        return false;
+    }
+    if(!numberFromJson(*it, out)){
+        ctx.error(path, "must be a finite number");
+        return false;
+    }
+
+    return true;
+}
+
+bool readFloat(const ordered_json& object, const char* key,
+               const std::string& prefix, bool required,
+               float& out, ParseContext& ctx){
+    double number = 0.0;
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_number()){
+        ctx.error(path, "must be a number");
+        return false;
+    }
+    if(!numberFromJson(*it, number)){
+        ctx.error(path, "must be a finite number");
+        return false;
+    }
+    if(std::fabs(number) > static_cast<double>(std::numeric_limits<float>::max())){
+        ctx.error(path, "is outside the supported float range");
+        return false;
+    }
+
+    out = static_cast<float>(number);
+    return true;
+}
+
+template <std::size_t N>
+bool readNumberArray(const ordered_json& object, const char* key,
+                     const std::string& prefix, bool required,
+                     std::array<double, N>& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_array()){
+        ctx.error(path, "must be an array");
+        return false;
+    }
+    if(it->size() != N){
+        ctx.error(path, "must contain exactly " + std::to_string(N) + " numbers");
+        return false;
+    }
+
+    std::array<double, N> values{};
+    for(std::size_t index = 0; index < N; ++index){
+        double number = 0.0;
+        if(!numberFromJson((*it)[index], number)){
+            ctx.error(indexPath(path, index), "must be a finite number");
+            return false;
+        }
+        values[index] = number;
+    }
+
+    out = values;
+    return true;
+}
+
+bool readIntArray(const ordered_json& object, const char* key,
+                  const std::string& prefix, bool required,
+                  std::vector<int>& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_array()){
+        ctx.error(path, "must be an array");
+        return false;
+    }
+
+    std::vector<int> values;
+    values.reserve(it->size());
+    bool ok = true;
+    for(std::size_t index = 0; index < it->size(); ++index){
+        const ordered_json& element = (*it)[index];
+        int number = 0;
+        if(!element.is_number_integer() || !intFromJson(element, number)){
+            ctx.error(indexPath(path, index), "must be an integer");
+            ok = false;
+            continue;
+        }
+        values.push_back(number);
+    }
+
+    out = std::move(values);
+    return ok;
+}
+
+bool readStringArray(const ordered_json& object, const char* key,
+                     const std::string& prefix, bool required,
+                     std::vector<std::string>& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_array()){
+        ctx.error(path, "must be an array");
+        return false;
+    }
+
+    std::vector<std::string> values;
+    values.reserve(it->size());
+    bool ok = true;
+    for(std::size_t index = 0; index < it->size(); ++index){
+        const ordered_json& element = (*it)[index];
+        if(!element.is_string()){
+            ctx.error(indexPath(path, index), "must be a string");
+            ok = false;
+            continue;
+        }
+        values.push_back(element.get<std::string>());
+    }
+
+    out = std::move(values);
+    return ok;
+}
+
+bool readObjectField(const ordered_json& object, const char* key,
+                     const std::string& prefix, bool required,
+                     const ordered_json*& out, ParseContext& ctx){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+    out = nullptr;
+
+    if(it == object.end()){
+        if(required){
+            ctx.error(path, "missing required field");
+        }
+        return !required;
+    }
+    if(!it->is_object()){
+        ctx.error(path, "must be an object");
+        return false;
+    }
+
+    out = &(*it);
+    return true;
+}
+
+bool parseJsonText(
+    const std::string& text,
+    const std::string& location,
+    ValidationResult& issues,
+    ordered_json& out
+){
+    try{
+        out = ordered_json::parse(text);
+    }catch(const nlohmann::json::exception& exception){
+        issues.addError(location, std::string("invalid JSON: ") + exception.what());
+        return false;
+    }
+
+    if(!out.is_object()){
+        issues.addError(location, "root must be a JSON object");
+        return false;
+    }
+    return true;
+}
+
+bool parseTransform(const ordered_json& object, TransformData& transform,
+                    const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"translate", "rotate", "scale"}, prefix, ctx);
+
+    bool ok = true;
+    ok = readNumberArray(object, "translate", prefix, true, transform.translate, ctx) && ok;
+    ok = readNumberArray(object, "rotate", prefix, true, transform.rotate, ctx) && ok;
+    ok = readNumberArray(object, "scale", prefix, true, transform.scale, ctx) && ok;
+    return ok;
+}
+
+bool parseTransform2D(const ordered_json& object, Transform2DData& transform,
+                      const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"position", "width", "height"}, prefix, ctx);
+
+    bool ok = true;
+    ok = readNumberArray(object, "position", prefix, true, transform.position, ctx) && ok;
+    ok = readNumber(object, "width", prefix, true, transform.width, ctx) && ok;
+    ok = readNumber(object, "height", prefix, true, transform.height, ctx) && ok;
+    return ok;
+}
+
+bool parseMeshProp(const ordered_json& object, MeshPropData& mesh,
+                   const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"source", "color"}, prefix, ctx);
+
+    bool ok = true;
+    ok = readString(object, "source", prefix, true, mesh.source, ctx) && ok;
+    ok = readNumberArray(object, "color", prefix, true, mesh.color, ctx) && ok;
+    return ok;
+}
+
+bool parseShaderProp(const ordered_json& object, ShaderPropData& shader,
+                     const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"config"}, prefix, ctx);
+
+    return readString(object, "config", prefix, true, shader.config, ctx);
+}
+
+bool parseCameraProp(const ordered_json& object, CameraPropData& camera,
+                     const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(
+        object,
+        {"fov", "near", "far", "rayTracing", "rayTracingSupersampling"},
+        prefix,
+        ctx
+    );
+
+    bool ok = true;
+    ok = readNumber(object, "fov", prefix, true, camera.fov, ctx) && ok;
+    ok = readNumber(object, "near", prefix, true, camera.nearPlane, ctx) && ok;
+    ok = readNumber(object, "far", prefix, true, camera.farPlane, ctx) && ok;
+    ok = readBool(object, "rayTracing", prefix, true, camera.rayTracing, ctx) && ok;
+    ok = readInt(
+        object,
+        "rayTracingSupersampling",
+        prefix,
+        true,
+        camera.rayTracingSupersampling,
+        ctx
+    ) && ok;
+    return ok;
+}
+
+bool parseLightProp(const ordered_json& object, LightPropData& light,
+                    const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(
+        object,
+        {"type", "color", "intensity", "range"},
+        prefix,
+        ctx
+    );
+
+    bool ok = true;
+    ok = readString(object, "type", prefix, true, light.type, ctx) && ok;
+    ok = readNumberArray(object, "color", prefix, true, light.color, ctx) && ok;
+    ok = readNumber(object, "intensity", prefix, true, light.intensity, ctx) && ok;
+    ok = readNumber(object, "range", prefix, true, light.range, ctx) && ok;
+    return ok;
+}
+
+bool parseGraphicPipeInputProp(
+    const ordered_json& object,
+    GraphicPipeInputPropData& input,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(object, {"pipe"}, prefix, ctx);
+    return readInt(object, "pipe", prefix, false, input.pipe, ctx);
+}
+
+bool parseAnimatorProp(const ordered_json& object, AnimatorPropData& animator,
+                       const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(
+        object,
+        {"clip", "speed", "loop", "autoplay"},
+        prefix,
+        ctx
+    );
+
+    bool ok = true;
+    ok = readString(object, "clip", prefix, false, animator.clip, ctx) && ok;
+    ok = readFloat(object, "speed", prefix, false, animator.speed, ctx) && ok;
+    ok = readBool(object, "loop", prefix, false, animator.loop, ctx) && ok;
+    ok = readBool(object, "autoplay", prefix, false, animator.autoplay, ctx) && ok;
+    return ok;
+}
+
+bool parseRectProp(const ordered_json& object, Rect2DPropData& rect,
+                   const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"color"}, prefix, ctx);
+    return readNumberArray(object, "color", prefix, true, rect.color, ctx);
+}
+
+bool parseCanvasProp(const ordered_json& object, CanvasPropData& canvas,
+                     const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"pipe"}, prefix, ctx);
+    return readInt(object, "pipe", prefix, false, canvas.pipe, ctx);
+}
+
+bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx){
+    bool ok = true;
+
+    for(auto it = object.begin(); it != object.end(); ++it){
+        const std::string& key = it.key();
+        const ordered_json& value = it.value();
+        const std::string prefix = joinField("props", key);
+
+        const auto requireObject = [&]() -> bool {
+            if(!value.is_object()){
+                ctx.error(prefix, "must be an object");
+                return false;
+            }
+            return true;
+        };
+
+        if(key == "mesh"){
+            MeshPropData parsed;
+            if(requireObject()){
+                ok = parseMeshProp(value, parsed, prefix, ctx) && ok;
+                props.mesh = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "shader"){
+            ShaderPropData parsed;
+            if(requireObject()){
+                ok = parseShaderProp(value, parsed, prefix, ctx) && ok;
+                props.shader = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "camera"){
+            CameraPropData parsed;
+            if(requireObject()){
+                ok = parseCameraProp(value, parsed, prefix, ctx) && ok;
+                props.camera = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "light"){
+            LightPropData parsed;
+            if(requireObject()){
+                ok = parseLightProp(value, parsed, prefix, ctx) && ok;
+                props.light = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "graphicPipeInput"){
+            GraphicPipeInputPropData parsed;
+            if(requireObject()){
+                ok = parseGraphicPipeInputProp(value, parsed, prefix, ctx) && ok;
+                props.graphicPipeInput = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "animator"){
+            AnimatorPropData parsed;
+            if(requireObject()){
+                ok = parseAnimatorProp(value, parsed, prefix, ctx) && ok;
+                props.animator = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "rect"){
+            Rect2DPropData parsed;
+            if(requireObject()){
+                ok = parseRectProp(value, parsed, prefix, ctx) && ok;
+                props.rect = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "canvas"){
+            CanvasPropData parsed;
+            if(requireObject()){
+                ok = parseCanvasProp(value, parsed, prefix, ctx) && ok;
+                props.canvas = parsed;
+            }else{
+                ok = false;
+            }
+        }else{
+            ctx.error(prefix, "unknown property");
+            ok = false;
+        }
+    }
+
+    return ok;
+}
+
+bool parsePipe(const ordered_json& object, PipeData& pipe,
+               const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"id", "imageWidth", "imageHeight"}, prefix, ctx);
+
+    bool ok = true;
+    ok = readInt(object, "id", prefix, true, pipe.id, ctx) && ok;
+    ok = readInt(object, "imageWidth", prefix, true, pipe.imageWidth, ctx) && ok;
+    ok = readInt(object, "imageHeight", prefix, true, pipe.imageHeight, ctx) && ok;
+    return ok;
+}
+
+ordered_json numberArray(const std::array<double, 3>& values){
+    return ordered_json::array({values[0], values[1], values[2]});
+}
+
+ordered_json numberArray(const std::array<double, 4>& values){
+    return ordered_json::array({values[0], values[1], values[2], values[3]});
+}
+
+std::string dumpJson(const ordered_json& value){
+    return value.dump(4, ' ', false, ordered_json::error_handler_t::replace) + "\n";
+}
+
+} // namespace
+
+std::string serializeProjectData(const ProjectData& data){
+    ordered_json root;
+    root["format"] = data.format;
+    root["version"] = data.version;
+    root["name"] = data.name;
+    root["target"] = data.target;
+
+    ordered_json window;
+    window["width"] = data.window.width;
+    window["height"] = data.window.height;
+    window["title"] = data.window.title;
+    root["window"] = std::move(window);
+
+    return dumpJson(root);
+}
+
+std::string serializeEngineState(const EngineStateData& engine){
+    ordered_json root;
+    root["format"] = engine.format;
+    root["version"] = engine.version;
+
+    ordered_json roots;
+    roots["world3D"] = engine.world3D;
+    roots["ui2D"] = engine.ui2D;
+    root["roots"] = std::move(roots);
+
+    ordered_json pipes = ordered_json::array();
+    for(const PipeData& pipe : engine.pipes){
+        ordered_json entry;
+        entry["id"] = pipe.id;
+        entry["imageWidth"] = pipe.imageWidth;
+        entry["imageHeight"] = pipe.imageHeight;
+        pipes.push_back(std::move(entry));
+    }
+    root["pipes"] = std::move(pipes);
+
+    return dumpJson(root);
+}
+
+std::string serializeObject(const ObjectData& object){
+    ordered_json root;
+    root["id"] = object.id;
+    root["name"] = object.name;
+    root["class"] = object.className;
+    root["world"] = worldName(object.world);
+    root["parent"] = object.parent;
+    root["children"] = object.children;
+
+    if(object.transform.has_value()){
+        const TransformData& transform = *object.transform;
+        ordered_json value;
+        value["translate"] = numberArray(transform.translate);
+        value["rotate"] = numberArray(transform.rotate);
+        value["scale"] = numberArray(transform.scale);
+        root["transform"] = std::move(value);
+    }
+    if(object.transform2D.has_value()){
+        const Transform2DData& transform = *object.transform2D;
+        ordered_json value;
+        value["position"] = numberArray(transform.position);
+        value["width"] = transform.width;
+        value["height"] = transform.height;
+        root["transform2D"] = std::move(value);
+    }
+
+    ordered_json props = ordered_json::object();
+    if(object.props.mesh.has_value()){
+        const MeshPropData& mesh = *object.props.mesh;
+        ordered_json value;
+        value["source"] = mesh.source;
+        value["color"] = numberArray(mesh.color);
+        props["mesh"] = std::move(value);
+    }
+    if(object.props.shader.has_value()){
+        ordered_json value;
+        value["config"] = object.props.shader->config;
+        props["shader"] = std::move(value);
+    }
+    if(object.props.camera.has_value()){
+        const CameraPropData& camera = *object.props.camera;
+        ordered_json value;
+        value["fov"] = camera.fov;
+        value["near"] = camera.nearPlane;
+        value["far"] = camera.farPlane;
+        value["rayTracing"] = camera.rayTracing;
+        value["rayTracingSupersampling"] = camera.rayTracingSupersampling;
+        props["camera"] = std::move(value);
+    }
+    if(object.props.light.has_value()){
+        const LightPropData& light = *object.props.light;
+        ordered_json value;
+        value["type"] = light.type;
+        value["color"] = numberArray(light.color);
+        value["intensity"] = light.intensity;
+        value["range"] = light.range;
+        props["light"] = std::move(value);
+    }
+    if(object.props.graphicPipeInput.has_value()){
+        ordered_json value;
+        value["pipe"] = object.props.graphicPipeInput->pipe;
+        props["graphicPipeInput"] = std::move(value);
+    }
+    if(object.props.animator.has_value()){
+        const AnimatorPropData& animator = *object.props.animator;
+        ordered_json value;
+        value["clip"] = animator.clip;
+        value["speed"] = animator.speed;
+        value["loop"] = animator.loop;
+        value["autoplay"] = animator.autoplay;
+        props["animator"] = std::move(value);
+    }
+    if(object.props.rect.has_value()){
+        ordered_json value;
+        value["color"] = numberArray(object.props.rect->color);
+        props["rect"] = std::move(value);
+    }
+    if(object.props.canvas.has_value()){
+        ordered_json value;
+        value["pipe"] = object.props.canvas->pipe;
+        props["canvas"] = std::move(value);
+    }
+    root["props"] = std::move(props);
+    root["behavior"] = object.behaviors;
+
+    return dumpJson(root);
+}
+
+bool parseProjectData(
+    const std::string& text,
+    ProjectData& data,
+    ValidationResult& issues,
+    const std::string& location
+){
+    ordered_json root;
+    if(!parseJsonText(text, location, issues, root)){
+        return false;
+    }
+
+    ParseContext ctx{issues, location};
+    rejectUnknownFields(root, {"format", "version", "name", "target", "window"}, "", ctx);
+
+    ProjectData parsed;
+    bool ok = true;
+    ok = readString(root, "format", "", true, parsed.format, ctx) && ok;
+    ok = readInt(root, "version", "", true, parsed.version, ctx) && ok;
+    ok = readString(root, "name", "", true, parsed.name, ctx) && ok;
+    ok = readString(root, "target", "", true, parsed.target, ctx) && ok;
+
+    const ordered_json* window = nullptr;
+    if(readObjectField(root, "window", "", true, window, ctx) && window != nullptr){
+        rejectUnknownFields(*window, {"width", "height", "title"}, "window", ctx);
+        ok = readInt(*window, "width", "window", true, parsed.window.width, ctx) && ok;
+        ok = readInt(*window, "height", "window", true, parsed.window.height, ctx) && ok;
+        ok = readString(*window, "title", "window", true, parsed.window.title, ctx) && ok;
+    }else{
+        ok = false;
+    }
+
+    if(parsed.format != kProjectDataFormat){
+        ctx.error("format", std::string("expected \"") + kProjectDataFormat + "\"");
+        ok = false;
+    }
+    if(parsed.version != kProjectFormatVersion){
+        ctx.error(
+            "version",
+            "unsupported version " + std::to_string(parsed.version)
+                + " (expected " + std::to_string(kProjectFormatVersion) + ")"
+        );
+        ok = false;
+    }
+
+    data = std::move(parsed);
+    return ok && !ctx.failed;
+}
+
+bool parseEngineState(
+    const std::string& text,
+    EngineStateData& engine,
+    ValidationResult& issues,
+    const std::string& location
+){
+    ordered_json root;
+    if(!parseJsonText(text, location, issues, root)){
+        return false;
+    }
+
+    ParseContext ctx{issues, location};
+    rejectUnknownFields(root, {"format", "version", "roots", "pipes"}, "", ctx);
+
+    EngineStateData parsed;
+    bool ok = true;
+    ok = readString(root, "format", "", true, parsed.format, ctx) && ok;
+    ok = readInt(root, "version", "", true, parsed.version, ctx) && ok;
+
+    const ordered_json* roots = nullptr;
+    if(readObjectField(root, "roots", "", true, roots, ctx) && roots != nullptr){
+        rejectUnknownFields(*roots, {"world3D", "ui2D"}, "roots", ctx);
+        ok = readInt(*roots, "world3D", "roots", true, parsed.world3D, ctx) && ok;
+        ok = readInt(*roots, "ui2D", "roots", true, parsed.ui2D, ctx) && ok;
+    }else{
+        ok = false;
+    }
+
+    const auto pipesIt = root.find("pipes");
+    if(pipesIt == root.end()){
+        ctx.error("pipes", "missing required field");
+        ok = false;
+    }else if(!pipesIt->is_array()){
+        ctx.error("pipes", "must be an array");
+        ok = false;
+    }else{
+        for(std::size_t index = 0; index < pipesIt->size(); ++index){
+            const ordered_json& entry = (*pipesIt)[index];
+            const std::string prefix = "pipes[" + std::to_string(index) + "]";
+            if(!entry.is_object()){
+                ctx.error(prefix, "must be an object");
+                ok = false;
+                continue;
+            }
+
+            PipeData pipe;
+            ok = parsePipe(entry, pipe, prefix, ctx) && ok;
+            parsed.pipes.push_back(std::move(pipe));
+        }
+    }
+
+    if(parsed.format != kEngineStateFormat){
+        ctx.error("format", std::string("expected \"") + kEngineStateFormat + "\"");
+        ok = false;
+    }
+    if(parsed.version != kProjectFormatVersion){
+        ctx.error(
+            "version",
+            "unsupported version " + std::to_string(parsed.version)
+                + " (expected " + std::to_string(kProjectFormatVersion) + ")"
+        );
+        ok = false;
+    }
+
+    engine = std::move(parsed);
+    return ok && !ctx.failed;
+}
+
+bool parseObject(
+    const std::string& text,
+    ObjectData& object,
+    ValidationResult& issues,
+    const std::string& location
+){
+    ordered_json root;
+    if(!parseJsonText(text, location, issues, root)){
+        return false;
+    }
+
+    ParseContext ctx{issues, location};
+    rejectUnknownFields(
+        root,
+        {
+            "id", "name", "class", "world", "parent", "children",
+            "transform", "transform2D", "props", "behavior"
+        },
+        "",
+        ctx
+    );
+
+    ObjectData parsed;
+    bool ok = true;
+    ok = readInt(root, "id", "", true, parsed.id, ctx) && ok;
+    ok = readString(root, "name", "", true, parsed.name, ctx) && ok;
+    ok = readString(root, "class", "", true, parsed.className, ctx) && ok;
+
+    std::string world;
+    ok = readString(root, "world", "", true, world, ctx) && ok;
+    if(world == "3d"){
+        parsed.world = World::ThreeD;
+    }else if(world == "2d"){
+        parsed.world = World::TwoD;
+    }else if(!world.empty()){
+        ctx.error("world", "must be \"3d\" or \"2d\"");
+        ok = false;
+    }
+
+    ok = readInt(root, "parent", "", true, parsed.parent, ctx) && ok;
+    ok = readIntArray(root, "children", "", true, parsed.children, ctx) && ok;
+
+    const ordered_json* transform = nullptr;
+    if(readObjectField(root, "transform", "", false, transform, ctx) && transform != nullptr){
+        TransformData value;
+        ok = parseTransform(*transform, value, "transform", ctx) && ok;
+        parsed.transform = value;
+    }
+
+    const ordered_json* transform2D = nullptr;
+    if(readObjectField(root, "transform2D", "", false, transform2D, ctx) && transform2D != nullptr){
+        Transform2DData value;
+        ok = parseTransform2D(*transform2D, value, "transform2D", ctx) && ok;
+        parsed.transform2D = value;
+    }
+
+    const ordered_json* props = nullptr;
+    if(readObjectField(root, "props", "", true, props, ctx) && props != nullptr){
+        ok = parseProps(*props, parsed.props, ctx) && ok;
+    }else{
+        ok = false;
+    }
+
+    ok = readStringArray(root, "behavior", "", true, parsed.behaviors, ctx) && ok;
+
+    object = std::move(parsed);
+    return ok && !ctx.failed;
+}
+
+} // namespace editor

@@ -158,4 +158,9 @@ void Mesh::loadObj(const std::string& path){
 
     vertices = std::move(loadedVertices);
     faces = std::move(loadedFaces);
+    skeleton.reset();
+    clips.clear();
+    influenceOffsets.clear();
+    influences.clear();
+    ++revision;
 }

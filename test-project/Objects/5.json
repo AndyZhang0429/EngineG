@@ -1,0 +1,39 @@
+{
+    "id": 5,
+    "name": "Sun",
+    "class": "Sun",
+    "world": "3d",
+    "parent": 1,
+    "children": [],
+    "transform": {
+        "translate": [
+            0.0,
+            0.0,
+            0.0
+        ],
+        "rotate": [
+            0.3826834,
+            0.0,
+            0.0,
+            0.9238795
+        ],
+        "scale": [
+            1.0,
+            1.0,
+            1.0
+        ]
+    },
+    "props": {
+        "light": {
+            "type": "directional",
+            "color": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "intensity": 2.5,
+            "range": 10.0
+        }
+    },
+    "behavior": []
+}
