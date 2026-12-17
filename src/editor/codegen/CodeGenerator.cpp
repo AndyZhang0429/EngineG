@@ -1,5 +1,6 @@
 #include "editor/codegen/CodeGenerator.hpp"
 
+#include "editor/pipeline/PipelineModel.hpp"
 #include "editor/project/ProjectValidation.hpp"
 
 #include <nlohmann/json.hpp>
@@ -72,6 +73,19 @@ std::string floatLiteral(float value){
         result += ".0";
     }
     return result + "f";
+}
+
+const char* mappingNodeKindName(PipelineToolKind kind){
+    switch(kind){
+        case PipelineToolKind::Invert: return "PipelineMappingNodeKind::Invert";
+        case PipelineToolKind::Blend: return "PipelineMappingNodeKind::Blend";
+        case PipelineToolKind::Split: return "PipelineMappingNodeKind::Split";
+        case PipelineToolKind::Copy: return "PipelineMappingNodeKind::Copy";
+        case PipelineToolKind::Color: return "PipelineMappingNodeKind::ColorSource";
+        case PipelineToolKind::Value: return "PipelineMappingNodeKind::ValueSource";
+        case PipelineToolKind::Image: return "PipelineMappingNodeKind::ImageSource";
+    }
+    return "PipelineMappingNodeKind::Invert";
 }
 
 std::string lowerFirst(std::string value){
@@ -379,7 +393,8 @@ std::string generateEngineStateHeader(
     out << "#pragma once\n\n";
     out << "#include <engine/objects/BasicObject.hpp>\n";
     out << "#include <engine/objects/BasicObject2D.hpp>\n";
-    out << "#include <engine/objects/GraphicPipe.hpp>\n\n";
+    out << "#include <engine/objects/GraphicPipe.hpp>\n";
+    out << "#include <engine/PipelineMappingGraph.hpp>\n\n";
     for(const ObjectData* object : ordered){
         out << "#include " << cppString("Classes/" + object->className + ".hpp") << "\n";
     }
@@ -391,6 +406,7 @@ std::string generateEngineStateHeader(
         << memberNames.at(ordered3D.front()->id) << "; }\n";
     out << "    BasicObject2D* root2D(){ return &"
         << memberNames.at(ordered2D.front()->id) << "; }\n\n";
+    out << "    PipelineMappingGraph pipelineMappingGraph();\n\n";
     out << "private:\n";
     for(const ObjectData* object : ordered){
         out << "    " << object->className << " "
@@ -425,16 +441,6 @@ std::string generateEngineStateSource(
         }
     }
 
-    if(!project.engine.pipes.empty()){
-        out << "\n";
-        for(const PipeData& pipe : project.engine.pipes){
-            out << "    " << pipeMemberNames.at(pipe.id) << ".imageWidth = "
-                << pipe.imageWidth << ";\n";
-            out << "    " << pipeMemberNames.at(pipe.id) << ".imageHeight = "
-                << pipe.imageHeight << ";\n";
-        }
-    }
-
     bool wroteBinding = false;
     for(const ObjectData* object : ordered){
         const std::string& member = memberNames.at(object->id);
@@ -461,6 +467,84 @@ std::string generateEngineStateSource(
         }
     }
 
+    out << "}\n\n";
+
+    const PipelineGraph pipelineGraph = buildPipelineGraph(project);
+    std::unordered_map<int, int> nodeIndices;
+    for(std::size_t index = 0; index < pipelineGraph.nodes.size(); ++index){
+        nodeIndices[pipelineGraph.nodes[index].objectId] =
+            static_cast<int>(index);
+    }
+
+    out << "PipelineMappingGraph EngineState::pipelineMappingGraph(){\n";
+    out << "    PipelineMappingGraph graph;\n";
+    for(const PipelineNode& node : pipelineGraph.nodes){
+        if(node.category == PipelineNodeCategory::Object){
+            const auto memberIt = memberNames.find(node.objectId);
+            if(memberIt == memberNames.end()){
+                continue;
+            }
+            if(node.world == World::ThreeD){
+                out << "    graph.nodes.push_back(PipelineMappingNode{&"
+                    << memberIt->second << ", nullptr, "
+                    << "PipelineMappingNodeKind::Camera});\n";
+            }else{
+                out << "    graph.nodes.push_back(PipelineMappingNode{nullptr, &"
+                    << memberIt->second << ", "
+                    << "PipelineMappingNodeKind::Canvas});\n";
+            }
+            continue;
+        }
+
+        out << "    graph.nodes.push_back(PipelineMappingNode{nullptr, nullptr, "
+            << mappingNodeKindName(node.toolKind) << ", "
+            << floatLiteral(node.toolFactor) << ", {"
+            << floatLiteral(static_cast<float>(node.toolColor[0])) << ", "
+            << floatLiteral(static_cast<float>(node.toolColor[1])) << ", "
+            << floatLiteral(static_cast<float>(node.toolColor[2])) << ", "
+            << floatLiteral(static_cast<float>(node.toolColor[3])) << "}, "
+            << node.toolValue << ", "
+            << cppString(node.toolImage) << "});\n";
+    }
+
+    const auto emitLinks = [&](const std::vector<PipelineLink>& links){
+        for(const PipelineLink& link : links){
+            const auto sourceIt = nodeIndices.find(link.fromObjectId);
+            const auto targetIt = nodeIndices.find(link.toObjectId);
+            if(sourceIt == nodeIndices.end() ||
+               targetIt == nodeIndices.end()){
+                continue;
+            }
+            out << "    graph.links.push_back(PipelineMappingLink{"
+                << sourceIt->second << ", " << targetIt->second
+                << ", "
+                << (link.kind == PipelinePortKind::Image
+                    ? "PipelineMappingPortKind::Image"
+                    : "PipelineMappingPortKind::Integer")
+                << ", " << (link.dynamic ? "true" : "false")
+                << ", " << (link.dynamic ? "true" : "false")
+                << ", " << cppString(link.fromPort)
+                << ", " << cppString(link.toPort) << "});\n";
+        }
+    };
+    emitLinks(pipelineGraph.dynamicLinks);
+    emitLinks(pipelineGraph.propertyLinks);
+
+    out << "    graph.order = {";
+    bool firstOrder = true;
+    for(const int nodeId : pipelineGraph.topoOrder){
+        const auto indexIt = nodeIndices.find(nodeId);
+        if(indexIt == nodeIndices.end()){
+            continue;
+        }
+        if(!firstOrder){
+            out << ", ";
+        }
+        firstOrder = false;
+        out << indexIt->second;
+    }
+    out << "};\n";
+    out << "    return graph;\n";
     out << "}\n";
     return out.str();
 }
@@ -549,6 +633,7 @@ std::string generateMainSource(const Project& project){
     out << "            " << project.data.window.height << ",\n";
     out << "            " << cppString(project.data.window.title) << "\n";
     out << "        );\n\n";
+    out << "        engine.setPipelineMappingGraph(state.pipelineMappingGraph());\n\n";
     out << "        std::thread renderThread(renderFrameLoop, std::ref(engine));\n\n";
     out << "        std::exception_ptr logicError;\n";
     out << "        try{\n";

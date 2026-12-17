@@ -51,6 +51,13 @@ class PreviewWorld {
             return editorCamera_;
         }
 
+        // Internal 2D canvas that presents the editor camera. The editor may
+        // mount it in another world's 2D root so the Scene camera can render
+        // alongside a live Game view without replacing the Game world.
+        BasicObject2D* viewportCanvas(){
+            return &viewportCanvas_;
+        }
+
         // Rebuilds preview nodes from scratch (mesh loading included). The
         // caller is responsible for calling Engine::reloadSceneAssets() before
         // the next render so GPU caches are rebuilt for the new node set.

@@ -7,9 +7,23 @@
     },
     "pipes": [
         {
-            "id": 1,
-            "imageWidth": 1280,
-            "imageHeight": 720
+            "id": 1
+        }
+    ],
+    "propertyPipes": [
+        {
+            "id": 2,
+            "sourceObject": 4,
+            "sourcePort": "actualWidth",
+            "targetObject": 3,
+            "targetPort": "targetWidth"
+        },
+        {
+            "id": 3,
+            "sourceObject": 4,
+            "sourcePort": "actualHeight",
+            "targetObject": 3,
+            "targetPort": "targetHeight"
         }
     ]
 }

@@ -49,14 +49,22 @@
   "version": 1,
   "roots": { "world3D": 1, "ui2D": 2 },
   "pipes": [
-    { "id": 1, "imageWidth": 1280, "imageHeight": 720 }
+    { "id": 1 }
+  ],
+  "propertyPipes": [
+    { "id": 2, "sourceObject": 4, "sourcePort": "actualWidth",
+      "targetObject": 3, "targetPort": "targetWidth" },
+    { "id": 3, "sourceObject": 4, "sourcePort": "actualHeight",
+      "targetObject": 3, "targetPort": "targetHeight" }
   ]
 }
 ```
 
 - 两份文件 `version` 高于 1 拒绝；
 - `roots.world3D` / `roots.ui2D` 必须指向对应世界的根物体；
-- `pipes` 只定义 `GraphicPipe`（id/尺寸），**没有名字、不存相机/Canvas 绑定**；
+- `pipes` 只定义图像 `GraphicPipe`（id）；图像管道没有固定尺寸，**没有名字、不存相机/Canvas 绑定**；
+- `propertyPipes` 定义整数属性管道（id、源物体/端口、目标物体/端口）；当前用于把 Canvas 的实际宽高送到相机的目标宽高；
+- `pipelineTools` / `pipelineLinks` 可选，定义图像工具与固定输入源节点及其类型化连线；工具节点使用负 id，连线可引用物体 id 或工具 id；
 - 绑定存在物体 props 上：3D camera 的 `props.graphicPipeInput.pipe`、2D canvas 的 `props.canvas.pipe` 指向 `pipes[].id`；
 - 每个相机/Canvas 最多一个 pipe；每个 pipe 最多被一个相机和一个 Canvas 引用（GraphicPipe 单 input/output）。
 
@@ -99,7 +107,8 @@
 - `behavior` 是工程相对脚本路径数组：每项是根目录 `Scripts/` 下的头文件词干（不带扩展名或 `.hpp`，编辑器存不带扩展名），例如 `"Scripts/CameraOrbit"`；对应 `<path>.hpp` 与 `<path>.cpp` 必须存在，类名 = 文件名；
 - `props.mesh.source` 支持 `.egm` 与非 egm（glTF/GLB、FBX、OBJ、PMX/PMD 等）；`props.mesh.source` 相对 `Assets/Models/`；骨骼/蒙皮/动画当前由 Assimp 路径支持，`.egm` 骨骼/动画块尚未实现；
 - `props.animator`：`clip` 可为空（静止姿态）；非空 clip 对应模型内嵌片段，可能由脚本 `onInit` 注入；`speed` 是 float（负值倒放）；`loop/autoplay` 是 bool；生成器不自动选第一个 clip；
-- pipe 绑定：`props.graphicPipeInput.pipe`（相机）与 `props.canvas.pipe`（Canvas）引用 `engine.json.pipes[].id`。每个 pipe 最多一个相机输入和一个 Canvas 输出。
+- 图像 pipe 绑定：`props.graphicPipeInput.pipe`（相机）与 `props.canvas.pipe`（Canvas）引用 `engine.json.pipes[].id`。每个 pipe 最多一个相机输入和一个 Canvas 输出；
+- 相机 IO 的 `targetWidth` / `targetHeight` 是必需输入，通过 `propertyPipes` 从 Canvas 的 `actualWidth` / `actualHeight` 属性输出接入；未连接时校验报错。
 
 ## 3. 命名
 
@@ -337,8 +346,6 @@ EngineState::EngineState() {
     root2D_.const_children.push_back(&panel_);
 
     // pipes
-    pipe1_.imageWidth = 1280;
-    pipe1_.imageHeight = 720;
     mainCamera_.pipe = &pipe1_;
     gameCanvas_.gameCanvas.pipe = &pipe1_;
 }
@@ -349,6 +356,7 @@ EngineState::EngineState() {
 - `const_children` 按 `children` 数组顺序装配；
 - 绑定方向：相机/Canvas 的 props 中 `graphicPipeInput.pipe` / `canvas.pipe` 指向 pipe id；EngineState 按此查找对应 `pipe<id>_` 成员并赋 `GraphicPipeInputProp::pipe` / `CanvasProp::canvas.pipe`；
 - 没有 `pipe` 的相机不加 `GraphicPipeInputProp`，没有 `pipe` 的 Canvas 不写指针赋值；
+- `EngineState::pipelineMappingGraph()` 生成与编辑器相同的类型化映射图（图像 + 整数管道）；`main.cpp` 在创建 `Engine` 后调用 `engine.setPipelineMappingGraph(...)`，编辑器内运行时通过动态库的 `engineg_runtime_configure_pipeline` 导出完成同样的事。
 - 没有 `Scene`/`Scene_Main` 类。
 
 ### 4.4 `main.cpp`
@@ -510,6 +518,8 @@ int main() {
 | 蒙皮网格使用的 shader 缺少可用的 `skinVertex` | 警告（默认 shader 含蒙皮变体；否则回退绑定姿态） |
 | 2D `width/height <= 0`；rect 缺 color | 拒绝 |
 | `props.graphicPipeInput.pipe` / `props.canvas.pipe` 指向不存在的 pipe；同一 pipe 被多个相机或多个 Canvas 引用 | 拒绝 |
+| Canvas 的 `image` 输入、相机的 `targetWidth`/`targetHeight` 输入未连接 | 拒绝 |
+| `propertyPipes` 指向不存在的物体/端口，或端口类型不匹配；同一端口被多根管道连接；动态 image 连接有环 | 拒绝 |
 | `graphicPipeInput` 所在物体没有 `camera` prop；`canvas` prop 所在物体不是 2D | 拒绝/警告（见上） |
 | behavior 路径对应脚本不存在/类名不匹配/基类与 world 不符/重复挂载/不在 `Scripts/` 下 | 拒绝 |
 | `mesh` 没有 `shader` prop | 警告（引擎不会渲染网格） |
@@ -522,7 +532,7 @@ int main() {
 | 灯光 > 8、纹理 > 16 | 警告（引擎上限） |
 | 模型/shader 文件不存在 | 警告（构建/运行可能失败） |
 | `Assets/Images` 为空/不存在 | 不出错；生成器只用 `Scripts/`，不读取 Images |
-| `pipes.imageWidth/Height` | 当前渲染器未使用，仅写入 |
+| `pipes` 旧版 `imageWidth/imageHeight` | 读取时接受并忽略；图像大小由 Canvas/相机端口在运行时决定 |
 
 ## 7. 与引擎/SDK 的契约
 

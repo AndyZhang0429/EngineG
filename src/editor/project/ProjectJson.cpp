@@ -574,12 +574,141 @@ bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx)
 
 bool parsePipe(const ordered_json& object, PipeData& pipe,
                const std::string& prefix, ParseContext& ctx){
+    // Legacy imageWidth/imageHeight fields are accepted and ignored: image
+    // pipe sizes follow the connected canvas at runtime.
     rejectUnknownFields(object, {"id", "imageWidth", "imageHeight"}, prefix, ctx);
 
     bool ok = true;
     ok = readInt(object, "id", prefix, true, pipe.id, ctx) && ok;
-    ok = readInt(object, "imageWidth", prefix, true, pipe.imageWidth, ctx) && ok;
-    ok = readInt(object, "imageHeight", prefix, true, pipe.imageHeight, ctx) && ok;
+    return ok;
+}
+
+bool parsePropertyPipe(
+    const ordered_json& object,
+    PropertyPipeData& pipe,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"id", "sourceObject", "sourcePort", "targetObject", "targetPort"},
+        prefix,
+        ctx
+    );
+
+    bool ok = true;
+    ok = readInt(object, "id", prefix, true, pipe.id, ctx) && ok;
+    ok = readInt(
+        object,
+        "sourceObject",
+        prefix,
+        true,
+        pipe.sourceObject,
+        ctx
+    ) && ok;
+    ok = readString(
+        object,
+        "sourcePort",
+        prefix,
+        true,
+        pipe.sourcePort,
+        ctx
+    ) && ok;
+    ok = readInt(
+        object,
+        "targetObject",
+        prefix,
+        true,
+        pipe.targetObject,
+        ctx
+    ) && ok;
+    ok = readString(
+        object,
+        "targetPort",
+        prefix,
+        true,
+        pipe.targetPort,
+        ctx
+    ) && ok;
+    return ok;
+}
+
+bool parsePipelineTool(
+    const ordered_json& object,
+    PipelineToolData& tool,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"id", "kind", "factor", "color", "value", "image"},
+        prefix,
+        ctx
+    );
+
+    bool ok = true;
+    ok = readInt(object, "id", prefix, true, tool.id, ctx) && ok;
+    std::string kind;
+    ok = readString(object, "kind", prefix, true, kind, ctx) && ok;
+    if(!kind.empty() && !parsePipelineToolKind(kind, tool.kind)){
+        ctx.error(prefix + ".kind", "unknown pipeline tool kind");
+        ok = false;
+    }
+    ok = readFloat(object, "factor", prefix, false, tool.factor, ctx) && ok;
+    ok = readNumberArray(object, "color", prefix, false, tool.color, ctx) && ok;
+    ok = readInt(object, "value", prefix, false, tool.value, ctx) && ok;
+    ok = readString(object, "image", prefix, false, tool.image, ctx) && ok;
+    return ok;
+}
+
+bool parsePipelineLink(
+    const ordered_json& object,
+    PipelineLinkData& link,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {
+            "id", "kind", "source", "sourcePort",
+            "target", "targetPort"
+        },
+        prefix,
+        ctx
+    );
+
+    bool ok = true;
+    ok = readInt(object, "id", prefix, true, link.id, ctx) && ok;
+    std::string kind;
+    ok = readString(object, "kind", prefix, true, kind, ctx) && ok;
+    if(!kind.empty()){
+        if(kind == "image"){
+            link.image = true;
+        }else if(kind == "int"){
+            link.image = false;
+        }else{
+            ctx.error(prefix + ".kind", "must be \"image\" or \"int\"");
+            ok = false;
+        }
+    }
+    ok = readInt(object, "source", prefix, true, link.sourceNode, ctx) && ok;
+    ok = readString(
+        object,
+        "sourcePort",
+        prefix,
+        true,
+        link.sourcePort,
+        ctx
+    ) && ok;
+    ok = readInt(object, "target", prefix, true, link.targetNode, ctx) && ok;
+    ok = readString(
+        object,
+        "targetPort",
+        prefix,
+        true,
+        link.targetPort,
+        ctx
+    ) && ok;
     return ok;
 }
 
@@ -627,11 +756,61 @@ std::string serializeEngineState(const EngineStateData& engine){
     for(const PipeData& pipe : engine.pipes){
         ordered_json entry;
         entry["id"] = pipe.id;
-        entry["imageWidth"] = pipe.imageWidth;
-        entry["imageHeight"] = pipe.imageHeight;
         pipes.push_back(std::move(entry));
     }
     root["pipes"] = std::move(pipes);
+
+    ordered_json propertyPipes = ordered_json::array();
+    for(const PropertyPipeData& pipe : engine.propertyPipes){
+        ordered_json entry;
+        entry["id"] = pipe.id;
+        entry["sourceObject"] = pipe.sourceObject;
+        entry["sourcePort"] = pipe.sourcePort;
+        entry["targetObject"] = pipe.targetObject;
+        entry["targetPort"] = pipe.targetPort;
+        propertyPipes.push_back(std::move(entry));
+    }
+    root["propertyPipes"] = std::move(propertyPipes);
+
+    ordered_json pipelineTools = ordered_json::array();
+    for(const PipelineToolData& tool : engine.pipelineTools){
+        ordered_json entry;
+        entry["id"] = tool.id;
+        entry["kind"] = pipelineToolKindName(tool.kind);
+        switch(tool.kind){
+            case PipelineToolKind::Blend:
+                entry["factor"] = tool.factor;
+                break;
+            case PipelineToolKind::Color:
+                entry["color"] = numberArray(tool.color);
+                break;
+            case PipelineToolKind::Value:
+                entry["value"] = tool.value;
+                break;
+            case PipelineToolKind::Image:
+                entry["image"] = tool.image;
+                break;
+            case PipelineToolKind::Invert:
+            case PipelineToolKind::Split:
+            case PipelineToolKind::Copy:
+                break;
+        }
+        pipelineTools.push_back(std::move(entry));
+    }
+    root["pipelineTools"] = std::move(pipelineTools);
+
+    ordered_json pipelineLinks = ordered_json::array();
+    for(const PipelineLinkData& link : engine.pipelineLinks){
+        ordered_json entry;
+        entry["id"] = link.id;
+        entry["kind"] = link.image ? "image" : "int";
+        entry["source"] = link.sourceNode;
+        entry["sourcePort"] = link.sourcePort;
+        entry["target"] = link.targetNode;
+        entry["targetPort"] = link.targetPort;
+        pipelineLinks.push_back(std::move(entry));
+    }
+    root["pipelineLinks"] = std::move(pipelineLinks);
 
     return dumpJson(root);
 }
@@ -784,7 +963,15 @@ bool parseEngineState(
     }
 
     ParseContext ctx{issues, location};
-    rejectUnknownFields(root, {"format", "version", "roots", "pipes"}, "", ctx);
+    rejectUnknownFields(
+        root,
+        {
+            "format", "version", "roots", "pipes", "propertyPipes",
+            "pipelineTools", "pipelineLinks"
+        },
+        "",
+        ctx
+    );
 
     EngineStateData parsed;
     bool ok = true;
@@ -820,6 +1007,75 @@ bool parseEngineState(
             PipeData pipe;
             ok = parsePipe(entry, pipe, prefix, ctx) && ok;
             parsed.pipes.push_back(std::move(pipe));
+        }
+    }
+
+    const auto propertyPipesIt = root.find("propertyPipes");
+    if(propertyPipesIt != root.end()){
+        if(!propertyPipesIt->is_array()){
+            ctx.error("propertyPipes", "must be an array");
+            ok = false;
+        }else{
+            for(std::size_t index = 0; index < propertyPipesIt->size(); ++index){
+                const ordered_json& entry = (*propertyPipesIt)[index];
+                const std::string prefix =
+                    "propertyPipes[" + std::to_string(index) + "]";
+                if(!entry.is_object()){
+                    ctx.error(prefix, "must be an object");
+                    ok = false;
+                    continue;
+                }
+
+                PropertyPipeData pipe;
+                ok = parsePropertyPipe(entry, pipe, prefix, ctx) && ok;
+                parsed.propertyPipes.push_back(std::move(pipe));
+            }
+        }
+    }
+
+    const auto pipelineToolsIt = root.find("pipelineTools");
+    if(pipelineToolsIt != root.end()){
+        if(!pipelineToolsIt->is_array()){
+            ctx.error("pipelineTools", "must be an array");
+            ok = false;
+        }else{
+            for(std::size_t index = 0; index < pipelineToolsIt->size(); ++index){
+                const ordered_json& entry = (*pipelineToolsIt)[index];
+                const std::string prefix =
+                    "pipelineTools[" + std::to_string(index) + "]";
+                if(!entry.is_object()){
+                    ctx.error(prefix, "must be an object");
+                    ok = false;
+                    continue;
+                }
+
+                PipelineToolData tool;
+                ok = parsePipelineTool(entry, tool, prefix, ctx) && ok;
+                parsed.pipelineTools.push_back(std::move(tool));
+            }
+        }
+    }
+
+    const auto pipelineLinksIt = root.find("pipelineLinks");
+    if(pipelineLinksIt != root.end()){
+        if(!pipelineLinksIt->is_array()){
+            ctx.error("pipelineLinks", "must be an array");
+            ok = false;
+        }else{
+            for(std::size_t index = 0; index < pipelineLinksIt->size(); ++index){
+                const ordered_json& entry = (*pipelineLinksIt)[index];
+                const std::string prefix =
+                    "pipelineLinks[" + std::to_string(index) + "]";
+                if(!entry.is_object()){
+                    ctx.error(prefix, "must be an object");
+                    ok = false;
+                    continue;
+                }
+
+                PipelineLinkData link;
+                ok = parsePipelineLink(entry, link, prefix, ctx) && ok;
+                parsed.pipelineLinks.push_back(std::move(link));
+            }
         }
     }
 

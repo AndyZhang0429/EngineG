@@ -163,13 +163,21 @@ void GamePreviewWorld::clear(){
     errors_.clear();
 }
 
+BasicObject* GamePreviewWorld::object3D(int projectId) const{
+    const auto it = byId3D_.find(projectId);
+    return it != byId3D_.end() ? it->second : nullptr;
+}
+
+BasicObject2D* GamePreviewWorld::object2D(int projectId) const{
+    const auto it = byId2D_.find(projectId);
+    return it != byId2D_.end() ? it->second : nullptr;
+}
+
 void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::path& projectRoot){
     clear();
 
     for(const PipeData& pipe : project.engine.pipes){
         auto object = std::make_unique<GraphicPipe>();
-        object->imageWidth = pipe.imageWidth;
-        object->imageHeight = pipe.imageHeight;
         projectPipes_[pipe.id] = object.get();
         pipes_.push_back(std::move(object));
     }
@@ -356,10 +364,23 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
                 pipe = pipeIt->second;
             }
         }
+        bool hasPipelineImageLink = false;
+        for(const PipelineLinkData& link : project.engine.pipelineLinks){
+            if(link.image && link.sourceNode == entry.first &&
+               link.sourcePort == "image"){
+                hasPipelineImageLink = true;
+                break;
+            }
+        }
+        if(pipe == nullptr && hasPipelineImageLink){
+            // A tool/source graph connects this camera's image output without
+            // a legacy GraphicPipe. The canvas is rendered from the pipeline
+            // mapping graph, so do not add the full-viewport fallback canvas.
+            input->pipe = nullptr;
+            continue;
+        }
         if(pipe == nullptr){
             auto internal = std::make_unique<GraphicPipe>();
-            internal->imageWidth = 1280;
-            internal->imageHeight = 720;
             pipe = internal.get();
             pipes_.push_back(std::move(internal));
         }
@@ -394,8 +415,6 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
         camera->transform.translate = {0.0, 0.0, 4.0};
 
         auto pipe = std::make_unique<GraphicPipe>();
-        pipe->imageWidth = 1280;
-        pipe->imageHeight = 720;
         camera->pipe = pipe.get();
 
         auto canvas = std::make_unique<GameCanvas2D>();
@@ -417,13 +436,6 @@ void GamePreviewWorld::sync(
     float width,
     float height
 ){
-    for(auto& entry : projectPipes_){
-        if(const PipeData* pipe = project.findPipe(entry.first)){
-            entry.second->imageWidth = pipe->imageWidth;
-            entry.second->imageHeight = pipe->imageHeight;
-        }
-    }
-
     for(const auto& entry : byId3D_){
         const ObjectData* data = project.findObject(entry.first);
         BasicObject* preview = entry.second;

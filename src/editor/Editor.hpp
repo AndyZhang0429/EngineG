@@ -2,8 +2,11 @@
 #define EDITOR_EDITOR_HPP
 
 #include "project/ProjectSession.hpp"
+#include "panels/Layout2DPanel.hpp"
+#include "panels/PipelineGraphPanel.hpp"
 #include "preview/GamePreviewWorld.hpp"
 #include "preview/PreviewWorld.hpp"
+#include "build/BuildJob.hpp"
 
 #include <engine/Engine.hpp>
 
@@ -20,8 +23,6 @@
 #include <vector>
 
 namespace editor {
-
-struct BuildJob;
 
 class EditorApp {
     public:
@@ -44,7 +45,8 @@ class EditorApp {
 
         enum class PreviewMode {
             Scene,
-            Game
+            Game,
+            Dual
         };
 
         enum class TransformTool {
@@ -54,18 +56,24 @@ class EditorApp {
             Scale
         };
 
+        // ImGui backend.
         void initImGui();
         void shutdownImGui();
 
+        // Frame composition and docking.
         void drawUi();
         void drawMenuBar();
         void drawWelcome();
         void drawDockSpaceAndPanels();
+
+        // Panels (implementations live under panels/).
         void drawObjectsPanel();
         void drawInspectorPanel();
         void drawProjectPanel();
         void drawScenePanel();
         void drawGamePanel();
+
+        // Modal dialogs (implementations live in panels/Modals.cpp).
         void drawModals();
         void drawNewProjectModal();
         void drawOpenProjectModal();
@@ -76,6 +84,7 @@ class EditorApp {
         void drawFolderPickerModal();
         void drawBuildModal();
 
+        // Project lifecycle and editor actions.
         void requestAction(PendingAction action);
         void executeAction(PendingAction action);
         void prepareNewProjectForm();
@@ -86,19 +95,28 @@ class EditorApp {
         void closeProject();
         void scheduleMessage(const std::string& title, const std::string& body);
         void updateWindowTitle();
-        void generateProjectCode();
+
+        // Background build, incremental codegen and in-process runtime.
         void buildProject();
         void beginBuild(bool startRuntime);
         void pollBuildJob();
         bool activateGameRuntime(std::string& error);
         void stopGameRuntime();
+        void ensureGamePreviewSceneViewport();
+        void attachSceneViewportToRuntime();
+        void detachSceneViewportFromRuntime();
+        void positionRuntimeSceneViewport();
         void serviceIncrementalCodegen();
         bool generatedCodeMissing() const;
+
+        // Folder picker.
         void openFolderPicker(
             bool forOpenProject,
             const std::string& startPath
         );
         void refreshFolderPicker();
+
+        // Preview worlds, editor camera and Scene/Game dual view.
         void updateEditorCamera(double deltaSeconds);
         bool updateTransformGizmo(
             float contentX,
@@ -113,6 +131,7 @@ class EditorApp {
             float contentHeight
         );
         void endGizmoDrag();
+        void syncPipelineMappingGraph();
         bool selectedObjectWorld(
             glm::mat4& world,
             glm::mat4& parentWorld
@@ -122,6 +141,7 @@ class EditorApp {
         std::string previewSignature() const;
         std::string gamePreviewSignature() const;
 
+        // Object operations (implementations live in panels/ObjectsPanel.cpp).
         void addObjectFromPreset();
         void duplicateSelectedObject();
         void requestRenameSelected();
@@ -133,6 +153,7 @@ class EditorApp {
         void collectSubtreeIds(int id, std::unordered_set<int>& ids) const;
         int duplicateSubtree(int sourceId, int parentId);
 
+        // Selection, validation and status.
         bool isRootObject(int id) const;
         ObjectData* selectedObject();
         const ObjectData* selectedObject() const;
@@ -142,19 +163,24 @@ class EditorApp {
         void markObjectModified(int objectId);
         void markStructureModified();
         void refreshValidation();
+        bool hasValidationErrors();
         void setStatus(const std::string& text);
 
         void loadEditorState();
         void saveEditorState();
         void rememberProject(const std::filesystem::path& path);
 
+        // Preview roots, editor-only 2D view, engine and project session.
         // Engine keeps borrowed pointers to the preview roots, so both preview
         // worlds must be declared before engine_ and outlive it.
         PreviewWorld scenePreview_;
         GamePreviewWorld gamePreview_;
+        Layout2DPanel layout2DPanel_;
+        PipelineGraphPanel pipelinePanel_;
         Engine engine_;
         ProjectSession session_;
 
+        // ImGui / Vulkan overlay state.
         VkDescriptorPool imguiDescriptorPool_ = VK_NULL_HANDLE;
         VkRenderPass imguiRenderPass_ = VK_NULL_HANDLE;
         bool imguiContextCreated_ = false;
@@ -166,22 +192,26 @@ class EditorApp {
         bool quitRequested_ = false;
         bool windowCloseRequested_ = false;
 
+        // Selection, validation and editor UI state.
         int selectedObjectId_ = 0;
         bool layoutPending_ = false;
         bool modified_ = false;
         bool validationDirty_ = false;
         std::string sceneSignature_ = "<uninitialized>";
         std::string gameSignature_ = "<uninitialized>";
-        PreviewMode activePreviewMode_ = PreviewMode::Scene;
         PreviewMode displayedPreviewMode_ = PreviewMode::Scene;
         bool gameRunning_ = false;
         bool runtimeActive_ = false;
         bool gameStopRequested_ = false;
+
+        // In-process runtime module.
         engineg::platform::RuntimeLibrary runtimeLibrary_;
         void* runtimeState_ = nullptr;
         BasicObject* runtimeRoot3D_ = nullptr;
         BasicObject2D* runtimeRoot2D_ = nullptr;
         std::filesystem::path runtimePreviousCwd_;
+
+        // Background build and incremental codegen.
         std::shared_ptr<BuildJob> buildJob_;
         std::thread buildThread_;
         bool buildPopupRequested_ = false;
@@ -190,15 +220,19 @@ class EditorApp {
         bool codegenFailed_ = false;
         std::string codegenError_;
         int lastCodegenSelectionId_ = 0;
+
+        // Viewports and Scene camera / gizmo state.
         float sceneViewport_[4] = {0.0f, 0.0f, 1.0f, 1.0f};
         float gameViewport_[4] = {0.0f, 0.0f, 1.0f, 1.0f};
         bool sceneViewportHovered_ = false;
         bool sceneViewportFocused_ = false;
         bool sceneViewportActive_ = false;
-        bool gameTabSelected_ = false;
-        bool sceneTabSelected_ = false;
+        bool scenePanelVisible_ = false;
+        bool gamePanelVisible_ = false;
         bool focusScenePending_ = false;
         bool focusGamePending_ = false;
+        bool focusLayout2DPending_ = false;
+        bool focusPipelinePending_ = false;
         bool sceneLeftDragActive_ = false;
         bool sceneLeftDragging_ = false;
         float sceneLeftTravel_ = 0.0f;
@@ -223,9 +257,10 @@ class EditorApp {
         glm::vec3 gizmoStartPlaneHit_{0.0f};
         glm::mat4 gizmoStartParentWorld_{1.0f};
         TransformData gizmoStartTransform_{};
+
+        // Project, modal and message state.
         ValidationResult validation_;
         std::string statusText_;
-        std::string buildLog_;
         std::string modalError_;
         std::string messageTitle_;
         std::string messageBody_;

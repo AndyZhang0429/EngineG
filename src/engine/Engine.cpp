@@ -2,6 +2,7 @@
 
 #include "Engine.hpp"
 
+#include "ImageOpShaderData.hpp"
 #include "animation/AnimationRuntime.hpp"
 #include "objects/BasicObject.hpp"
 #include "objects/BasicObject2D.hpp"
@@ -50,6 +51,89 @@ constexpr uint32_t kFramesInFlight = 2;
 constexpr uint32_t kMaxLights = 8;
 constexpr uint32_t kMaxTextures = 16;
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
+
+struct ImageOpPushConstants {
+    float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float factor = 0.5f;
+    int op = 0;
+    int channel = 0;
+    int pad = 0;
+};
+
+bool isImageToolNodeKind(PipelineMappingNodeKind kind){
+    switch(kind){
+        case PipelineMappingNodeKind::Invert:
+        case PipelineMappingNodeKind::Blend:
+        case PipelineMappingNodeKind::Split:
+        case PipelineMappingNodeKind::Copy:
+        case PipelineMappingNodeKind::ColorSource:
+        case PipelineMappingNodeKind::ImageSource:
+            return true;
+        default:
+            return false;
+    }
+}
+
+PipelineMappingNodeKind effectiveMappingNodeKind(
+    const PipelineMappingNode& node
+){
+    // Older generated projects omitted kind for canvas nodes.
+    if(node.kind == PipelineMappingNodeKind::Camera &&
+       node.object2D != nullptr && node.object3D == nullptr){
+        return PipelineMappingNodeKind::Canvas;
+    }
+    return node.kind;
+}
+
+void appendImageOutputPorts(
+    PipelineMappingNodeKind kind,
+    std::vector<std::string>& ports
+){
+    switch(kind){
+        case PipelineMappingNodeKind::Camera:
+        case PipelineMappingNodeKind::Invert:
+        case PipelineMappingNodeKind::Blend:
+        case PipelineMappingNodeKind::ColorSource:
+        case PipelineMappingNodeKind::ImageSource:
+            ports.push_back("image");
+            break;
+        case PipelineMappingNodeKind::Split:
+            ports.push_back("r");
+            ports.push_back("g");
+            ports.push_back("b");
+            break;
+        case PipelineMappingNodeKind::Copy:
+            ports.push_back("image1");
+            ports.push_back("image2");
+            break;
+        case PipelineMappingNodeKind::Canvas:
+        case PipelineMappingNodeKind::ValueSource:
+            break;
+    }
+}
+
+bool mappingGraphUsesImageTools(const PipelineMappingGraph& graph){
+    for(const PipelineMappingLink& link : graph.links){
+        if(!link.dynamic ||
+           link.kind != PipelineMappingPortKind::Image){
+            continue;
+        }
+        if(link.from < 0 || link.to < 0 ||
+           static_cast<std::size_t>(link.from) >= graph.nodes.size() ||
+           static_cast<std::size_t>(link.to) >= graph.nodes.size()){
+            continue;
+        }
+        const PipelineMappingNodeKind sourceKind =
+            effectiveMappingNodeKind(graph.nodes[static_cast<std::size_t>(link.from)]);
+        const PipelineMappingNodeKind targetKind =
+            effectiveMappingNodeKind(graph.nodes[static_cast<std::size_t>(link.to)]);
+        if(isImageToolNodeKind(sourceKind) ||
+           isImageToolNodeKind(targetKind)){
+            return true;
+        }
+    }
+    return false;
+}
 
 
 enum class TextureRole {
@@ -631,6 +715,12 @@ class Engine::Impl {
             float width,
             float height
         );
+        void setPipelineMappingGraph(const PipelineMappingGraph& graph){
+            pipelineMappingGraph_ = graph;
+        }
+        void setImageAssetRoot(const std::string& root){
+            imageAssetRoot_ = root;
+        }
         void render();
         bool shouldClose() const;
         bool isKeyDown(Engine::Key key) const;
@@ -729,12 +819,55 @@ class Engine::Impl {
             BasicObject* object = nullptr;
             glm::vec4 viewport = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
             double renderOrder = 0.0;
+            // Integer pipes can feed the camera target size from a canvas
+            // property (actualWidth/actualHeight). This aspect is the image
+            // size the camera renders; the image is then stretched to the
+            // target canvas rectangle.
+            int targetWidth = 0;
+            int targetHeight = 0;
+            float sourceAspect = 0.0f;
         };
 
         struct CanvasView {
             BasicObject* camera = nullptr;
+            BasicObject2D* canvasObject = nullptr;
             glm::vec4 rect = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
             double z = 0.0;
+        };
+
+        struct ImageGraphCameraTarget {
+            uint32_t width = 0;
+            uint32_t height = 0;
+            VkImage image = VK_NULL_HANDLE;
+            VkDeviceMemory imageMemory = VK_NULL_HANDLE;
+            VkImageView imageView = VK_NULL_HANDLE;
+            VkImage depthImage = VK_NULL_HANDLE;
+            VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+            VkImageView depthView = VK_NULL_HANDLE;
+            VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        };
+
+        struct ImageGraphOutput {
+            int nodeIndex = -1;
+            int cameraIndex = -1;
+            std::string port;
+            uint32_t width = 0;
+            uint32_t height = 0;
+            VkImage image = VK_NULL_HANDLE;
+            VkDeviceMemory imageMemory = VK_NULL_HANDLE;
+            VkImageView imageView = VK_NULL_HANDLE;
+            VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        };
+
+        struct ImageGraphOperation {
+            int nodeIndex = -1;
+            VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+        };
+
+        struct ImageGraphCanvasDraw {
+            int canvasIndex = -1;
+            int outputIndex = -1;
+            VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
         };
 
         struct UiRect {
@@ -851,7 +984,8 @@ class Engine::Impl {
         void recordOitComposite(
             VkCommandBuffer commandBuffer,
             uint32_t imageIndex,
-            const std::vector<UiRect>& uiRects
+            const std::vector<UiRect>& uiRects,
+            bool drawOit = true
         );
         void createUiPipeline();
         void drawUiRects(VkCommandBuffer commandBuffer, const std::vector<UiRect>& uiRects);
@@ -886,6 +1020,22 @@ class Engine::Impl {
             const std::vector<CameraView>& cameras,
             const std::vector<UiRect>& uiRects
         );
+        bool mappingGraphUsesImageTools() const;
+        void createImageGraphPipelines();
+        void destroyImageGraphPipelines();
+        void destroyImageGraphPlanResources();
+        bool ensureImageGraphResources(
+            const std::vector<CameraView>& cameras,
+            const std::vector<CanvasView>& canvases
+        );
+        void recordImageGraphCommandBuffer(
+            VkCommandBuffer commandBuffer,
+            uint32_t imageIndex,
+            const std::vector<RenderItem>& items,
+            const std::vector<CameraView>& cameras,
+            const std::vector<CanvasView>& canvases,
+            const std::vector<UiRect>& uiRects
+        );
         void collectRenderItems(
             BasicObject* object,
             const glm::mat4& parentMatrix,
@@ -917,6 +1067,8 @@ class Engine::Impl {
         std::function<void(VkCommandBuffer)> uiOverlay_;
         bool paused_ = false;
         glm::vec4 contentViewport_ = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
+        PipelineMappingGraph pipelineMappingGraph_;
+        std::string imageAssetRoot_;
         BasicObject* rootObject_ = nullptr;
         BasicObject2D* root2D_ = nullptr;
         BasicObject* previewCamera_ = nullptr;
@@ -983,6 +1135,7 @@ class Engine::Impl {
         VkDeviceSize skinPaletteCapacity_ = 0;
         VkDeviceSize skinPaletteAlignment_ = 1;
         VkDeviceSize maxStorageBufferRange_ = 0;
+        uint32_t maxImageDimension2D_ = 16384;
         std::vector<VkDescriptorPool> skinDescriptorPools_;
         uint32_t skinDescriptorCapacity_ = 0;
 
@@ -1021,6 +1174,19 @@ class Engine::Impl {
         VkDescriptorPool oitCompositePool_ = VK_NULL_HANDLE;
         VkDescriptorSet oitCompositeSet_ = VK_NULL_HANDLE;
         VkPipelineLayout oitCompositePipelineLayout_ = VK_NULL_HANDLE;
+
+        VkRenderPass imageToolRenderPass_ = VK_NULL_HANDLE;
+        VkDescriptorSetLayout imageOpDescriptorSetLayout_ = VK_NULL_HANDLE;
+        VkPipelineLayout imageOpPipelineLayout_ = VK_NULL_HANDLE;
+        VkPipeline imageToolPipeline_ = VK_NULL_HANDLE;
+        VkPipeline canvasDisplayPipeline_ = VK_NULL_HANDLE;
+        std::vector<ImageGraphCameraTarget> imageGraphCameraTargets_;
+        std::vector<ImageGraphOutput> imageGraphOutputs_;
+        std::vector<ImageGraphOperation> imageGraphOperations_;
+        std::vector<ImageGraphCanvasDraw> imageGraphCanvasDraws_;
+        VkDescriptorPool imageGraphDescriptorPool_ = VK_NULL_HANDLE;
+        std::string imageGraphSignature_;
+        bool imageGraphPlanReady_ = false;
 
         enum class RenderMode {
             Raster,
@@ -1561,6 +1727,20 @@ void Engine::setContentViewport(
     }
 }
 
+void Engine::setPipelineMappingGraph(const PipelineMappingGraph& graph){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->setPipelineMappingGraph(graph);
+    }
+}
+
+void Engine::setImageAssetRoot(const std::string& root){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->setImageAssetRoot(root);
+    }
+}
+
 bool Engine::rayTracingAvailable() const{
     return impl != nullptr && impl->rayTracingAvailable();
 }
@@ -1863,6 +2043,7 @@ void Engine::Impl::initVulkan(){
         static_cast<VkDeviceSize>(deviceProperties.limits.minStorageBufferOffsetAlignment)
     );
     maxStorageBufferRange_ = deviceProperties.limits.maxStorageBufferRange;
+    maxImageDimension2D_ = deviceProperties.limits.maxImageDimension2D;
 
     loadShaderConfigs();
     resolveSceneShaders(rootObject_);
@@ -1878,6 +2059,7 @@ void Engine::Impl::initVulkan(){
     createDepthResources();
     createFramebuffers();
     createOitResources();
+    createImageGraphPipelines();
     createRayTracingResources();
     createFrameUniformBuffers();
     createDescriptorPool();
@@ -3491,6 +3673,7 @@ void Engine::Impl::reloadSceneAssets(){
     }
 
     vkDeviceWaitIdle(device_);
+    destroyImageGraphPlanResources();
     destroyMeshCache();
     destroySkinResources();
     animationRuntime_.clear();
@@ -5364,7 +5547,8 @@ void Engine::Impl::recordOitPass(
 void Engine::Impl::recordOitComposite(
     VkCommandBuffer commandBuffer,
     uint32_t imageIndex,
-    const std::vector<UiRect>& uiRects
+    const std::vector<UiRect>& uiRects,
+    bool drawOit
 ){
     VkClearValue clearValue{};
     clearValue.depthStencil.depth = 1.0f;
@@ -5390,18 +5574,24 @@ void Engine::Impl::recordOitComposite(
     scissor.extent = swapchainExtent_;
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, oitCompositePipeline_);
-    vkCmdBindDescriptorSets(
-        commandBuffer,
-        VK_PIPELINE_BIND_POINT_GRAPHICS,
-        oitCompositePipelineLayout_,
-        0,
-        1,
-        &oitCompositeSet_,
-        0,
-        nullptr
-    );
-    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    if(drawOit){
+        vkCmdBindPipeline(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            oitCompositePipeline_
+        );
+        vkCmdBindDescriptorSets(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            oitCompositePipelineLayout_,
+            0,
+            1,
+            &oitCompositeSet_,
+            0,
+            nullptr
+        );
+        vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    }
     drawUiRects(commandBuffer, uiRects);
     if(uiOverlay_){
         uiOverlay_(commandBuffer);
@@ -6024,6 +6214,7 @@ void Engine::Impl::recreateSwapchain(){
     destroySyncObjects();
     destroyRayTracingResources();
     destroyOitResources();
+    destroyImageGraphPlanResources();
     cleanupSwapchain();
     createSwapchain();
     createImageViews();
@@ -6076,6 +6267,1527 @@ void Engine::Impl::cleanupSwapchain(){
     swapchainImages_.clear();
 }
 
+void Engine::Impl::createImageGraphPipelines(){
+    if(imageOpPipelineLayout_ != VK_NULL_HANDLE){
+        return;
+    }
+
+    VkDescriptorSetLayoutBinding bindings[2]{};
+    for(uint32_t index = 0; index < 2; ++index){
+        bindings[index].binding = index;
+        bindings[index].descriptorType =
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[index].descriptorCount = 1;
+        bindings[index].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+
+    VkDescriptorSetLayoutCreateInfo setLayoutInfo{};
+    setLayoutInfo.sType =
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    setLayoutInfo.bindingCount = 2;
+    setLayoutInfo.pBindings = bindings;
+    checkVk(
+        vkCreateDescriptorSetLayout(
+            device_,
+            &setLayoutInfo,
+            nullptr,
+            &imageOpDescriptorSetLayout_
+        ),
+        "vkCreateDescriptorSetLayout(image op)"
+    );
+
+    VkPushConstantRange pushRange{};
+    pushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    pushRange.offset = 0;
+    pushRange.size = sizeof(ImageOpPushConstants);
+
+    VkPipelineLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.setLayoutCount = 1;
+    layoutInfo.pSetLayouts = &imageOpDescriptorSetLayout_;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &pushRange;
+    checkVk(
+        vkCreatePipelineLayout(
+            device_,
+            &layoutInfo,
+            nullptr,
+            &imageOpPipelineLayout_
+        ),
+        "vkCreatePipelineLayout(image op)"
+    );
+
+    VkAttachmentDescription colorAttachment{};
+    colorAttachment.format = swapchainFormat_;
+    colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    colorAttachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentReference colorReference{};
+    colorReference.attachment = 0;
+    colorReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &colorReference;
+
+    VkSubpassDependency dependency{};
+    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependency.dstSubpass = 0;
+    dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.srcAccessMask = 0;
+    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    VkRenderPassCreateInfo renderPassInfo{};
+    renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    renderPassInfo.attachmentCount = 1;
+    renderPassInfo.pAttachments = &colorAttachment;
+    renderPassInfo.subpassCount = 1;
+    renderPassInfo.pSubpasses = &subpass;
+    renderPassInfo.dependencyCount = 1;
+    renderPassInfo.pDependencies = &dependency;
+    checkVk(
+        vkCreateRenderPass(
+            device_,
+            &renderPassInfo,
+            nullptr,
+            &imageToolRenderPass_
+        ),
+        "vkCreateRenderPass(image tool)"
+    );
+
+    const VkShaderModule vertexShader = createShaderModule(
+        engine_image_shaders::kImageOpVertexSpirv,
+        sizeof(engine_image_shaders::kImageOpVertexSpirv) /
+            sizeof(engine_image_shaders::kImageOpVertexSpirv[0])
+    );
+    const VkShaderModule fragmentShader = createShaderModule(
+        engine_image_shaders::kImageOpFragmentSpirv,
+        sizeof(engine_image_shaders::kImageOpFragmentSpirv) /
+            sizeof(engine_image_shaders::kImageOpFragmentSpirv[0])
+    );
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType =
+        VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexShader;
+    stages[0].pName = "main";
+    stages[1].sType =
+        VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentShader;
+    stages[1].pName = "main";
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rasterization{};
+    rasterization.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterization.cullMode = VK_CULL_MODE_NONE;
+    rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterization.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo multisampling{};
+    multisampling.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo depthStencil{};
+    depthStencil.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_FALSE;
+    depthStencil.depthWriteEnable = VK_FALSE;
+
+    VkPipelineColorBlendAttachmentState blendAttachment{};
+    blendAttachment.blendEnable = VK_FALSE;
+    blendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+    VkPipelineColorBlendStateCreateInfo colorBlending{};
+    colorBlending.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    colorBlending.attachmentCount = 1;
+    colorBlending.pAttachments = &blendAttachment;
+
+    const VkDynamicState dynamicStates[] = {
+        VK_DYNAMIC_STATE_VIEWPORT,
+        VK_DYNAMIC_STATE_SCISSOR
+    };
+    VkPipelineDynamicStateCreateInfo dynamicState{};
+    dynamicState.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamicState.dynamicStateCount = 2;
+    dynamicState.pDynamicStates = dynamicStates;
+
+    const auto createPipeline = [&](VkRenderPass renderPass) -> VkPipeline{
+        VkGraphicsPipelineCreateInfo pipelineInfo{};
+        pipelineInfo.sType =
+            VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = stages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &inputAssembly;
+        pipelineInfo.pViewportState = &viewportState;
+        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pMultisampleState = &multisampling;
+        pipelineInfo.pDepthStencilState = &depthStencil;
+        pipelineInfo.pColorBlendState = &colorBlending;
+        pipelineInfo.pDynamicState = &dynamicState;
+        pipelineInfo.layout = imageOpPipelineLayout_;
+        pipelineInfo.renderPass = renderPass;
+        pipelineInfo.subpass = 0;
+
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        checkVk(
+            vkCreateGraphicsPipelines(
+                device_,
+                VK_NULL_HANDLE,
+                1,
+                &pipelineInfo,
+                nullptr,
+                &pipeline
+            ),
+            "vkCreateGraphicsPipelines(image op)"
+        );
+        return pipeline;
+    };
+
+    imageToolPipeline_ = createPipeline(imageToolRenderPass_);
+    canvasDisplayPipeline_ = createPipeline(renderPass_);
+
+    vkDestroyShaderModule(device_, vertexShader, nullptr);
+    vkDestroyShaderModule(device_, fragmentShader, nullptr);
+}
+
+void Engine::Impl::destroyImageGraphPipelines(){
+    if(device_ == VK_NULL_HANDLE){
+        return;
+    }
+    if(imageToolPipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, imageToolPipeline_, nullptr);
+        imageToolPipeline_ = VK_NULL_HANDLE;
+    }
+    if(canvasDisplayPipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, canvasDisplayPipeline_, nullptr);
+        canvasDisplayPipeline_ = VK_NULL_HANDLE;
+    }
+    if(imageOpPipelineLayout_ != VK_NULL_HANDLE){
+        vkDestroyPipelineLayout(device_, imageOpPipelineLayout_, nullptr);
+        imageOpPipelineLayout_ = VK_NULL_HANDLE;
+    }
+    if(imageOpDescriptorSetLayout_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorSetLayout(
+            device_,
+            imageOpDescriptorSetLayout_,
+            nullptr
+        );
+        imageOpDescriptorSetLayout_ = VK_NULL_HANDLE;
+    }
+    if(imageToolRenderPass_ != VK_NULL_HANDLE){
+        vkDestroyRenderPass(device_, imageToolRenderPass_, nullptr);
+        imageToolRenderPass_ = VK_NULL_HANDLE;
+    }
+}
+
+bool Engine::Impl::mappingGraphUsesImageTools() const{
+    return ::mappingGraphUsesImageTools(pipelineMappingGraph_);
+}
+
+void Engine::Impl::destroyImageGraphPlanResources(){
+    if(device_ == VK_NULL_HANDLE){
+        imageGraphCameraTargets_.clear();
+        imageGraphOutputs_.clear();
+        imageGraphOperations_.clear();
+        imageGraphCanvasDraws_.clear();
+        imageGraphDescriptorPool_ = VK_NULL_HANDLE;
+        imageGraphSignature_.clear();
+        imageGraphPlanReady_ = false;
+        return;
+    }
+
+    if(imageGraphDescriptorPool_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorPool(
+            device_,
+            imageGraphDescriptorPool_,
+            nullptr
+        );
+        imageGraphDescriptorPool_ = VK_NULL_HANDLE;
+    }
+
+    for(ImageGraphOutput& output : imageGraphOutputs_){
+        if(output.cameraIndex >= 0){
+            continue;
+        }
+        if(output.framebuffer != VK_NULL_HANDLE){
+            vkDestroyFramebuffer(device_, output.framebuffer, nullptr);
+        }
+        if(output.imageView != VK_NULL_HANDLE){
+            vkDestroyImageView(device_, output.imageView, nullptr);
+        }
+        if(output.image != VK_NULL_HANDLE){
+            vkDestroyImage(device_, output.image, nullptr);
+        }
+        if(output.imageMemory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, output.imageMemory, nullptr);
+        }
+    }
+    imageGraphOutputs_.clear();
+
+    for(ImageGraphCameraTarget& target : imageGraphCameraTargets_){
+        if(target.framebuffer != VK_NULL_HANDLE){
+            vkDestroyFramebuffer(device_, target.framebuffer, nullptr);
+        }
+        if(target.depthView != VK_NULL_HANDLE){
+            vkDestroyImageView(device_, target.depthView, nullptr);
+        }
+        if(target.depthImage != VK_NULL_HANDLE){
+            vkDestroyImage(device_, target.depthImage, nullptr);
+        }
+        if(target.depthMemory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, target.depthMemory, nullptr);
+        }
+        if(target.imageView != VK_NULL_HANDLE){
+            vkDestroyImageView(device_, target.imageView, nullptr);
+        }
+        if(target.image != VK_NULL_HANDLE){
+            vkDestroyImage(device_, target.image, nullptr);
+        }
+        if(target.imageMemory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, target.imageMemory, nullptr);
+        }
+    }
+    imageGraphCameraTargets_.clear();
+    imageGraphOperations_.clear();
+    imageGraphCanvasDraws_.clear();
+    imageGraphSignature_.clear();
+    imageGraphPlanReady_ = false;
+}
+
+bool Engine::Impl::ensureImageGraphResources(
+    const std::vector<CameraView>& cameras,
+    const std::vector<CanvasView>& canvases
+){
+    const PipelineMappingGraph& graph = pipelineMappingGraph_;
+    const std::size_t nodeCount = graph.nodes.size();
+    const auto cameraPixelSize = [&](const CameraView& camera){
+        int width = camera.targetWidth;
+        int height = camera.targetHeight;
+        if(width <= 0 || height <= 0){
+            width = static_cast<int>(std::lround(
+                camera.viewport.z *
+                static_cast<float>(swapchainExtent_.width)
+            ));
+            height = static_cast<int>(std::lround(
+                camera.viewport.w *
+                static_cast<float>(swapchainExtent_.height)
+            ));
+        }
+        if(width <= 0){
+            width = static_cast<int>(swapchainExtent_.width);
+        }
+        if(height <= 0){
+            height = static_cast<int>(swapchainExtent_.height);
+        }
+        const int limit = std::max(1, static_cast<int>(maxImageDimension2D_));
+        return std::pair<uint32_t, uint32_t>{
+            static_cast<uint32_t>(std::clamp(width, 1, limit)),
+            static_cast<uint32_t>(std::clamp(height, 1, limit))
+        };
+    };
+    const auto canvasPixelSize = [&](const CanvasView& canvas){
+        const int limit = std::max(1, static_cast<int>(maxImageDimension2D_));
+        const int width = static_cast<int>(std::lround(
+            canvas.rect.z * static_cast<float>(swapchainExtent_.width)
+        ));
+        const int height = static_cast<int>(std::lround(
+            canvas.rect.w * static_cast<float>(swapchainExtent_.height)
+        ));
+        return std::pair<uint32_t, uint32_t>{
+            static_cast<uint32_t>(std::clamp(width, 1, limit)),
+            static_cast<uint32_t>(std::clamp(height, 1, limit))
+        };
+    };
+
+    std::ostringstream signature;
+    signature << swapchainExtent_.width << 'x' << swapchainExtent_.height
+              << '|' << nodeCount << '|';
+    for(std::size_t index = 0; index < nodeCount; ++index){
+        const PipelineMappingNode& node = graph.nodes[index];
+        signature << static_cast<int>(effectiveMappingNodeKind(node)) << ':'
+                  << reinterpret_cast<std::uintptr_t>(node.object3D) << ':'
+                  << reinterpret_cast<std::uintptr_t>(node.object2D) << ':'
+                  << node.value << ':' << node.image.size() << ':' << node.image
+                  << ';';
+    }
+    for(const PipelineMappingLink& link : graph.links){
+        signature << link.from << '>' << link.to << ':'
+                  << (link.kind == PipelineMappingPortKind::Image ? 'i' : 'n')
+                  << (link.dynamic ? 'd' : 's')
+                  << link.fromPort << ':' << link.toPort << ';';
+    }
+    signature << "|order:";
+    for(const int nodeIndex : graph.order){
+        signature << nodeIndex << ',';
+    }
+    signature << "|cameras:";
+    for(const CameraView& camera : cameras){
+        const auto size = cameraPixelSize(camera);
+        signature << reinterpret_cast<std::uintptr_t>(camera.object) << '='
+                  << camera.targetWidth << 'x' << camera.targetHeight << '@'
+                  << size.first << 'x' << size.second
+                  << ';';
+    }
+    signature << "|canvases:";
+    for(const CanvasView& canvas : canvases){
+        const auto size = canvasPixelSize(canvas);
+        signature << reinterpret_cast<std::uintptr_t>(canvas.canvasObject) << ':'
+                  << reinterpret_cast<std::uintptr_t>(canvas.camera) << '@'
+                  << size.first << 'x' << size.second << ';';
+    }
+    if(imageGraphPlanReady_ &&
+       imageGraphSignature_ == signature.str()){
+        return true;
+    }
+
+    vkDeviceWaitIdle(device_);
+    destroyImageGraphPlanResources();
+
+    std::unordered_map<BasicObject2D*, int> canvasViewByObject;
+    std::unordered_map<BasicObject*, int> cameraViewByObject;
+    for(std::size_t index = 0; index < canvases.size(); ++index){
+        if(canvases[index].canvasObject != nullptr){
+            canvasViewByObject[canvases[index].canvasObject] =
+                static_cast<int>(index);
+        }
+    }
+    for(std::size_t index = 0; index < cameras.size(); ++index){
+        if(cameras[index].object != nullptr){
+            cameraViewByObject[cameras[index].object] =
+                static_cast<int>(index);
+        }
+    }
+
+    std::vector<int> cameraNodeIndexByView(cameras.size(), -1);
+    std::unordered_map<BasicObject2D*, int> canvasNodeByObject;
+    std::vector<std::pair<uint32_t, uint32_t>> canvasNodeSizes(
+        nodeCount,
+        {0, 0}
+    );
+    for(std::size_t index = 0; index < nodeCount; ++index){
+        const PipelineMappingNode& node = graph.nodes[index];
+        const PipelineMappingNodeKind kind = effectiveMappingNodeKind(node);
+        if(kind == PipelineMappingNodeKind::Camera &&
+           node.object3D != nullptr){
+            const auto cameraIt = cameraViewByObject.find(node.object3D);
+            if(cameraIt != cameraViewByObject.end() &&
+               cameraNodeIndexByView[static_cast<std::size_t>(cameraIt->second)] < 0){
+                cameraNodeIndexByView[
+                    static_cast<std::size_t>(cameraIt->second)
+                ] = static_cast<int>(index);
+            }
+        }else if(kind == PipelineMappingNodeKind::Canvas &&
+                 node.object2D != nullptr){
+            canvasNodeByObject[node.object2D] = static_cast<int>(index);
+            const auto viewIt = canvasViewByObject.find(node.object2D);
+            if(viewIt != canvasViewByObject.end()){
+                canvasNodeSizes[index] = canvasPixelSize(
+                    canvases[static_cast<std::size_t>(viewIt->second)]
+                );
+            }
+        }
+    }
+
+    std::vector<std::vector<int>> outgoing(nodeCount);
+    for(std::size_t linkIndex = 0; linkIndex < graph.links.size(); ++linkIndex){
+        const PipelineMappingLink& link = graph.links[linkIndex];
+        if(link.kind != PipelineMappingPortKind::Image ||
+           link.from < 0 || link.to < 0 ||
+           static_cast<std::size_t>(link.from) >= nodeCount ||
+           static_cast<std::size_t>(link.to) >= nodeCount){
+            continue;
+        }
+        if(link.dynamic){
+            outgoing[static_cast<std::size_t>(link.from)].push_back(
+                static_cast<int>(linkIndex)
+            );
+        }
+    }
+
+    std::function<bool(int, const std::string&, std::unordered_set<int>&,
+                       uint32_t&, uint32_t&)> findSink;
+    findSink = [&](int nodeIndex, const std::string& port,
+                   std::unordered_set<int>& visited,
+                   uint32_t& width, uint32_t& height) -> bool{
+        if(nodeIndex < 0 || static_cast<std::size_t>(nodeIndex) >= nodeCount){
+            return false;
+        }
+        for(const int linkIndex : outgoing[static_cast<std::size_t>(nodeIndex)]){
+            const PipelineMappingLink& link = graph.links[
+                static_cast<std::size_t>(linkIndex)
+            ];
+            if(link.fromPort != port){
+                continue;
+            }
+            const int targetIndex = link.to;
+            if(targetIndex < 0 ||
+               static_cast<std::size_t>(targetIndex) >= nodeCount){
+                continue;
+            }
+            const PipelineMappingNodeKind targetKind =
+                effectiveMappingNodeKind(
+                    graph.nodes[static_cast<std::size_t>(targetIndex)]
+                );
+            if(targetKind == PipelineMappingNodeKind::Canvas){
+                const auto& size =
+                    canvasNodeSizes[static_cast<std::size_t>(targetIndex)];
+                if(size.first > 0 && size.second > 0){
+                    width = size.first;
+                    height = size.second;
+                    return true;
+                }
+                continue;
+            }
+            if(!visited.insert(targetIndex).second){
+                continue;
+            }
+            std::vector<std::string> outputPorts;
+            appendImageOutputPorts(targetKind, outputPorts);
+            for(const std::string& outputPort : outputPorts){
+                if(findSink(
+                       targetIndex,
+                       outputPort,
+                       visited,
+                       width,
+                       height
+                   )){
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    const VkImageView whiteView = albedoTextures_.empty()
+        ? VK_NULL_HANDLE
+        : albedoTextures_[0].view;
+
+    const auto createColorTarget = [&](
+        uint32_t width,
+        uint32_t height,
+        VkImage& image,
+        VkDeviceMemory& memory,
+        VkImageView& view
+    ){
+        VkImageCreateInfo imageInfo{};
+        imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        imageInfo.imageType = VK_IMAGE_TYPE_2D;
+        imageInfo.format = swapchainFormat_;
+        imageInfo.extent = {width, height, 1};
+        imageInfo.mipLevels = 1;
+        imageInfo.arrayLayers = 1;
+        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+        imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.usage =
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+            VK_IMAGE_USAGE_SAMPLED_BIT;
+        imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        checkVk(
+            vkCreateImage(device_, &imageInfo, nullptr, &image),
+            "vkCreateImage(image graph)"
+        );
+        VkMemoryRequirements requirements{};
+        vkGetImageMemoryRequirements(device_, image, &requirements);
+        VkMemoryAllocateInfo allocateInfo{};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocateInfo.allocationSize = requirements.size;
+        allocateInfo.memoryTypeIndex = findMemoryType(
+            requirements.memoryTypeBits,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+        );
+        checkVk(
+            vkAllocateMemory(device_, &allocateInfo, nullptr, &memory),
+            "vkAllocateMemory(image graph)"
+        );
+        checkVk(
+            vkBindImageMemory(device_, image, memory, 0),
+            "vkBindImageMemory(image graph)"
+        );
+        VkImageViewCreateInfo viewInfo{};
+        viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        viewInfo.image = image;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = swapchainFormat_;
+        viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.layerCount = 1;
+        checkVk(
+            vkCreateImageView(device_, &viewInfo, nullptr, &view),
+            "vkCreateImageView(image graph)"
+        );
+    };
+
+    const auto createDepthTarget = [&](
+        ImageGraphCameraTarget& target
+    ){
+        VkImageCreateInfo imageInfo{};
+        imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        imageInfo.imageType = VK_IMAGE_TYPE_2D;
+        imageInfo.format = depthFormat_;
+        imageInfo.extent = {target.width, target.height, 1};
+        imageInfo.mipLevels = 1;
+        imageInfo.arrayLayers = 1;
+        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+        imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+        imageInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        checkVk(
+            vkCreateImage(device_, &imageInfo, nullptr, &target.depthImage),
+            "vkCreateImage(image graph depth)"
+        );
+        VkMemoryRequirements requirements{};
+        vkGetImageMemoryRequirements(device_, target.depthImage, &requirements);
+        VkMemoryAllocateInfo allocateInfo{};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocateInfo.allocationSize = requirements.size;
+        allocateInfo.memoryTypeIndex = findMemoryType(
+            requirements.memoryTypeBits,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+        );
+        checkVk(
+            vkAllocateMemory(device_, &allocateInfo, nullptr, &target.depthMemory),
+            "vkAllocateMemory(image graph depth)"
+        );
+        checkVk(
+            vkBindImageMemory(
+                device_,
+                target.depthImage,
+                target.depthMemory,
+                0
+            ),
+            "vkBindImageMemory(image graph depth)"
+        );
+        VkImageViewCreateInfo viewInfo{};
+        viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        viewInfo.image = target.depthImage;
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = depthFormat_;
+        viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        if(hasStencilComponent(depthFormat_)){
+            viewInfo.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+        }
+        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.layerCount = 1;
+        checkVk(
+            vkCreateImageView(device_, &viewInfo, nullptr, &target.depthView),
+            "vkCreateImageView(image graph depth)"
+        );
+    };
+
+    const auto createFramebuffer = [&](
+        VkRenderPass renderPass,
+        VkImageView colorView,
+        VkImageView depthView,
+        uint32_t width,
+        uint32_t height,
+        VkFramebuffer& framebuffer
+    ){
+        VkImageView attachments[2] = {colorView, depthView};
+        VkFramebufferCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+        info.renderPass = renderPass;
+        info.attachmentCount = depthView != VK_NULL_HANDLE ? 2 : 1;
+        info.pAttachments = attachments;
+        info.width = width;
+        info.height = height;
+        info.layers = 1;
+        checkVk(
+            vkCreateFramebuffer(device_, &info, nullptr, &framebuffer),
+            "vkCreateFramebuffer(image graph)"
+        );
+    };
+
+    imageGraphCameraTargets_.reserve(cameras.size());
+    for(const CameraView& camera : cameras){
+        const auto size = cameraPixelSize(camera);
+        ImageGraphCameraTarget target;
+        target.width = size.first;
+        target.height = size.second;
+        createColorTarget(
+            target.width,
+            target.height,
+            target.image,
+            target.imageMemory,
+            target.imageView
+        );
+        createDepthTarget(target);
+        createFramebuffer(
+            renderPass_,
+            target.imageView,
+            target.depthView,
+            target.width,
+            target.height,
+            target.framebuffer
+        );
+        imageGraphCameraTargets_.push_back(std::move(target));
+    }
+
+    for(std::size_t cameraIndex = 0; cameraIndex < cameras.size(); ++cameraIndex){
+        const ImageGraphCameraTarget& target =
+            imageGraphCameraTargets_[cameraIndex];
+        ImageGraphOutput output;
+        output.nodeIndex = cameraNodeIndexByView[cameraIndex];
+        output.cameraIndex = static_cast<int>(cameraIndex);
+        output.port = "image";
+        output.width = target.width;
+        output.height = target.height;
+        output.imageView = target.imageView;
+        imageGraphOutputs_.push_back(std::move(output));
+    }
+
+    for(std::size_t nodeIndex = 0; nodeIndex < nodeCount; ++nodeIndex){
+        const PipelineMappingNode& node = graph.nodes[nodeIndex];
+        const PipelineMappingNodeKind kind = effectiveMappingNodeKind(node);
+        if(kind == PipelineMappingNodeKind::Camera ||
+           kind == PipelineMappingNodeKind::Canvas ||
+           kind == PipelineMappingNodeKind::ValueSource){
+            continue;
+        }
+        std::vector<std::string> outputPorts;
+        appendImageOutputPorts(kind, outputPorts);
+        for(const std::string& port : outputPorts){
+            uint32_t width = 0;
+            uint32_t height = 0;
+            std::unordered_set<int> visited;
+            if(!findSink(
+                   static_cast<int>(nodeIndex),
+                   port,
+                   visited,
+                   width,
+                   height
+               )){
+                continue;
+            }
+            ImageGraphOutput output;
+            output.nodeIndex = static_cast<int>(nodeIndex);
+            output.port = port;
+            output.width = width;
+            output.height = height;
+            createColorTarget(
+                width,
+                height,
+                output.image,
+                output.imageMemory,
+                output.imageView
+            );
+            createFramebuffer(
+                imageToolRenderPass_,
+                output.imageView,
+                VK_NULL_HANDLE,
+                width,
+                height,
+                output.framebuffer
+            );
+            imageGraphOutputs_.push_back(std::move(output));
+        }
+    }
+
+    const auto findOutputByNodePort = [&](
+        int nodeIndex,
+        const std::string& port
+    ) -> int{
+        for(std::size_t index = 0; index < imageGraphOutputs_.size(); ++index){
+            if(imageGraphOutputs_[index].nodeIndex == nodeIndex &&
+               imageGraphOutputs_[index].port == port){
+                return static_cast<int>(index);
+            }
+        }
+        return -1;
+    };
+    const auto findCameraOutput = [&](int cameraIndex) -> int{
+        for(std::size_t index = 0; index < imageGraphOutputs_.size(); ++index){
+            if(imageGraphOutputs_[index].cameraIndex == cameraIndex &&
+               imageGraphOutputs_[index].port == "image"){
+                return static_cast<int>(index);
+            }
+        }
+        return -1;
+    };
+
+    struct PendingCanvas {
+        int canvasIndex = -1;
+        int outputIndex = -1;
+    };
+    std::vector<PendingCanvas> pendingCanvases;
+    for(std::size_t canvasIndex = 0; canvasIndex < canvases.size(); ++canvasIndex){
+        const CanvasView& canvas = canvases[canvasIndex];
+        int outputIndex = -1;
+        const auto canvasNodeIt =
+            canvas.canvasObject != nullptr
+                ? canvasNodeByObject.find(canvas.canvasObject)
+                : canvasNodeByObject.end();
+        if(canvasNodeIt != canvasNodeByObject.end()){
+            const int canvasNodeIndex = canvasNodeIt->second;
+            for(const PipelineMappingLink& link : graph.links){
+                if(!link.dynamic ||
+                   link.kind != PipelineMappingPortKind::Image ||
+                   link.to != canvasNodeIndex ||
+                   link.toPort != "image"){
+                    continue;
+                }
+                outputIndex = findOutputByNodePort(
+                    link.from,
+                    link.fromPort
+                );
+                if(outputIndex >= 0){
+                    break;
+                }
+            }
+        }else if(canvas.camera != nullptr){
+            const auto cameraIt = cameraViewByObject.find(canvas.camera);
+            if(cameraIt != cameraViewByObject.end()){
+                outputIndex = findCameraOutput(cameraIt->second);
+            }
+        }
+        if(outputIndex >= 0){
+            pendingCanvases.push_back({
+                static_cast<int>(canvasIndex),
+                outputIndex
+            });
+        }
+    }
+
+    std::vector<int> operationNodeIndices;
+    for(std::size_t nodeIndex = 0; nodeIndex < nodeCount; ++nodeIndex){
+        const PipelineMappingNode& node = graph.nodes[nodeIndex];
+        const PipelineMappingNodeKind kind = effectiveMappingNodeKind(node);
+        if(!isImageToolNodeKind(kind)){
+            continue;
+        }
+        bool hasOutput = false;
+        for(const ImageGraphOutput& output : imageGraphOutputs_){
+            if(output.nodeIndex == static_cast<int>(nodeIndex)){
+                hasOutput = true;
+                break;
+            }
+        }
+        if(hasOutput){
+            operationNodeIndices.push_back(static_cast<int>(nodeIndex));
+        }
+    }
+
+    std::unordered_map<int, VkImageView> imageSourceViews;
+    for(const int nodeIndex : operationNodeIndices){
+        const PipelineMappingNode& node =
+            graph.nodes[static_cast<std::size_t>(nodeIndex)];
+        if(effectiveMappingNodeKind(node) !=
+           PipelineMappingNodeKind::ImageSource){
+            continue;
+        }
+        if(node.image.empty() || !albedoTextures_.size()){
+            imageSourceViews[nodeIndex] = whiteView;
+            continue;
+        }
+        std::filesystem::path file = std::filesystem::u8path(node.image);
+        bool found = false;
+        if(file.is_absolute()){
+            std::error_code error;
+            found = std::filesystem::is_regular_file(file, error);
+        }
+        if(!found && !imageAssetRoot_.empty() && !file.is_absolute()){
+            std::error_code error;
+            const std::filesystem::path root =
+                std::filesystem::u8path(imageAssetRoot_);
+            const std::filesystem::path candidates[] = {
+                root / "Assets" / "Images" / file,
+                root / "assets" / "images" / file
+            };
+            for(const std::filesystem::path& candidate : candidates){
+                if(std::filesystem::is_regular_file(candidate, error)){
+                    file = candidate;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if(!found && !file.is_absolute()){
+            std::error_code error;
+            std::filesystem::path directory =
+                std::filesystem::current_path(error);
+            for(int depth = 0; depth < 6 && !error; ++depth){
+                const std::filesystem::path candidates[] = {
+                    directory / file,
+                    directory / "Assets" / "Images" / file,
+                    directory / "assets" / "images" / file
+                };
+                for(const std::filesystem::path& candidate : candidates){
+                    if(std::filesystem::is_regular_file(candidate, error)){
+                        file = candidate;
+                        found = true;
+                        break;
+                    }
+                }
+                if(found || !directory.has_parent_path()){
+                    break;
+                }
+                directory = directory.parent_path();
+            }
+        }
+        if(!found){
+            std::fprintf(
+                stderr,
+                "[engine] pipeline image not found: %s\n",
+                node.image.c_str()
+            );
+            imageSourceViews[nodeIndex] = whiteView;
+            continue;
+        }
+        std::ifstream input(file, std::ios::binary);
+        if(!input){
+            imageSourceViews[nodeIndex] = whiteView;
+            continue;
+        }
+        const std::vector<char> bytes{
+            std::istreambuf_iterator<char>(input),
+            std::istreambuf_iterator<char>()
+        };
+        const uint32_t textureIndex = loadTextureData(
+            reinterpret_cast<const uint8_t*>(bytes.data()),
+            bytes.size(),
+            "pipeline-image:" + file.u8string(),
+            TextureRole::Albedo
+        );
+        imageSourceViews[nodeIndex] =
+            textureIndex < albedoTextures_.size()
+                ? albedoTextures_[textureIndex].view
+                : whiteView;
+    }
+
+    const auto findInputView = [&](
+        int nodeIndex,
+        const std::string& port
+    ) -> VkImageView{
+        for(const PipelineMappingLink& link : graph.links){
+            if(!link.dynamic ||
+               link.kind != PipelineMappingPortKind::Image ||
+               link.to != nodeIndex ||
+               link.toPort != port){
+                continue;
+            }
+            const int outputIndex = findOutputByNodePort(
+                link.from,
+                link.fromPort
+            );
+            if(outputIndex >= 0){
+                return imageGraphOutputs_[
+                    static_cast<std::size_t>(outputIndex)
+                ].imageView;
+            }
+        }
+        return whiteView;
+    };
+
+    const uint32_t maxSets = static_cast<uint32_t>(
+        operationNodeIndices.size() + pendingCanvases.size()
+    );
+    if(maxSets > 0){
+        VkDescriptorPoolSize poolSize{};
+        poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        poolSize.descriptorCount = maxSets * 2;
+        VkDescriptorPoolCreateInfo poolInfo{};
+        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes = &poolSize;
+        poolInfo.maxSets = maxSets;
+        checkVk(
+            vkCreateDescriptorPool(
+                device_,
+                &poolInfo,
+                nullptr,
+                &imageGraphDescriptorPool_
+            ),
+            "vkCreateDescriptorPool(image graph)"
+        );
+
+        const auto allocateSet = [&]() -> VkDescriptorSet{
+            VkDescriptorSetAllocateInfo allocateInfo{};
+            allocateInfo.sType =
+                VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+            allocateInfo.descriptorPool = imageGraphDescriptorPool_;
+            allocateInfo.descriptorSetCount = 1;
+            allocateInfo.pSetLayouts = &imageOpDescriptorSetLayout_;
+            VkDescriptorSet set = VK_NULL_HANDLE;
+            checkVk(
+                vkAllocateDescriptorSets(device_, &allocateInfo, &set),
+                "vkAllocateDescriptorSets(image graph)"
+            );
+            return set;
+        };
+        const auto writeSet = [&](
+            VkDescriptorSet set,
+            VkImageView firstView,
+            VkImageView secondView
+        ){
+            VkDescriptorImageInfo imageInfos[2]{};
+            imageInfos[0].imageLayout =
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            imageInfos[0].imageView = firstView != VK_NULL_HANDLE
+                ? firstView
+                : whiteView;
+            imageInfos[0].sampler = textureSampler_;
+            imageInfos[1].imageLayout =
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            imageInfos[1].imageView = secondView != VK_NULL_HANDLE
+                ? secondView
+                : whiteView;
+            imageInfos[1].sampler = textureSampler_;
+
+            VkWriteDescriptorSet writes[2]{};
+            for(uint32_t index = 0; index < 2; ++index){
+                writes[index].sType =
+                    VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                writes[index].dstSet = set;
+                writes[index].dstBinding = index;
+                writes[index].descriptorType =
+                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                writes[index].descriptorCount = 1;
+                writes[index].pImageInfo = &imageInfos[index];
+            }
+            vkUpdateDescriptorSets(device_, 2, writes, 0, nullptr);
+        };
+
+        imageGraphOperations_.reserve(operationNodeIndices.size());
+        for(const int nodeIndex : operationNodeIndices){
+            const PipelineMappingNode& node =
+                graph.nodes[static_cast<std::size_t>(nodeIndex)];
+            const PipelineMappingNodeKind kind = effectiveMappingNodeKind(node);
+            VkImageView firstView = whiteView;
+            VkImageView secondView = whiteView;
+            if(kind == PipelineMappingNodeKind::Invert ||
+               kind == PipelineMappingNodeKind::Split ||
+               kind == PipelineMappingNodeKind::Copy){
+                firstView = findInputView(nodeIndex, "image");
+            }else if(kind == PipelineMappingNodeKind::Blend){
+                firstView = findInputView(nodeIndex, "imageA");
+                secondView = findInputView(nodeIndex, "imageB");
+            }else if(kind == PipelineMappingNodeKind::ImageSource){
+                const auto viewIt = imageSourceViews.find(nodeIndex);
+                if(viewIt != imageSourceViews.end()){
+                    firstView = viewIt->second;
+                }
+            }
+            ImageGraphOperation operation;
+            operation.nodeIndex = nodeIndex;
+            operation.descriptorSet = allocateSet();
+            writeSet(operation.descriptorSet, firstView, secondView);
+            imageGraphOperations_.push_back(operation);
+        }
+        imageGraphCanvasDraws_.reserve(pendingCanvases.size());
+        for(const PendingCanvas& pending : pendingCanvases){
+            const ImageGraphOutput& output =
+                imageGraphOutputs_[static_cast<std::size_t>(pending.outputIndex)];
+            ImageGraphCanvasDraw draw;
+            draw.canvasIndex = pending.canvasIndex;
+            draw.outputIndex = pending.outputIndex;
+            draw.descriptorSet = allocateSet();
+            writeSet(draw.descriptorSet, output.imageView, whiteView);
+            imageGraphCanvasDraws_.push_back(draw);
+        }
+    }
+
+    imageGraphSignature_ = signature.str();
+    imageGraphPlanReady_ = true;
+    return true;
+}
+
+void Engine::Impl::recordImageGraphCommandBuffer(
+    VkCommandBuffer commandBuffer,
+    uint32_t imageIndex,
+    const std::vector<RenderItem>& items,
+    const std::vector<CameraView>& cameras,
+    const std::vector<CanvasView>& canvases,
+    const std::vector<UiRect>& uiRects
+){
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    checkVk(
+        vkBeginCommandBuffer(commandBuffer, &beginInfo),
+        "vkBeginCommandBuffer"
+    );
+
+    const auto transitionColorToShaderRead = [&](VkImage image){
+        if(image == VK_NULL_HANDLE){
+            return;
+        }
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = image;
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.baseMipLevel = 0;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = 1;
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(
+            commandBuffer,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0,
+            0,
+            nullptr,
+            0,
+            nullptr,
+            1,
+            &barrier
+        );
+    };
+
+    VkClearValue clearValues[2]{};
+    clearValues[0].color.float32[0] = 0.04f;
+    clearValues[0].color.float32[1] = 0.05f;
+    clearValues[0].color.float32[2] = 0.08f;
+    clearValues[0].color.float32[3] = 1.0f;
+    clearValues[1].depthStencil.depth = 1.0f;
+    clearValues[1].depthStencil.stencil = 0;
+
+    // Render every camera image into its own offscreen texture. This path is
+    // used when the pipeline graph contains image tools.
+    for(std::size_t cameraIndex = 0;
+        cameraIndex < cameras.size() &&
+        cameraIndex < imageGraphCameraTargets_.size();
+        ++cameraIndex){
+        const ImageGraphCameraTarget& target =
+            imageGraphCameraTargets_[cameraIndex];
+        if(target.framebuffer == VK_NULL_HANDLE){
+            continue;
+        }
+
+        VkRenderPassBeginInfo renderPassInfo{};
+        renderPassInfo.sType =
+            VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        renderPassInfo.renderPass = renderPass_;
+        renderPassInfo.framebuffer = target.framebuffer;
+        renderPassInfo.renderArea.offset = {0, 0};
+        renderPassInfo.renderArea.extent = {
+            target.width,
+            target.height
+        };
+        renderPassInfo.clearValueCount = 2;
+        renderPassInfo.pClearValues = clearValues;
+        vkCmdBeginRenderPass(
+            commandBuffer,
+            &renderPassInfo,
+            VK_SUBPASS_CONTENTS_INLINE
+        );
+
+        VkViewport viewport{};
+        viewport.width = static_cast<float>(target.width);
+        viewport.height = static_cast<float>(target.height);
+        viewport.maxDepth = 1.0f;
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+
+        VkRect2D scissor{};
+        scissor.extent = {target.width, target.height};
+        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+        const uint32_t dynamicOffset = static_cast<uint32_t>(
+            cameraUniformStride_ * cameraIndex
+        );
+        vkCmdBindDescriptorSets(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipelineLayout_,
+            0,
+            1,
+            &descriptorSets_[currentFrame_],
+            1,
+            &dynamicOffset
+        );
+
+        for(const RenderItem& item : items){
+            const std::size_t shaderIndex = item.shaderIndex;
+            if(shaderIndex >= shaderPipelines_.size() ||
+               item.gpuMesh == nullptr ||
+               item.gpuMesh->subMeshes.empty()){
+                continue;
+            }
+
+            const bool skinned =
+                item.skinned &&
+                item.skinSet != VK_NULL_HANDLE &&
+                shaderIndex < skinnedShaderPipelines_.size() &&
+                skinnedShaderPipelines_[shaderIndex] != VK_NULL_HANDLE;
+            const VkPipeline pipeline = skinned
+                ? skinnedShaderPipelines_[shaderIndex]
+                : shaderPipelines_[shaderIndex];
+            if(pipeline == VK_NULL_HANDLE){
+                continue;
+            }
+
+            vkCmdBindPipeline(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                pipeline
+            );
+            const VkPipelineLayout drawLayout = skinned
+                ? skinnedPipelineLayout_
+                : pipelineLayout_;
+
+            if(skinned){
+                vkCmdBindDescriptorSets(
+                    commandBuffer,
+                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    skinnedPipelineLayout_,
+                    1,
+                    1,
+                    &item.skinSet,
+                    0,
+                    nullptr
+                );
+                const VkBuffer vertexBuffers[] = {
+                    item.gpuMesh->vertexBuffer,
+                    item.gpuMesh->rangeBuffer
+                };
+                const VkDeviceSize offsets[] = {0, 0};
+                vkCmdBindVertexBuffers(
+                    commandBuffer,
+                    0,
+                    2,
+                    vertexBuffers,
+                    offsets
+                );
+            }else{
+                const VkBuffer vertexBuffers[] = {
+                    item.gpuMesh->vertexBuffer
+                };
+                const VkDeviceSize offsets[] = {0};
+                vkCmdBindVertexBuffers(
+                    commandBuffer,
+                    0,
+                    1,
+                    vertexBuffers,
+                    offsets
+                );
+            }
+            vkCmdBindIndexBuffer(
+                commandBuffer,
+                item.gpuMesh->indexBuffer,
+                0,
+                VK_INDEX_TYPE_UINT32
+            );
+
+            for(const GpuSubMesh& subMesh : item.gpuMesh->subMeshes){
+                if(subMesh.indexCount == 0 || subMesh.transparent){
+                    continue;
+                }
+
+                PushConstants pushConstants{};
+                pushConstants.model = item.model;
+                pushConstants.color = subMesh.baseColor;
+                pushConstants.material = glm::ivec4(
+                    static_cast<int>(subMesh.albedoIndex),
+                    static_cast<int>(subMesh.normalIndex),
+                    static_cast<int>(subMesh.ormIndex),
+                    0
+                );
+                pushConstants.materialParams = glm::vec4(
+                    subMesh.metallic,
+                    subMesh.roughness,
+                    subMesh.normalScale,
+                    subMesh.alphaCutoff
+                );
+                pushConstants.reflectionColor = glm::vec4(
+                    subMesh.reflectionColor,
+                    1.0f
+                );
+                vkCmdPushConstants(
+                    commandBuffer,
+                    drawLayout,
+                    VK_SHADER_STAGE_VERTEX_BIT |
+                        VK_SHADER_STAGE_FRAGMENT_BIT,
+                    0,
+                    sizeof(PushConstants),
+                    &pushConstants
+                );
+                vkCmdDrawIndexed(
+                    commandBuffer,
+                    subMesh.indexCount,
+                    1,
+                    subMesh.firstIndex,
+                    0,
+                    0
+                );
+            }
+        }
+
+        vkCmdEndRenderPass(commandBuffer);
+        transitionColorToShaderRead(target.image);
+    }
+
+    const auto findOperation = [&](int nodeIndex)
+        -> const ImageGraphOperation*{
+        for(const ImageGraphOperation& operation : imageGraphOperations_){
+            if(operation.nodeIndex == nodeIndex){
+                return &operation;
+            }
+        }
+        return nullptr;
+    };
+
+    const auto renderOperationNode = [&](int nodeIndex){
+        const ImageGraphOperation* operation = findOperation(nodeIndex);
+        if(operation == nullptr){
+            return;
+        }
+        const PipelineMappingNode& node =
+            pipelineMappingGraph_.nodes[static_cast<std::size_t>(nodeIndex)];
+        const PipelineMappingNodeKind kind = effectiveMappingNodeKind(node);
+
+        ImageOpPushConstants push{};
+        push.color[0] = node.color[0];
+        push.color[1] = node.color[1];
+        push.color[2] = node.color[2];
+        push.color[3] = node.color[3];
+        push.factor = node.factor;
+        switch(kind){
+            case PipelineMappingNodeKind::Invert:
+                push.op = 0;
+                break;
+            case PipelineMappingNodeKind::Blend:
+                push.op = 1;
+                break;
+            case PipelineMappingNodeKind::Split:
+                push.op = 2;
+                break;
+            case PipelineMappingNodeKind::Copy:
+                push.op = 3;
+                break;
+            case PipelineMappingNodeKind::ColorSource:
+                push.op = 4;
+                break;
+            case PipelineMappingNodeKind::ImageSource:
+                push.op = 5;
+                break;
+            default:
+                push.op = 3;
+                break;
+        }
+
+        for(const ImageGraphOutput& output : imageGraphOutputs_){
+            if(output.nodeIndex != nodeIndex ||
+               output.cameraIndex >= 0 ||
+               output.framebuffer == VK_NULL_HANDLE){
+                continue;
+            }
+            ImageOpPushConstants outputPush = push;
+            if(kind == PipelineMappingNodeKind::Split){
+                outputPush.channel = output.port == "r"
+                    ? 0
+                    : (output.port == "g" ? 1 : 2);
+            }
+
+            VkRenderPassBeginInfo renderPassInfo{};
+            renderPassInfo.sType =
+                VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            renderPassInfo.renderPass = imageToolRenderPass_;
+            renderPassInfo.framebuffer = output.framebuffer;
+            renderPassInfo.renderArea.offset = {0, 0};
+            renderPassInfo.renderArea.extent = {
+                output.width,
+                output.height
+            };
+            vkCmdBeginRenderPass(
+                commandBuffer,
+                &renderPassInfo,
+                VK_SUBPASS_CONTENTS_INLINE
+            );
+
+            VkViewport viewport{};
+            viewport.width = static_cast<float>(output.width);
+            viewport.height = static_cast<float>(output.height);
+            viewport.maxDepth = 1.0f;
+            vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+            VkRect2D scissor{};
+            scissor.extent = {output.width, output.height};
+            vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+            vkCmdBindPipeline(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                imageToolPipeline_
+            );
+            vkCmdBindDescriptorSets(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                imageOpPipelineLayout_,
+                0,
+                1,
+                &operation->descriptorSet,
+                0,
+                nullptr
+            );
+            vkCmdPushConstants(
+                commandBuffer,
+                imageOpPipelineLayout_,
+                VK_SHADER_STAGE_FRAGMENT_BIT,
+                0,
+                sizeof(ImageOpPushConstants),
+                &outputPush
+            );
+            vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+            vkCmdEndRenderPass(commandBuffer);
+            transitionColorToShaderRead(output.image);
+        }
+    };
+
+    bool renderedAnyOperation = false;
+    for(const int nodeIndex : pipelineMappingGraph_.order){
+        if(nodeIndex >= 0 &&
+           static_cast<std::size_t>(nodeIndex) <
+               pipelineMappingGraph_.nodes.size()){
+            renderOperationNode(nodeIndex);
+            renderedAnyOperation = true;
+        }
+    }
+    if(!renderedAnyOperation ||
+       pipelineMappingGraph_.order.size() !=
+           pipelineMappingGraph_.nodes.size()){
+        for(std::size_t nodeIndex = 0;
+            nodeIndex < pipelineMappingGraph_.nodes.size();
+            ++nodeIndex){
+            renderOperationNode(static_cast<int>(nodeIndex));
+        }
+    }
+
+    // Clear the swapchain, then draw the final image of each Canvas stretched
+    // into its normalized rectangle.
+    VkRenderPassBeginInfo renderPassInfo{};
+    renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    renderPassInfo.renderPass = renderPass_;
+    renderPassInfo.framebuffer = framebuffers_[imageIndex];
+    renderPassInfo.renderArea.offset = {0, 0};
+    renderPassInfo.renderArea.extent = swapchainExtent_;
+    renderPassInfo.clearValueCount = 2;
+    renderPassInfo.pClearValues = clearValues;
+    vkCmdBeginRenderPass(
+        commandBuffer,
+        &renderPassInfo,
+        VK_SUBPASS_CONTENTS_INLINE
+    );
+
+    vkCmdBindPipeline(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        canvasDisplayPipeline_
+    );
+    const int swapWidth = static_cast<int>(swapchainExtent_.width);
+    const int swapHeight = static_cast<int>(swapchainExtent_.height);
+    for(const ImageGraphCanvasDraw& draw : imageGraphCanvasDraws_){
+        if(draw.canvasIndex < 0 ||
+           static_cast<std::size_t>(draw.canvasIndex) >= canvases.size()){
+            continue;
+        }
+        const glm::vec4 normalized = canvases[
+            static_cast<std::size_t>(draw.canvasIndex)
+        ].rect;
+        const int rectX = std::clamp(
+            static_cast<int>(std::lround(normalized.x * swapWidth)),
+            0,
+            swapWidth
+        );
+        const int rectY = std::clamp(
+            static_cast<int>(std::lround(normalized.y * swapHeight)),
+            0,
+            swapHeight
+        );
+        const int rectWidth = std::clamp(
+            static_cast<int>(std::lround(normalized.z * swapWidth)),
+            0,
+            swapWidth - rectX
+        );
+        const int rectHeight = std::clamp(
+            static_cast<int>(std::lround(normalized.w * swapHeight)),
+            0,
+            swapHeight - rectY
+        );
+        if(rectWidth <= 0 || rectHeight <= 0){
+            continue;
+        }
+
+        VkViewport viewport{};
+        viewport.x = static_cast<float>(rectX);
+        viewport.y = static_cast<float>(rectY);
+        viewport.width = static_cast<float>(rectWidth);
+        viewport.height = static_cast<float>(rectHeight);
+        viewport.maxDepth = 1.0f;
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+        VkRect2D scissor{};
+        scissor.offset = {rectX, rectY};
+        scissor.extent = {
+            static_cast<uint32_t>(rectWidth),
+            static_cast<uint32_t>(rectHeight)
+        };
+        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+        vkCmdBindDescriptorSets(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            imageOpPipelineLayout_,
+            0,
+            1,
+            &draw.descriptorSet,
+            0,
+            nullptr
+        );
+        ImageOpPushConstants push{};
+        push.op = 3;
+        vkCmdPushConstants(
+            commandBuffer,
+            imageOpPipelineLayout_,
+            VK_SHADER_STAGE_FRAGMENT_BIT,
+            0,
+            sizeof(ImageOpPushConstants),
+            &push
+        );
+        vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    }
+    vkCmdEndRenderPass(commandBuffer);
+
+    // UI rects and the ImGui overlay use the composite render pass. The OIT
+    // accumulation comes from a separate pass and is intentionally skipped on
+    // the image-graph path.
+    recordOitComposite(commandBuffer, imageIndex, uiRects, false);
+    checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
+}
+
 void Engine::Impl::cleanup(){
     if(device_ != VK_NULL_HANDLE){
         vkDeviceWaitIdle(device_);
@@ -6088,6 +7800,9 @@ void Engine::Impl::cleanup(){
             vkDestroyDescriptorPool(device_, descriptorPool_, nullptr);
             descriptorPool_ = VK_NULL_HANDLE;
         }
+
+        destroyImageGraphPlanResources();
+        destroyImageGraphPipelines();
 
         destroyTextures();
 
@@ -6334,6 +8049,123 @@ void Engine::Impl::render(){
         }
     }
 
+    // The validated editor/generated mapping graph overrides the legacy
+    // GraphicPipe mapping. It references existing objects and never creates a
+    // camera; image links fill the target canvas rectangle (a mismatch is
+    // stretched to that target).
+    for(const PipelineMappingLink& link : pipelineMappingGraph_.links){
+        if(!link.dynamic || link.kind != PipelineMappingPortKind::Image){
+            continue;
+        }
+        if(link.from < 0 || link.to < 0 ||
+           static_cast<std::size_t>(link.from) >= pipelineMappingGraph_.nodes.size() ||
+           static_cast<std::size_t>(link.to) >= pipelineMappingGraph_.nodes.size()){
+            continue;
+        }
+        BasicObject* sourceObject =
+            pipelineMappingGraph_.nodes[static_cast<std::size_t>(link.from)].object3D;
+        BasicObject2D* targetObject =
+            pipelineMappingGraph_.nodes[static_cast<std::size_t>(link.to)].object2D;
+        if(sourceObject == nullptr || targetObject == nullptr){
+            continue;
+        }
+        for(CameraView& cameraView : cameras){
+            if(cameraView.object != sourceObject){
+                continue;
+            }
+            for(const CanvasView& canvas : canvases){
+                if(canvas.canvasObject != targetObject){
+                    continue;
+                }
+                cameraView.viewport = canvas.rect;
+                cameraView.renderOrder = canvas.z;
+                break;
+            }
+            break;
+        }
+    }
+
+    // Integer property pipes feed camera IO inputs. The renderer resolves the
+    // source canvas's actual pixel width/height and uses the resulting target
+    // aspect for the camera image; the image-link target canvas then stretches
+    // it into its rectangle when the sizes differ.
+    for(const PipelineMappingLink& link : pipelineMappingGraph_.links){
+        if(link.dynamic || link.kind != PipelineMappingPortKind::Integer){
+            continue;
+        }
+        if(link.from < 0 || link.to < 0 ||
+           static_cast<std::size_t>(link.from) >= pipelineMappingGraph_.nodes.size() ||
+           static_cast<std::size_t>(link.to) >= pipelineMappingGraph_.nodes.size()){
+            continue;
+        }
+        const PipelineMappingNode& sourceNode =
+            pipelineMappingGraph_.nodes[static_cast<std::size_t>(link.from)];
+        const PipelineMappingNodeKind sourceKind =
+            effectiveMappingNodeKind(sourceNode);
+        const bool canvasSource =
+            link.fromPort == "actualWidth" ||
+            link.fromPort == "actualHeight";
+        const bool valueSource =
+            sourceKind == PipelineMappingNodeKind::ValueSource &&
+            link.fromPort == "value";
+        if(!canvasSource && !valueSource){
+            continue;
+        }
+        BasicObject2D* sourceCanvas = sourceNode.object2D;
+        BasicObject* targetCamera =
+            pipelineMappingGraph_.nodes[static_cast<std::size_t>(link.to)].object3D;
+        if(targetCamera == nullptr){
+            continue;
+        }
+
+        int value = 0;
+        if(valueSource){
+            value = sourceNode.value;
+        }else{
+            if(sourceCanvas == nullptr){
+                continue;
+            }
+            for(const CanvasView& canvas : canvases){
+                if(canvas.canvasObject != sourceCanvas){
+                    continue;
+                }
+                if(link.fromPort == "actualWidth"){
+                    value = static_cast<int>(std::lround(
+                        canvas.rect.z * static_cast<float>(swapchainExtent_.width)
+                    ));
+                }else{
+                    value = static_cast<int>(std::lround(
+                        canvas.rect.w * static_cast<float>(swapchainExtent_.height)
+                    ));
+                }
+                break;
+            }
+        }
+        if(value <= 0){
+            continue;
+        }
+
+        for(CameraView& cameraView : cameras){
+            if(cameraView.object != targetCamera){
+                continue;
+            }
+            if(link.toPort == "targetWidth"){
+                cameraView.targetWidth = value;
+            }else if(link.toPort == "targetHeight"){
+                cameraView.targetHeight = value;
+            }
+            break;
+        }
+    }
+
+    for(CameraView& cameraView : cameras){
+        if(cameraView.targetWidth > 0 && cameraView.targetHeight > 0){
+            cameraView.sourceAspect =
+                static_cast<float>(cameraView.targetWidth) /
+                static_cast<float>(cameraView.targetHeight);
+        }
+    }
+
     if(!canvases.empty()){
         std::stable_sort(
             cameras.begin(),
@@ -6363,6 +8195,7 @@ void Engine::Impl::render(){
     renderMode_ = cameras.front().camera.rayTracing
         ? RenderMode::ComputeRayTracing
         : RenderMode::Raster;
+    const bool useImageGraph = mappingGraphUsesImageTools();
 
     std::vector<GpuLight> gpuLights;
     gpuLights.reserve(std::min(lights.size(), static_cast<size_t>(kMaxLights)));
@@ -6475,7 +8308,7 @@ void Engine::Impl::render(){
     }
 
 
-    if(renderMode_ == RenderMode::ComputeRayTracing){
+    if(renderMode_ == RenderMode::ComputeRayTracing && !useImageGraph){
         buildRayTracingScene(items);
     }
 
@@ -6486,7 +8319,7 @@ void Engine::Impl::render(){
     std::vector<VkDeviceSize> paletteOffsets(items.size(), 0);
     std::vector<size_t> skinnedItems;
 
-    if(renderMode_ == RenderMode::Raster){
+    if(renderMode_ == RenderMode::Raster || useImageGraph){
         VkDeviceSize paletteBytes = 0;
 
         for(size_t itemIndex = 0; itemIndex < items.size(); ++itemIndex){
@@ -6514,9 +8347,12 @@ void Engine::Impl::render(){
         const Camera& camera = cameraView.camera;
         const float viewportWidth = std::max(cameraView.viewport.z, 1.0e-4f);
         const float viewportHeight = std::max(cameraView.viewport.w, 1.0e-4f);
-        const float aspect =
+        const float viewportAspect =
             (viewportWidth * static_cast<float>(swapchainExtent_.width)) /
             (viewportHeight * static_cast<float>(swapchainExtent_.height));
+        const float aspect = cameraView.sourceAspect > 0.0f
+            ? cameraView.sourceAspect
+            : viewportAspect;
         const glm::mat4 viewMatrix = glm::inverse(cameraView.worldMatrix);
         const glm::vec3 cameraPosition(
             cameraView.worldMatrix[3].x,
@@ -6538,6 +8374,11 @@ void Engine::Impl::render(){
         cameraUniform.viewProjection = projection * viewMatrix;
         cameraUniform.cameraPosition = glm::vec4(cameraPosition, 1.0f);
         cameraUniforms.push_back(cameraUniform);
+    }
+
+    bool imageGraphActive = false;
+    if(useImageGraph){
+        imageGraphActive = ensureImageGraphResources(cameras, canvases);
     }
 
     checkVk(
@@ -6570,11 +8411,21 @@ void Engine::Impl::render(){
     updateCameraUniforms(currentFrame_, cameraUniforms);
     updateLightUniform(currentFrame_, gpuLights);
 
-    if(renderMode_ == RenderMode::Raster && !skinnedItems.empty()){
+    if((renderMode_ == RenderMode::Raster || imageGraphActive) &&
+       !skinnedItems.empty()){
         prepareSkinFrame(items, paletteOffsets, skinnedItems);
     }
 
-    if(renderMode_ == RenderMode::ComputeRayTracing){
+    if(imageGraphActive){
+        recordImageGraphCommandBuffer(
+            commandBuffers_[currentFrame_],
+            imageIndex,
+            items,
+            cameras,
+            canvases,
+            uiRects
+        );
+    }else if(renderMode_ == RenderMode::ComputeRayTracing){
         recordRayTracingCommandBuffer(
             commandBuffers_[currentFrame_],
             imageIndex,
@@ -6955,11 +8806,16 @@ void Engine::Impl::collectCanvases(
         Canvas& canvas = canvasProp->canvas;
         Transform2DProp* transform = dynamic_cast<Transform2DProp*>(object);
 
-        if(canvas.pipe != nullptr && transform != nullptr){
-            canvas.pipe->bindOutput(&canvas);
+        if(transform != nullptr){
+            if(canvas.pipe != nullptr){
+                canvas.pipe->bindOutput(&canvas);
+            }
 
             CanvasView view{};
-            view.camera = canvas.pipe->input();
+            view.camera = canvas.pipe != nullptr
+                ? canvas.pipe->input()
+                : nullptr;
+            view.canvasObject = object;
             view.rect = glm::vec4(
                 static_cast<float>(transform->transform2D.position.x),
                 static_cast<float>(transform->transform2D.position.y),

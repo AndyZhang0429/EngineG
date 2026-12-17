@@ -73,7 +73,13 @@
   "version": 1,
   "roots": { "world3D": 1, "ui2D": 2 },
   "pipes": [
-    { "id": 1, "imageWidth": 1280, "imageHeight": 720 }
+    { "id": 1 }
+  ],
+  "propertyPipes": [
+    { "id": 2, "sourceObject": 4, "sourcePort": "actualWidth",
+      "targetObject": 3, "targetPort": "targetWidth" },
+    { "id": 3, "sourceObject": 4, "sourcePort": "actualHeight",
+      "targetObject": 3, "targetPort": "targetHeight" }
   ]
 }
 ```
@@ -82,9 +88,14 @@
 | --- | --- |
 | `format` / `version` | `engineg.engine` / 1；更高版本拒绝打开 |
 | `roots` | 3D 根物体 id、2D 根物体 id（各恰好一个） |
-| `pipes` | `GraphicPipe` 的定义：id、imageWidth、imageHeight；**没有名字、不存绑定** |
+| `pipes` | 图像 `GraphicPipe` 的定义：只有 id；图像大小在运行时由端口决定，**没有名字、不存绑定** |
+| `propertyPipes` | 可选；整数属性管道。id 全局唯一，记录源物体/端口到目标物体/端口 |
+| `pipelineTools` | 可选；图像工具/固定输入源节点（Invert/Blend/Split/Copy/Color/Value/Image）及参数 |
+| `pipelineLinks` | 可选；涉及工具节点的类型化连接，节点 id 可为负（工具）或正（物体） |
 
-**绑定方向：相机/Canvas 去关联 pipe。** `GraphicPipe` 只描述资源；相机物体用属性 `graphicPipeInput.pipe`、Canvas 物体用属性 `canvas.pipe` 指向 pipe id。每个相机/Canvas 最多一个 pipe；每个 pipe 的输入/输出各只有一个，因此每个 pipe 最多被一个相机和一个 Canvas 引用。
+**绑定方向：相机/Canvas 去关联图像 pipe。** `GraphicPipe` 只描述资源；相机物体用属性 `graphicPipeInput.pipe`、Canvas 物体用属性 `canvas.pipe` 指向 pipe id。每个相机/Canvas 最多一个图像 pipe；每个 pipe 的输入/输出各只有一个，因此每个 pipe 最多被一个相机和一个 Canvas 引用。
+
+相机 IO 的 `targetWidth` / `targetHeight` 输入和 Canvas 的 `actualWidth` / `actualHeight` 属性输出通过 `propertyPipes` 连接；Canvas 的 `image` 输入与相机的 `image` 输出通过图像 pipe 连接。未连接的必需输入由校验报错。
 
 没有场景名、场景列表、场景切换；工程就是"一组物体 + 引擎状态"。
 

@@ -34,6 +34,9 @@ class GamePreviewWorld {
         void clear();
         void sync(const Project& project, float x, float y, float width, float height);
 
+        BasicObject* object3D(int projectId) const;
+        BasicObject2D* object2D(int projectId) const;
+
         const std::string& errors() const{
             return errors_;
         }

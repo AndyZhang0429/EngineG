@@ -1,6 +1,8 @@
 #ifndef ENGINE_HPP
 #define ENGINE_HPP
 
+#include "PipelineMappingGraph.hpp"
+
 #include <vulkan/vulkan.h>
 
 #include <functional>
@@ -137,6 +139,15 @@ class Engine {
             float width,
             float height
         );
+
+        // Validated mapping graph supplied by the editor or generated project.
+        // Its nodes reference existing scene objects; the renderer never
+        // creates cameras. Image links map camera outputs to canvas inputs with
+        // dynamic canvas sizes (stretched to the target rectangle).
+        void setPipelineMappingGraph(const PipelineMappingGraph& graph);
+        // Root used to resolve ImageSource nodes from Assets/Images when the
+        // editor runs a generated project in-process.
+        void setImageAssetRoot(const std::string& root);
 
         // Pipes discovered in the scene plus any pipes registered by the user.
         std::vector<Pipe*> pipes;

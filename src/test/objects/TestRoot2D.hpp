@@ -28,9 +28,6 @@ class TestRoot2D : public Root2D {
         TestPanel2D panel2D;
 
         TestRoot2D(){
-            cameraPipe.imageWidth = 640;
-            cameraPipe.imageHeight = 360;
-
             canvas2D.canvas.pipe = &cameraPipe;
 
             const_children.push_back(&canvas2D);

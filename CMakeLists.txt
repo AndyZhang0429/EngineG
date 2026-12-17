@@ -223,6 +223,7 @@ install_layout(engineg)
 
 add_library(engineg_editor_data STATIC
     src/editor/codegen/CodeGenerator.cpp
+    src/editor/pipeline/PipelineModel.cpp
     src/editor/project/ProjectData.cpp
     src/editor/project/ProjectJson.cpp
     src/editor/project/ProjectSession.cpp
@@ -283,8 +284,20 @@ if(ENGINEG_BUILD_EDITOR)
     add_executable(engineg_editor
         src/editor/Editor.cpp
         src/editor/main.cpp
+        src/editor/build/EditorBuild.cpp
+        src/editor/codegen/EditorCodegen.cpp
+        src/editor/panels/GamePanel.cpp
+        src/editor/panels/InspectorPanel.cpp
+        src/editor/panels/Layout2DPanel.cpp
+        src/editor/panels/Modals.cpp
+        src/editor/panels/ObjectsPanel.cpp
+        src/editor/panels/PipelineGraphPanel.cpp
+        src/editor/panels/ProjectPanel.cpp
+        src/editor/panels/ScenePanel.cpp
+        src/editor/preview/EditorPreview.cpp
         src/editor/preview/GamePreviewWorld.cpp
         src/editor/preview/PreviewWorld.cpp
+        src/editor/runtime/EditorRuntime.cpp
         "${IMGUI_BACKEND_DIR}/imgui_impl_glfw.cpp"
         "${IMGUI_BACKEND_DIR}/imgui_impl_vulkan.cpp"
     )

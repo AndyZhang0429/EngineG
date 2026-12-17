@@ -1,0 +1,497 @@
+// Objects tree plus object creation/duplication/rename/delete actions.
+#include "Editor.hpp"
+#include "EditorShared.hpp"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace editor {
+
+namespace {
+
+constexpr const char* kPresetNames[] = {
+    "Empty",
+    "Mesh",
+    "Camera",
+    "Light",
+    "Rect",
+    "Canvas"
+};
+
+enum Preset : int {
+    PresetEmpty = 0,
+    PresetMesh = 1,
+    PresetCamera = 2,
+    PresetLight = 3,
+    PresetRect = 4,
+    PresetCanvas = 5
+};
+
+} // namespace
+void EditorApp::drawObjectNode(int id, std::unordered_set<int>& visited){
+    Project& project = session_.project();
+    const auto found = project.objects.find(id);
+    if(found == project.objects.end() || !visited.insert(id).second){
+        return;
+    }
+
+    ObjectData& object = found->second;
+    bool hasChildren = false;
+    for(const int childId : object.children){
+        const ObjectData* child = project.findObject(childId);
+        if(child != nullptr &&
+           child->world == object.world &&
+           visited.count(childId) == 0){
+            hasChildren = true;
+            break;
+        }
+    }
+
+    ImGuiTreeNodeFlags flags =
+        ImGuiTreeNodeFlags_OpenOnArrow |
+        ImGuiTreeNodeFlags_SpanAvailWidth |
+        ImGuiTreeNodeFlags_DefaultOpen;
+    if(id == selectedObjectId_){
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    if(!hasChildren){
+        flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    }
+
+    std::string label = object.name;
+    if(isRootObject(id)){
+        label += " (root)";
+    }
+    if(object.props.camera.has_value()){
+        label += "  [Camera]";
+    }
+    if(object.props.light.has_value()){
+        label += "  [Light]";
+    }
+
+    const bool open = ImGui::TreeNodeEx(
+        reinterpret_cast<void*>(static_cast<intptr_t>(id)),
+        flags,
+        "%s",
+        label.c_str()
+    );
+
+    if(ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()){
+        selectedObjectId_ = id;
+    }
+    if(ImGui::IsItemHovered()){
+        ImGui::SetTooltip(
+            "ID %d\nClass: %s\nWorld: %s",
+            id,
+            object.className.c_str(),
+            worldName(object.world)
+        );
+    }
+    if(ImGui::IsItemHovered() &&
+       ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)){
+        renameCandidateId_ = id;
+        std::snprintf(renameBuffer_, sizeof(renameBuffer_), "%s", object.name.c_str());
+        modalError_.clear();
+        renamePopupRequested_ = true;
+    }
+
+    if(open && hasChildren){
+        for(const int childId : object.children){
+            const ObjectData* child = project.findObject(childId);
+            if(child == nullptr || child->world != object.world){
+                continue;
+            }
+            drawObjectNode(childId, visited);
+        }
+        ImGui::TreePop();
+    }
+}
+
+std::string EditorApp::uniqueClassName(const std::string& base) const{
+    std::unordered_set<std::string> existing;
+    for(const auto& entry : session_.project().objects){
+        existing.insert(lowerAscii(entry.second.className));
+    }
+
+    if(existing.count(lowerAscii(base)) == 0){
+        return base;
+    }
+
+    for(int suffix = 1; ; ++suffix){
+        const std::string candidate = base + std::to_string(suffix);
+        if(existing.count(lowerAscii(candidate)) == 0){
+            return candidate;
+        }
+    }
+}
+
+void EditorApp::addObjectFromPreset(){
+    if(!session_.isOpen()){
+        return;
+    }
+
+    Project& project = session_.project();
+    const ObjectData* selected = selectedObject();
+    World world = World::ThreeD;
+
+    switch(newObjectPreset_){
+        case PresetMesh:
+        case PresetCamera:
+        case PresetLight:
+            world = World::ThreeD;
+            break;
+        case PresetRect:
+        case PresetCanvas:
+            world = World::TwoD;
+            break;
+        default:
+            world = selected != nullptr ? selected->world : World::ThreeD;
+            break;
+    }
+
+    const int worldRoot =
+        world == World::ThreeD ? project.engine.world3D : project.engine.ui2D;
+    if(project.findObject(worldRoot) == nullptr){
+        scheduleMessage(
+            "Cannot Add Object",
+            std::string("The ") + worldName(world) + " root object is missing."
+        );
+        return;
+    }
+
+    const int parentId =
+        selected != nullptr && selected->world == world ? selected->id : worldRoot;
+
+    const char* baseName = "Object";
+    switch(newObjectPreset_){
+        case PresetMesh:
+            baseName = "MeshObject";
+            break;
+        case PresetCamera:
+            baseName = "CameraObject";
+            break;
+        case PresetLight:
+            baseName = "LightObject";
+            break;
+        case PresetRect:
+            baseName = "RectObject";
+            break;
+        case PresetCanvas:
+            baseName = "CanvasObject";
+            break;
+        default:
+            break;
+    }
+
+    const std::string className = uniqueClassName(baseName);
+    ObjectData object = makeObjectData(0, world, className, className);
+    object.parent = parentId;
+
+    double nextZ = 0.0;
+    for(const auto& entry : project.objects){
+        if(entry.second.world == World::TwoD && entry.second.transform2D.has_value()){
+            nextZ = std::max(nextZ, entry.second.transform2D->position[2]);
+        }
+    }
+    nextZ += 1.0;
+
+    if(world == World::TwoD){
+        object.transform2D->position = {0.1, 0.1, nextZ};
+        object.transform2D->width = 0.25;
+        object.transform2D->height = 0.25;
+    }
+
+    switch(newObjectPreset_){
+        case PresetMesh:
+            object.props.mesh = MeshPropData{};
+            object.props.shader = ShaderPropData{"mesh.json"};
+            break;
+        case PresetCamera:
+            object.props.camera = CameraPropData{};
+            break;
+        case PresetLight:
+            object.props.light = LightPropData{};
+            break;
+        case PresetRect:
+            object.props.rect = Rect2DPropData{};
+            break;
+        case PresetCanvas:
+            object.transform2D->width = 0.5;
+            object.transform2D->height = 0.5;
+            object.props.canvas = CanvasPropData{};
+            break;
+        default:
+            break;
+    }
+
+    ObjectData& added = project.addObject(std::move(object));
+    selectedObjectId_ = added.id;
+    if(ObjectData* parent = project.findObject(parentId)){
+        parent->children.push_back(added.id);
+    }
+    markStructureModified();
+    setStatus("Added " + added.className);
+}
+
+int EditorApp::duplicateSubtree(int sourceId, int parentId){
+    Project& project = session_.project();
+    const ObjectData* sourcePointer = project.findObject(sourceId);
+    if(sourcePointer == nullptr){
+        return 0;
+    }
+
+    const ObjectData source = *sourcePointer;
+    ObjectData copy = source;
+    copy.id = 0;
+    copy.parent = parentId;
+    copy.children.clear();
+    copy.name += " Copy";
+    copy.className = uniqueClassName(source.className + "Copy");
+    if(copy.props.graphicPipeInput.has_value()){
+        copy.props.graphicPipeInput->pipe = 0;
+    }
+    if(copy.props.canvas.has_value()){
+        copy.props.canvas->pipe = 0;
+    }
+
+    ObjectData& added = project.addObject(std::move(copy));
+    const int newId = added.id;
+
+    for(const int childId : source.children){
+        const ObjectData* child = project.findObject(childId);
+        if(child == nullptr || child->world != source.world){
+            continue;
+        }
+        const int childCopyId = duplicateSubtree(childId, newId);
+        if(childCopyId != 0){
+            added.children.push_back(childCopyId);
+        }
+    }
+
+    return newId;
+}
+
+void EditorApp::duplicateSelectedObject(){
+    ObjectData* source = selectedObject();
+    if(source == nullptr || isRootObject(source->id)){
+        return;
+    }
+
+    const int parentId = source->parent;
+    const int newId = duplicateSubtree(source->id, parentId);
+    if(newId == 0){
+        return;
+    }
+
+    Project& project = session_.project();
+    if(ObjectData* parent = project.findObject(parentId)){
+        const auto position = std::find(
+            parent->children.begin(),
+            parent->children.end(),
+            source->id
+        );
+        if(position != parent->children.end()){
+            parent->children.insert(position + 1, newId);
+        }else{
+            parent->children.push_back(newId);
+        }
+    }
+
+    selectedObjectId_ = newId;
+    markStructureModified();
+    setStatus("Duplicated object");
+}
+
+void EditorApp::collectSubtreeIds(int id, std::unordered_set<int>& ids) const{
+    if(!session_.isOpen() || !ids.insert(id).second){
+        return;
+    }
+    const ObjectData* object = session_.project().findObject(id);
+    if(object == nullptr){
+        return;
+    }
+    for(const int childId : object->children){
+        collectSubtreeIds(childId, ids);
+    }
+}
+
+void EditorApp::deleteSubtree(int id){
+    Project& project = session_.project();
+    if(project.findObject(id) == nullptr || isRootObject(id)){
+        return;
+    }
+
+    std::unordered_set<int> ids;
+    collectSubtreeIds(id, ids);
+
+    const auto objectIt = project.objects.find(id);
+    if(objectIt == project.objects.end()){
+        return;
+    }
+    const int parentId = objectIt->second.parent;
+    if(ObjectData* parent = project.findObject(parentId)){
+        parent->children.erase(
+            std::remove(parent->children.begin(), parent->children.end(), id),
+            parent->children.end()
+        );
+    }
+    for(const int removeId : ids){
+        project.objects.erase(removeId);
+    }
+}
+
+void EditorApp::requestRenameSelected(){
+    if(const ObjectData* object = selectedObject()){
+        renameCandidateId_ = object->id;
+        std::snprintf(
+            renameBuffer_,
+            sizeof(renameBuffer_),
+            "%s",
+            object->name.c_str()
+        );
+        modalError_.clear();
+        renamePopupRequested_ = true;
+    }
+}
+
+void EditorApp::requestDeleteSelected(){
+    ObjectData* object = selectedObject();
+    if(object == nullptr || isRootObject(object->id)){
+        return;
+    }
+    deleteCandidateId_ = object->id;
+    modalError_.clear();
+    deletePopupRequested_ = true;
+}
+
+void EditorApp::performRename(){
+    ObjectData* object = session_.isOpen()
+        ? session_.project().findObject(renameCandidateId_)
+        : nullptr;
+    if(object == nullptr){
+        modalError_ = "The selected object no longer exists.";
+        return;
+    }
+
+    const std::string name = trimCopy(renameBuffer_);
+    if(name.empty()){
+        modalError_ = "Name must not be empty.";
+        return;
+    }
+
+    object->name = name;
+    markObjectModified(object->id);
+    setStatus("Renamed object");
+    ImGui::CloseCurrentPopup();
+}
+
+void EditorApp::performDelete(){
+    ObjectData* object = session_.isOpen()
+        ? session_.project().findObject(deleteCandidateId_)
+        : nullptr;
+    if(object == nullptr){
+        ImGui::CloseCurrentPopup();
+        return;
+    }
+
+    const int parentId = object->parent;
+    deleteSubtree(object->id);
+    if(session_.project().findObject(parentId) != nullptr){
+        selectedObjectId_ = parentId;
+    }else{
+        selectedObjectId_ = 0;
+        ensureSelection();
+    }
+    markStructureModified();
+    setStatus("Deleted object and its descendants");
+    ImGui::CloseCurrentPopup();
+}
+
+void EditorApp::drawObjectsPanel(){
+    ImGui::Begin("Objects", nullptr, ImGuiWindowFlags_NoCollapse);
+
+    if(!session_.isOpen()){
+        ImGui::End();
+        return;
+    }
+
+    Project& project = session_.project();
+
+    ImGui::SetNextItemWidth(150.0f);
+    ImGui::Combo(
+        "##objectPreset",
+        &newObjectPreset_,
+        kPresetNames,
+        static_cast<int>(IM_ARRAYSIZE(kPresetNames))
+    );
+    ImGui::SameLine();
+    if(ImGui::Button("Add")){
+        addObjectFromPreset();
+    }
+
+    const ObjectData* selected = selectedObject();
+    const bool canRename = selected != nullptr;
+    const bool canDeleteOrDuplicate =
+        selected != nullptr && !isRootObject(selected->id);
+
+    ImGui::BeginDisabled(!canRename);
+    if(ImGui::Button("Rename")){
+        requestRenameSelected();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!canDeleteOrDuplicate);
+    if(ImGui::Button("Duplicate")){
+        duplicateSelectedObject();
+    }
+    ImGui::SameLine();
+    if(ImGui::Button("Delete")){
+        requestDeleteSelected();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!canRename);
+    if(ImGui::Button("Deselect")){
+        selectedObjectId_ = 0;
+    }
+    ImGui::EndDisabled();
+
+    ImGui::Separator();
+
+    std::unordered_set<int> visited;
+
+    ImGui::SeparatorText("3D");
+    if(project.findObject(project.engine.world3D) != nullptr){
+        drawObjectNode(project.engine.world3D, visited);
+    }else{
+        ImGui::TextDisabled("3D root object is missing.");
+    }
+
+    ImGui::SeparatorText("2D");
+    if(project.findObject(project.engine.ui2D) != nullptr){
+        drawObjectNode(project.engine.ui2D, visited);
+    }else{
+        ImGui::TextDisabled("2D root object is missing.");
+    }
+
+    ImGui::Separator();
+    ImGui::TextDisabled(
+        "Objects: %zu  Pipes: %zu",
+        project.objects.size(),
+        project.engine.pipes.size() + project.engine.propertyPipes.size() +
+            project.engine.pipelineLinks.size()
+    );
+    ImGui::TextDisabled("Preview: LMB orbit, RMB look, MMB pan, Wheel zoom, WASD/QE move");
+
+    ImGui::End();
+}
+
+
+} // namespace editor

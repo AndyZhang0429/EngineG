@@ -1,4 +1,5 @@
 #include <editor/codegen/CodeGenerator.hpp>
+#include <editor/pipeline/PipelineModel.hpp>
 #include <editor/project/ProjectData.hpp>
 #include <editor/project/ProjectJson.hpp>
 #include <editor/project/ProjectSession.hpp>
@@ -262,7 +263,7 @@ void testSaveRoundTrip(){
     CHECK(created);
 
     Project& project = session.project();
-    project.engine.pipes.push_back(PipeData{1, 1280, 720});
+    project.engine.pipes.push_back(PipeData{1});
 
     ObjectData cameraObject =
         makeObjectData(0, World::ThreeD, "MainCamera", "MainCamera");
@@ -288,6 +289,20 @@ void testSaveRoundTrip(){
     ObjectData& canvas = addChild(project, std::move(canvasObject), 2);
     const int canvasId = canvas.id;
     CHECK(canvasId == 4);
+    project.engine.propertyPipes.push_back(PropertyPipeData{
+        2,
+        canvasId,
+        "actualWidth",
+        cameraId,
+        "targetWidth"
+    });
+    project.engine.propertyPipes.push_back(PropertyPipeData{
+        3,
+        canvasId,
+        "actualHeight",
+        cameraId,
+        "targetHeight"
+    });
 
     ObjectData tableObject =
         makeObjectData(0, World::ThreeD, "Table", "Table");
@@ -325,8 +340,11 @@ void testSaveRoundTrip(){
     CHECK(tableText.find("\"source\": \"tests/table.glb\"") != std::string::npos);
 
     const std::string engineText = readText(root / "Objects" / "engine.json");
-    CHECK(engineText.find("\"imageWidth\": 1280") != std::string::npos);
-    CHECK(engineText.find("\"imageHeight\": 720") != std::string::npos);
+    CHECK(engineText.find("\"imageWidth\"") == std::string::npos);
+    CHECK(engineText.find("\"imageHeight\"") == std::string::npos);
+    CHECK(engineText.find("\"propertyPipes\"") != std::string::npos);
+    CHECK(engineText.find("\"sourcePort\": \"actualWidth\"") != std::string::npos);
+    CHECK(engineText.find("\"targetPort\": \"targetWidth\"") != std::string::npos);
 
     session.close();
     ProjectSession reopened;
@@ -342,8 +360,14 @@ void testSaveRoundTrip(){
     CHECK(loaded.engine.pipes.size() == 1);
     if(!loaded.engine.pipes.empty()){
         CHECK(loaded.engine.pipes[0].id == 1);
-        CHECK(loaded.engine.pipes[0].imageWidth == 1280);
-        CHECK(loaded.engine.pipes[0].imageHeight == 720);
+    }
+    CHECK(loaded.engine.propertyPipes.size() == 2);
+    if(loaded.engine.propertyPipes.size() == 2){
+        CHECK(loaded.engine.propertyPipes[0].id == 2);
+        CHECK(loaded.engine.propertyPipes[0].sourceObject == canvasId);
+        CHECK(loaded.engine.propertyPipes[0].sourcePort == "actualWidth");
+        CHECK(loaded.engine.propertyPipes[0].targetObject == cameraId);
+        CHECK(loaded.engine.propertyPipes[0].targetPort == "targetWidth");
     }
 
     const ObjectData* loadedCamera = loaded.findObject(cameraId);
@@ -486,6 +510,146 @@ void testValidationWarnings(){
     fs::remove_all(root, removeError);
 }
 
+void testPipelineGraphValidation(){
+    const fs::path root = makeTempRoot("pipeline");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+
+    Project& project = session.project();
+    project.engine.pipes.push_back(PipeData{1});
+
+    ObjectData cameraObject =
+        makeObjectData(0, World::ThreeD, "PipelineCamera", "PipelineCamera");
+    cameraObject.props.camera = CameraPropData{};
+    cameraObject.props.graphicPipeInput = GraphicPipeInputPropData{1};
+    ObjectData& camera = addChild(project, std::move(cameraObject), 1);
+    const int cameraId = camera.id;
+
+    ObjectData canvasObject =
+        makeObjectData(0, World::TwoD, "PipelineCanvas", "PipelineCanvas");
+    canvasObject.transform2D->width = 0.5;
+    canvasObject.transform2D->height = 0.25;
+    canvasObject.props.canvas = CanvasPropData{1};
+    ObjectData& canvas = addChild(project, std::move(canvasObject), 2);
+    const int canvasId = canvas.id;
+
+    // Camera IO inputs (width/height) are separate required int inputs.
+    ValidationResult missing = session.validate();
+    CHECK(missing.hasErrors());
+    CHECK_ISSUE(missing, Severity::Error, "Target Width");
+    CHECK_ISSUE(missing, Severity::Error, "Target Height");
+
+    project.engine.propertyPipes.push_back(PropertyPipeData{
+        2,
+        canvasId,
+        "actualWidth",
+        cameraId,
+        "targetWidth"
+    });
+    project.engine.propertyPipes.push_back(PropertyPipeData{
+        3,
+        canvasId,
+        "actualHeight",
+        cameraId,
+        "targetHeight"
+    });
+
+    const ValidationResult valid = session.validate();
+    CHECK(!valid.hasErrors());
+
+    const PipelineGraph graph = buildPipelineGraph(project);
+    CHECK(graph.valid());
+    CHECK(graph.dynamicLinks.size() == 1);
+    CHECK(graph.propertyLinks.size() == 2);
+    CHECK(graph.topoOrder.size() == 2);
+    if(graph.topoOrder.size() == 2){
+        CHECK(graph.topoOrder[0] == cameraId);
+        CHECK(graph.topoOrder[1] == canvasId);
+    }
+    bool hasWidthOutput = false;
+    bool hasHeightOutput = false;
+    for(const PipelineNode& node : graph.nodes){
+        if(node.objectId != canvasId){
+            continue;
+        }
+        for(const PipelinePort& port : node.outputs){
+            hasWidthOutput = hasWidthOutput || port.id == "actualWidth";
+            hasHeightOutput = hasHeightOutput || port.id == "actualHeight";
+        }
+    }
+    CHECK(hasWidthOutput);
+    CHECK(hasHeightOutput);
+
+    std::string generateError;
+    const bool generated = CodeGenerator::generate(
+        project,
+        root,
+        generateError
+    );
+    if(!generated){
+        std::fprintf(stderr, "pipeline codegen failed: %s\n",
+                     generateError.c_str());
+    }
+    CHECK(generated);
+    const std::string generatedState =
+        readText(root / "Generated" / "EngineState.cpp");
+    CHECK(generatedState.find("pipelineMappingGraph") != std::string::npos);
+    CHECK(generatedState.find("PipelineMappingPortKind::Image") !=
+          std::string::npos);
+    CHECK(generatedState.find("PipelineMappingPortKind::Integer") !=
+          std::string::npos);
+    CHECK(generatedState.find("\"targetWidth\"") != std::string::npos);
+
+    // Different pipe kinds cannot connect: an image output cannot feed an int
+    // IO input through an integer property pipe.
+    project.engine.propertyPipes[0].sourceObject = cameraId;
+    project.engine.propertyPipes[0].sourcePort = "image";
+    const ValidationResult mismatch = session.validate();
+    CHECK(mismatch.hasErrors());
+    CHECK_ISSUE(mismatch, Severity::Error, "port type mismatch");
+    project.engine.propertyPipes[0].sourceObject = canvasId;
+    project.engine.propertyPipes[0].sourcePort = "actualWidth";
+    CHECK(!session.validate().hasErrors());
+
+    // Replace the direct camera -> canvas image pipe with an Invert tool.
+    project.engine.pipes.clear();
+    project.objects[cameraId].props.graphicPipeInput->pipe = 0;
+    project.objects[canvasId].props.canvas->pipe = 0;
+    PipelineToolData invert;
+    invert.id = -1;
+    invert.kind = PipelineToolKind::Invert;
+    project.engine.pipelineTools.push_back(invert);
+    project.engine.pipelineLinks.push_back(PipelineLinkData{
+        4, cameraId, "image", -1, "image", true
+    });
+    project.engine.pipelineLinks.push_back(PipelineLinkData{
+        5, -1, "image", canvasId, "image", true
+    });
+    const ValidationResult toolValidation = session.validate();
+    CHECK(!toolValidation.hasErrors());
+    const PipelineGraph toolGraph = buildPipelineGraph(project);
+    CHECK(toolGraph.valid());
+    CHECK(toolGraph.nodes.size() == 3);
+    CHECK(toolGraph.dynamicLinks.size() == 2);
+    CHECK(toolGraph.topoOrder.size() == 3);
+    if(toolGraph.topoOrder.size() == 3){
+        CHECK(toolGraph.topoOrder[0] == cameraId);
+        CHECK(toolGraph.topoOrder[1] == -1);
+        CHECK(toolGraph.topoOrder[2] == canvasId);
+    }
+    std::string toolGenerateError;
+    CHECK(CodeGenerator::generate(project, root, toolGenerateError));
+    const std::string toolState =
+        readText(root / "Generated" / "EngineState.cpp");
+    CHECK(toolState.find("PipelineMappingNodeKind::Invert") !=
+          std::string::npos);
+    CHECK(toolState.find("graph.order") != std::string::npos);
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
 void testValidationErrorsAndOpenWithErrors(){
     const fs::path root = makeTempRoot("errors");
     ProjectSession session;
@@ -493,8 +657,8 @@ void testValidationErrorsAndOpenWithErrors(){
     CHECK(session.create(root, makeOptions(), error));
 
     Project& project = session.project();
-    project.engine.pipes.push_back(PipeData{1, 1280, 720});
-    project.engine.pipes.push_back(PipeData{2, 800, 600});
+    project.engine.pipes.push_back(PipeData{1});
+    project.engine.pipes.push_back(PipeData{2});
 
     ObjectData duplicateA =
         makeObjectData(0, World::ThreeD, "Duplicate", "DuplicateA");
@@ -785,10 +949,12 @@ void testCodeGeneratorBasics(){
     CHECK(engineStateHeader.find("class EngineState") != std::string::npos);
     CHECK(engineStateHeader.find("BasicObject* root3D()") != std::string::npos);
     CHECK(engineStateHeader.find("BasicObject2D* root2D()") != std::string::npos);
+    CHECK(engineStateHeader.find("pipelineMappingGraph") != std::string::npos);
 
     const std::string mainSource = readText(root / "Generated" / "main.cpp");
     CHECK(mainSource.find("state.root3D()") != std::string::npos);
     CHECK(mainSource.find("state.root2D()") != std::string::npos);
+    CHECK(mainSource.find("setPipelineMappingGraph") != std::string::npos);
 
     session.project().findObject(2)->className = "Mesh";
     error.clear();
@@ -810,6 +976,7 @@ int main(){
     testCreateOpenAndReopen();
     testSaveRoundTrip();
     testValidationWarnings();
+    testPipelineGraphValidation();
     testValidationErrorsAndOpenWithErrors();
     testFatalLoadErrors();
     testFailedSessionOperationsPreserveProject();

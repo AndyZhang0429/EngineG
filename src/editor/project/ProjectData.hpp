@@ -29,11 +29,82 @@ struct ProjectData {
     WindowData window;
 };
 
-// A GraphicPipe definition. Bindings live on camera/Canvas props.
+// A GraphicPipe definition. Bindings live on camera/Canvas props. Image pipes
+// carry a runtime image whose size follows the connected canvas; there is no
+// fixed per-pipe resolution.
 struct PipeData {
     int id = 0;
-    int imageWidth = 1280;
-    int imageHeight = 720;
+};
+
+// Explicit pipe carrying one integer property value from an output port (for
+// example a canvas's actual width) to an input port (for example a camera's
+// target width). Image pipes keep their GraphicPipe resource and camera/canvas
+// bindings above; property pipes are first-class typed links stored here.
+struct PropertyPipeData {
+    int id = 0;
+    int sourceObject = 0;
+    std::string sourcePort;
+    int targetObject = 0;
+    std::string targetPort;
+};
+
+// Pipeline-only nodes (tools and fixed inputs). Their ids are negative so they
+// can share the node-id namespace with positive object ids in typed links.
+enum class PipelineToolKind {
+    Invert,
+    Blend,
+    Split,
+    Copy,
+    Color,
+    Value,
+    Image
+};
+
+inline const char* pipelineToolKindName(PipelineToolKind kind){
+    switch(kind){
+        case PipelineToolKind::Invert: return "invert";
+        case PipelineToolKind::Blend: return "blend";
+        case PipelineToolKind::Split: return "split";
+        case PipelineToolKind::Copy: return "copy";
+        case PipelineToolKind::Color: return "color";
+        case PipelineToolKind::Value: return "value";
+        case PipelineToolKind::Image: return "image";
+    }
+    return "invert";
+}
+
+inline bool parsePipelineToolKind(
+    const std::string& text,
+    PipelineToolKind& kind
+){
+    if(text == "invert"){ kind = PipelineToolKind::Invert; return true; }
+    if(text == "blend"){ kind = PipelineToolKind::Blend; return true; }
+    if(text == "split"){ kind = PipelineToolKind::Split; return true; }
+    if(text == "copy"){ kind = PipelineToolKind::Copy; return true; }
+    if(text == "color"){ kind = PipelineToolKind::Color; return true; }
+    if(text == "value"){ kind = PipelineToolKind::Value; return true; }
+    if(text == "image"){ kind = PipelineToolKind::Image; return true; }
+    return false;
+}
+
+struct PipelineToolData {
+    int id = 0;
+    PipelineToolKind kind = PipelineToolKind::Invert;
+    float factor = 0.5f;
+    std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
+    int value = 720;
+    std::string image;
+};
+
+// A typed link that involves at least one pipeline-only node. sourceNode and
+// targetNode are object ids (positive) or pipeline tool ids (negative).
+struct PipelineLinkData {
+    int id = 0;
+    int sourceNode = 0;
+    std::string sourcePort;
+    int targetNode = 0;
+    std::string targetPort;
+    bool image = true;
 };
 
 // Contents of <Project>/Objects/engine.json.
@@ -43,6 +114,9 @@ struct EngineStateData {
     int world3D = 0;
     int ui2D = 0;
     std::vector<PipeData> pipes;
+    std::vector<PropertyPipeData> propertyPipes;
+    std::vector<PipelineToolData> pipelineTools;
+    std::vector<PipelineLinkData> pipelineLinks;
 };
 
 enum class World {

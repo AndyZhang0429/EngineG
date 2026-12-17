@@ -33,6 +33,9 @@ class RuntimeLibrary {
         void destroyState(void* state);
         void* root3D(void* state) const;
         void* root2D(void* state) const;
+        // Optional export: applies the generated pipeline mapping graph to the
+        // renderer. Older runtime modules simply do not provide it.
+        void applyPipelineMappingGraph(void* state, void* engine) const;
 
     private:
         struct Impl;

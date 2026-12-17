@@ -4,6 +4,8 @@
 
 #include "EngineState.hpp"
 
+#include <engine/Engine.hpp>
+
 #include <exception>
 #include <string>
 
@@ -47,4 +49,18 @@ extern "C" ENGINE_RUNTIME_API void* engineg_runtime_root2d(void* state){
 
 extern "C" ENGINE_RUNTIME_API const char* engineg_runtime_last_error(){
     return runtimeError.c_str();
+}
+
+extern "C" ENGINE_RUNTIME_API void engineg_runtime_configure_pipeline(
+    void* state,
+    void* engine
+){
+    if(state == nullptr || engine == nullptr){
+        return;
+    }
+    EngineState* engineState = static_cast<EngineState*>(state);
+    Engine* engineInstance = static_cast<Engine*>(engine);
+    engineInstance->setPipelineMappingGraph(
+        engineState->pipelineMappingGraph()
+    );
 }

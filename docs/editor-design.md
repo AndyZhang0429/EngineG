@@ -1,7 +1,7 @@
 # EngineG 编辑器设计（v4）
 
-> 状态：v4 草案（2026-12-16 更新）。取代 v3（[归档](archive/editor-design-v3.md)）。
-> 配套：[项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
+> 状态：v4 草案（2026-12-17 更新）。取代 v3（[归档](archive/editor-design-v3.md)）。
+> 配套：[开发计划](plan.md) · [项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
 > 本版变化：**没有 scene 概念**；物体与引擎状态在 `Objects/`；`Scripts/` 放脚本（独立于运行期 `Assets/`）；`Generated/` 是生成的类与 `EngineState`；编辑器发行版自带 `engineg.dll` SDK；支持工程 zip 导出/导入；接入已实现的骨骼/蒙皮/动画系统与 `onInit` 生命周期。
 
 ## 1. 结论摘要
@@ -34,8 +34,9 @@ Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 | 现状 | 对编辑器的影响 |
 | --- | --- |
 | `Engine` 接收 3D 根与 2D 根；`BasicObject`/`BasicObject2D` 两个对象基类 | 工程需要 3D、2D 各一个根；物体按 world 分两类生成 |
-| 2D：`Transform2D`、`Rect2DProp`、`CanvasProp`；`GraphicPipe` 绑定 3D 相机与 2D Canvas | Objects 里记录物体；EngineState 生成 pipe 成员与绑定；编辑器需要 Pipes 面板 |
-| 一个 pipe 的输入/输出各只有一个；Canvas 的 z 只与 Canvas 比较、Rect 的 z 只与 Rect 比较，Rect 始终盖在 Canvas 上 | 校验一对一、重复 z、未绑定 pipe |
+| 2D：`Transform2D`、`Rect2DProp`、`CanvasProp`；`GraphicPipe` 绑定 3D 相机与 2D Canvas | Objects 里记录物体；EngineState 生成 pipe 成员与绑定；编辑器用 Pipeline 面板编辑 |
+| 图像 pipe 单输入单输出且没有固定分辨率；Canvas 暴露 `actualWidth/Height`（两个整数），相机 IO 接收 `targetWidth/Height`，通过 `propertyPipes` 连接 | 校验端口类型/单连接/必需输入，并按动态 image 边拓扑排序 |
+| 一份映射逻辑图（`PipelineMappingGraph`）交给渲染器；节点只引用已有相机/Canvas | 编辑器预览与生成运行时都传入同一张图，不动态创建相机 |
 | 相机 `rayTracing`/`rayTracingSupersampling` 为每相机字段（超采样为**正整数**：1=关闭，2=2×2）；引擎用排序后首个相机决定本帧模式 | 校验相机设置一致，超采样必须为 ≥1 的整数 |
 | `MonoBehavior`/`MonoBehavior2D` 已实现 `onInit/onStart/onUpdate/onReversedUpdate/onRender/onReversedRender/onDestroy`；Engine 拥有 attach → init → start → destroy → detach；`onInit` 在窗口/Vulkan 创建前调用 | 生成类只注册 behavior；脚本在 `onInit` 准备网格/clip（不要调用依赖 Impl 的 Engine 方法）、`onStart` 首帧前、`onDestroy` 在 Engine 析构内 |
 | `Engine::update(dt)` 锁 `sceneMutex_` 并驱动 3D+2D；`render()` 锁内执行 `onRender`/收集后释放 | 编辑器单线程；生成工程沿用 `src/test/main.cpp` 双线程 |
@@ -78,13 +79,16 @@ Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 
 ```text
 engineg_editor (ImGui)
-├─ EditorApp              单线程主循环、Engine 运行预览宿主、资产根切换
-├─ ProjectSession         读写 Objects/、生成、构建、运行、导出/导入
-├─ preview/               PreviewWorld（稳定预览根 + 通用原型 + EditorCamera + pipes）
-├─ panels/                Objects、Inspector、Pipes、Assets、Scripts、Project、Console、Code、Welcome
-├─ commands/              CommandStack（以物体/状态为单位）
-└─ build/                 SdkLocator + Process + Builder（SDK 的 CMake / exe）
+├─ Editor.cpp / Editor.hpp / EditorShared.hpp   主循环、工程生命周期、共享工具
+├─ panels/                Objects / Inspector / Project / Scene / Game / 2D Layout / Modals
+├─ build/                 BuildJob（异步共享状态）、EditorBuild（后台构建、CMake、构建弹窗）
+├─ runtime/               EditorRuntime（运行时模块生命周期）
+├─ preview/               PreviewWorld、GamePreviewWorld、EditorPreview（视图切换与编辑器相机）
+├─ project/               Objects/ 读写与校验
+└─ codegen/               CodeGenerator 生成器 + EditorCodegen（编辑器增量生成服务）
 ```
+
+完整源码结构见[开发计划 §1](plan.md)。
 
 ### 4.2 代码生成与 SDK
 
@@ -94,13 +98,17 @@ engineg_editor (ImGui)
 
 ### 4.3 线程
 
-- **编辑器单线程**：
+- **编辑器 UI / 渲染主线程**：
   ```text
-  engine.update(dt)      // 轮询事件；预览物体无脚本
+  engine.update(dt)      // 轮询事件，推进当前预览/运行世界
   ImGui NewFrame → 面板 → ImGui::Render
   engine.render()        // 3D + 2D + Canvas + Rect + UiOverlay(ImGui)
   ```
   UI 修改预览物体发生在 `update` 与 `render` 之间，没有并发；
+- **后台构建线程**：Build/Start 把代码生成（基于工程快照）和 CMake 放到后台线程，
+  通过原子阶段/完成标志与主线程同步；主线程只轮询结果、显示构建弹窗并完成引擎根切换；
+- **运行时加载**：编辑器在主线程加载生成的运行时模块、创建 `EngineState` 并完成
+  behavior 生命周期与根切换，避免渲染线程与运行时用到的对象树产生并发访问；
 - **生成工程：默认双线程**（对齐 `src/test/main.cpp`）：逻辑线程固定 1/60 调用 `update(fixedDelta)`，渲染线程调用 `render()`；`Engine` 内部用 `sceneMutex_` 保护；
 - 编辑器不再发 `updateScene`：引擎没有公开加锁入口；脚本只能在引擎回调线程改物体与属性；若需要后台线程计算，结果排队到 `onUpdate` 应用；
 - 脚本 `onInit` 在 Engine 构造、窗口/Vulkan 创建前（可准备网格/clip，不要调用依赖 Impl 的 Engine 方法）；`onStart/onDestroy` 在 Engine 构造/析构线程；`onUpdate/onReversedUpdate` 在逻辑线程；`onRender/onReversedRender` 在渲染线程；
@@ -113,10 +121,12 @@ engineg_editor (ImGui)
 | --- | --- |
 | `ObjectsPanel` | 3D/2D 两棵树；新建物体预设（Empty/Mesh/Camera/Light/Rect/Canvas，预设只决定初始 props）；添加/删除 props；拖拽重父级、重命名、复制、删除；**没有 scene、没有 kind 节点** |
 | `InspectorPanel` | 名称、类名、world、Transform 或 Transform2D；**props 列表**（添加/删除/编辑 mesh/shader/camera/light/graphicPipeInput/animator/rect/canvas）；model 骨骼/clip 列表；animator（clip 可为空，speed/loop/autoplay）；预览时只读 time/duration/playing/finished 与 play/pause/stop/seek；**behavior 路径列表**（添加/删除/排序）；脚本字段不显示 |
-| `PipesPanel` | `GraphicPipe` 列表（id、图像尺寸）与**派生**的相机/Canvas 引用；新建/删除 pipe（id 自动分配，不命名）；绑定在相机/Canvas 的 props 上编辑 |
+| `ScenePanel` / `GamePanel` | 中央区域的场景编辑与游戏视图；同时可见时两个视图同时渲染；Game 的 Start/Stop 运行真实生成代码与脚本 |
+| `Layout2DPanel` | 独立 2D 布局视图；默认方形（1:1）编辑框，可切换编辑框比例；直接拖动/缩放 2D 物体；运行时窗口比例与编辑框无关 |
+| `PipelineGraphPanel` | 可视化管线图：相机、Canvas 和 Invert/Blend/Split/Copy/Color/Value/Image 工具节点；Properties 与 IO 是两个圆角矩形，输入在左、输出在右；端口有 image/int 类型，单入单出；图像管道无固定大小；右键管道切断、空白处菜单可创建节点并编辑参数；映射图随预览和运行时交给渲染器 |
 | `AssetsPanel` | 浏览 `Assets/`：Images、Models、Shaders 等（运行期资产）；**导入非 egm 模型**（复制模型及依赖到 `Assets/Models/`，读取骨骼/动画列表）；图片导入复制到 Images |
 | `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D/2D 分类）、校验、新建 3D/2D 脚本；不放在 `Assets/` 下 |
-| `ProjectPanel` | `data.json` 的 name/target/window、`engine.json` 的 roots/pipes 摘要；Generate/Build/Run/Stop；Export/Import |
+| `ProjectPanel` | `data.json` 的 name/target/window、`engine.json` 的 roots/pipes 摘要；校验与状态；Build 入口；Build 与代码生成走异步弹窗，不显示 Build Log 面板 |
 | `ConsolePanel` | 生成器/CMake/运行输出 |
 | `CodePanel` | 选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState` 只读预览 |
 | `WelcomePanel` | 新建工程、打开工程目录、导入压缩包、最近工程 |
@@ -175,14 +185,13 @@ engineg_editor (ImGui)
 | **场景预览** | `Objects/` 的 3D 物体（按 props，排除工程相机）+ 编辑器自由相机；无 2D；固定使用 SDK 默认 shader（默认 `mesh.json` 含 `skinVertex`） | 编辑器相机 |
 | **运行预览** | 工程 3D（含相机）+ 工程 2D（rect/canvas）+ pipes；使用工程 `Assets/Shaders` | 工程相机 |
 
-- 当前实现中 Scene/Game 是中央区域的两个停靠子窗口（同节点标签页）：Scene 使用引擎的**特殊预览相机**（`setPreviewCamera`，不属于场景物体树、不出现在 Objects 面板），Game 使用工程相机 + 2D + pipes，并把相机视口与 2D 坐标缩放到 Game 内容区域；Scene 中灯光和工程相机位置通过叠加图标标注；
-- 两个模式都**不运行脚本**；脚本行为只在 `Build & Run` 生效（`onInit` 注入的网格/clip 不会出现在预览中）；
-- Game 窗口提供 Start/Stop 控件：Start 重置并开始预览播放（引擎 `setPaused(false)` 后按帧推进动画），Stop 暂停并把预览恢复到初始状态；目前它控制的是预览播放/动画，不是工程脚本运行时；
-- 动画不是脚本：`AnimatorProp` 由引擎在 update 中推进，预览里会按 clip 播放（autoplay/speed/loop 生效）；Inspector 可只读显示 `time/duration/playing/finished`，并提供播放控制（作用于预览对象）；
-- 场景预览使用 SDK 默认 shader（含蒙皮支持，忽略工程 `Assets/Shaders` 的自定义修改）；运行预览与生成工程使用工程 shader，蒙皮要求 shader 配置含可用的 `skinVertex`（默认模板已含）；
-- 运行预览在 `uiRects` 之后叠 ImGui；2D 与 Canvas 按全窗口归一化坐标绘制，Dock 面板会遮挡；
-- 当前不做离屏视口（P1）；
-- 场景预览排除工程相机与 Canvas，避免多相机覆盖；运行预览没有编辑器相机。
+- Scene、Game、2D Layout 是中央 Dock 区域的可拆分面板；默认以标签页形式停靠，拖成多个格子时 Scene 与 Game 可同时显示；
+- Scene 单独显示时使用 Scene 预览世界与编辑器相机；Scene 与 Game 同时显示时，两者共享 Game 预览/运行世界：Scene 用编辑器相机，Game 用工程相机或运行时相机，互不覆盖；
+- 预览不运行脚本；Game 窗口的 Start 会异步构建并加载生成项目的运行时模块，真正运行生成类和 `Scripts/` 脚本；Stop 销毁运行时并恢复预览。构建进度在独立弹窗中显示；
+- Game 未运行时预览不执行项目脚本；`AnimatorProp` 仍由引擎 update 推进并可在 Inspector 中查看/控制；
+- Scene 单独预览使用 SDK 默认 shader；运行及共享 Game 世界使用工程 `Assets/Shaders`，蒙皮要求 shader 配置含可用的 `skinVertex`（默认模板已含）；
+- 运行态 Game 的 2D 与 Canvas 通过 `Engine::setContentViewport` 映射到 Game 面板；Scene 与 2D Layout 不显示运行时 2D UI；
+- 分屏双视图当前基于同场景多相机；引擎的多相机光追、透明 OIT 仍是既有单相机路径，后续可单独增强。
 
 ### 7.2 预览世界与资产
 
@@ -195,7 +204,7 @@ engineg_editor (ImGui)
 
 ### 7.3 输入
 
-- Scene 窗口工具条与 Tools 菜单提供 View / Move / Rotate / Scale；Move/Rotate 使用世界轴、Scale 使用物体本地轴，三轴分别以红/绿/蓝保持 Unity 风格；Move 有三轴箭头和三个带透视的平面移动方块，Scale 有三轴方块、三个带透视的平面缩放方块以及中心整体缩放方块，Rotate 有三轴旋转环；工具拖拽基于相机射线/屏幕投影计算；
+- Scene 窗口工具条提供 View / Move / Rotate / Scale（顶部 Tools 菜单已移除）；Move/Rotate 使用世界轴、Scale 使用物体本地轴，三轴分别以红/绿/蓝保持 Unity 风格；Move 有三轴箭头和三个带透视的平面移动方块，Scale 有三轴方块、三个带透视的平面缩放方块以及中心整体缩放方块，Rotate 有三轴旋转环；工具拖拽基于相机射线/屏幕投影计算；
 - 右键拖拽视角、WASD/QE、中键平移、滚轮推拉（场景预览）；左键拖拽非 gizmo 区域旋转视角（无论是否选中物体）；单击场景中的网格物体（或灯光/相机图标）会选中它，单击空白取消选择，Esc 也可取消选择；网格拾取使用相机射线与模型三角面求交，选中最近者；
 - 选中的 3D 物体会绘制细线、半透明橙色的世界空间包围盒高亮（若选中 Group 则合并其子树中所有网格的包围盒）；选中的灯光/相机则在场景图标外绘制高亮环；
 - ImGui 捕获输入时相机不动；运行预览不提供自由相机；
@@ -281,6 +290,8 @@ engineg_editor (ImGui)
 | P5 导出导入 | zip 导出/导入、新建工程 | 异机导入到新文件夹后可重新生成并构建 |
 | P6 模型与动画 | 编辑器侧非 egm 导入（依赖复制、骨骼/clip 列表）、AnimatorProp Inspector/预览/skinVertex 校验 | 带骨骼动画的模型可导入、生成、运行 |
 | P7 打磨 | 模型/动画 Inspector、2D 手柄、验收 | 见各节 |
+| P8 管线图（基础已完成） | Camera → GraphicPipe → Canvas 节点图；image/int 类型端口、两个圆角区域、单入单出、箭头、右键切断、属性管道与映射图传入渲染器 | 图与数据/校验一致；图编辑可保存、重开并正确生成代码 |
+| P9 图像工具（下一步） | 右键菜单中的 Invert / Blend / Split 与固定输入 Color / Value / Image 节点；管线持久化与拓扑排序；离屏 image render graph | 工具节点可连线、校验、保存；预览与运行时按图显示处理后的图像 |
 
 ## 14. 风险与待确认
 

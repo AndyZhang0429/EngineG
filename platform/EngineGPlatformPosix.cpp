@@ -81,6 +81,7 @@ struct RuntimeLibrary::Impl {
     using DestroyFn = void (*)(void*);
     using RootFn = void* (*)(void*);
     using ErrorFn = const char* (*)();
+    using ConfigureFn = void (*)(void*, void*);
 
     void* module = nullptr;
     CreateFn create = nullptr;
@@ -88,6 +89,7 @@ struct RuntimeLibrary::Impl {
     RootFn root3d = nullptr;
     RootFn root2d = nullptr;
     ErrorFn lastError = nullptr;
+    ConfigureFn configurePipeline = nullptr;
 
     ~Impl(){
         unload();
@@ -103,6 +105,7 @@ struct RuntimeLibrary::Impl {
         root3d = nullptr;
         root2d = nullptr;
         lastError = nullptr;
+        configurePipeline = nullptr;
     }
 };
 
@@ -149,6 +152,10 @@ bool RuntimeLibrary::load(
     impl_->lastError = resolveFunction<Impl::ErrorFn>(
         module,
         "engineg_runtime_last_error"
+    );
+    impl_->configurePipeline = resolveFunction<Impl::ConfigureFn>(
+        module,
+        "engineg_runtime_configure_pipeline"
     );
     if(impl_->create == nullptr ||
        impl_->destroy == nullptr ||
@@ -206,6 +213,14 @@ void* RuntimeLibrary::root2D(void* state) const{
     return impl_->root2d != nullptr && state != nullptr
         ? impl_->root2d(state)
         : nullptr;
+}
+
+void RuntimeLibrary::applyPipelineMappingGraph(void* state, void* engine) const{
+    if(impl_->configurePipeline != nullptr &&
+       state != nullptr &&
+       engine != nullptr){
+        impl_->configurePipeline(state, engine);
+    }
 }
 
 std::string sharedLibraryFileName(const std::string& baseName){

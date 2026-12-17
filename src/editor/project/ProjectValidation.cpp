@@ -1,5 +1,7 @@
 #include "ProjectValidation.hpp"
 
+#include "editor/pipeline/PipelineModel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -318,17 +320,100 @@ void validateEngineHeader(const EngineStateData& engine, ValidationResult& resul
                 prefix + ".id: duplicate GraphicPipe id " + std::to_string(pipe.id)
             );
         }
-        if(pipe.imageWidth <= 0){
+    }
+    for(std::size_t index = 0; index < engine.propertyPipes.size(); ++index){
+        const PropertyPipeData& pipe = engine.propertyPipes[index];
+        const std::string prefix =
+            "propertyPipes[" + std::to_string(index) + "]";
+
+        if(pipe.id <= 0){
+            result.addError(location, prefix + ".id: must be a positive integer");
+        }else if(!pipeIds.insert(pipe.id).second){
             result.addError(
                 location,
-                prefix + ".imageWidth: must be a positive integer"
+                prefix + ".id: pipe id " + std::to_string(pipe.id) +
+                    " is already used by another pipe"
             );
         }
-        if(pipe.imageHeight <= 0){
+        if(pipe.sourceObject <= 0){
             result.addError(
                 location,
-                prefix + ".imageHeight: must be a positive integer"
+                prefix + ".sourceObject: must reference an object"
             );
+        }
+        if(pipe.sourcePort.empty()){
+            result.addError(location, prefix + ".sourcePort: must not be empty");
+        }
+        if(pipe.targetObject <= 0){
+            result.addError(
+                location,
+                prefix + ".targetObject: must reference an object"
+            );
+        }
+        if(pipe.targetPort.empty()){
+            result.addError(location, prefix + ".targetPort: must not be empty");
+        }
+    }
+
+    std::unordered_set<int> toolIds;
+    for(std::size_t index = 0; index < engine.pipelineTools.size(); ++index){
+        const PipelineToolData& tool = engine.pipelineTools[index];
+        const std::string prefix =
+            "pipelineTools[" + std::to_string(index) + "]";
+
+        if(tool.id >= 0){
+            result.addError(location, prefix + ".id: must be a negative node id");
+        }else if(!toolIds.insert(tool.id).second){
+            result.addError(
+                location,
+                prefix + ".id: duplicate pipeline tool id " +
+                    std::to_string(tool.id)
+            );
+        }
+        if(!std::isfinite(tool.factor) ||
+           tool.factor < 0.0f || tool.factor > 1.0f){
+            result.addError(location, prefix + ".factor: must be in [0, 1]");
+        }
+        for(const double component : tool.color){
+            if(!std::isfinite(component) ||
+               component < 0.0 || component > 1.0){
+                result.addError(
+                    location,
+                    prefix + ".color: components must be in [0, 1]"
+                );
+                break;
+            }
+        }
+        if(tool.kind == PipelineToolKind::Image && tool.image.empty()){
+            result.addError(location, prefix + ".image: must not be empty");
+        }
+    }
+
+    for(std::size_t index = 0; index < engine.pipelineLinks.size(); ++index){
+        const PipelineLinkData& link = engine.pipelineLinks[index];
+        const std::string prefix =
+            "pipelineLinks[" + std::to_string(index) + "]";
+
+        if(link.id <= 0){
+            result.addError(location, prefix + ".id: must be a positive integer");
+        }else if(!pipeIds.insert(link.id).second){
+            result.addError(
+                location,
+                prefix + ".id: pipe id " + std::to_string(link.id) +
+                    " is already used by another pipe"
+            );
+        }
+        if(link.sourceNode == 0){
+            result.addError(location, prefix + ".source: must reference a node");
+        }
+        if(link.sourcePort.empty()){
+            result.addError(location, prefix + ".sourcePort: must not be empty");
+        }
+        if(link.targetNode == 0){
+            result.addError(location, prefix + ".target: must reference a node");
+        }
+        if(link.targetPort.empty()){
+            result.addError(location, prefix + ".targetPort: must not be empty");
         }
     }
 }
@@ -602,6 +687,34 @@ ValidationResult validateProject(
     validateProjectHeader(project.data, result);
     validateEngineHeader(project.engine, result);
 
+    for(std::size_t index = 0; index < project.engine.pipelineTools.size();
+        ++index){
+        const PipelineToolData& tool = project.engine.pipelineTools[index];
+        if(tool.kind != PipelineToolKind::Image || tool.image.empty()){
+            continue;
+        }
+        const std::filesystem::path imagePath =
+            std::filesystem::u8path(tool.image);
+        const std::string location =
+            "Objects/engine.json.pipelineTools[" +
+            std::to_string(index) + "].image";
+        if(imagePath.is_absolute() ||
+           tool.image.find("..") != std::string::npos){
+            result.addError(
+                location,
+                "must be a relative path under Assets/Images"
+            );
+        }else if(!projectRoot.empty() &&
+                 !std::filesystem::is_regular_file(
+                     projectRoot / "Assets" / "Images" / imagePath
+                 )){
+            result.addError(
+                location,
+                "image file not found under Assets/Images"
+            );
+        }
+    }
+
     std::unordered_set<int> pipeIds;
     for(const PipeData& pipe : project.engine.pipes){
         if(pipe.id > 0){
@@ -611,6 +724,15 @@ ValidationResult validateProject(
 
     std::unordered_map<int, std::vector<int>> cameraRefs;
     std::unordered_map<int, std::vector<int>> canvasRefs;
+    std::unordered_set<int> pipelineImageSources;
+    std::unordered_set<int> pipelineImageTargets;
+    for(const PipelineLinkData& link : project.engine.pipelineLinks){
+        if(!link.image){
+            continue;
+        }
+        pipelineImageSources.insert(link.sourceNode);
+        pipelineImageTargets.insert(link.targetNode);
+    }
     std::unordered_map<std::string, int> classNames;
     std::vector<CameraPropData> cameras;
     int lightCount = 0;
@@ -845,10 +967,12 @@ ValidationResult validateProject(
 
             const int pipeId = object.props.graphicPipeInput->pipe;
             if(pipeId <= 0){
-                result.addWarning(
-                    location,
-                    "props.graphicPipeInput.pipe: pipe is empty (unbound)"
-                );
+                if(pipelineImageSources.count(id) == 0){
+                    result.addWarning(
+                        location,
+                        "props.graphicPipeInput.pipe: pipe is empty (unbound)"
+                    );
+                }
             }else{
                 cameraRefs[pipeId].push_back(id);
                 if(pipeIds.count(pipeId) == 0){
@@ -921,10 +1045,12 @@ ValidationResult validateProject(
         if(!is3D && object.props.canvas.has_value()){
             const int pipeId = object.props.canvas->pipe;
             if(pipeId <= 0){
-                result.addWarning(
-                    location,
-                    "props.canvas.pipe: pipe is empty (unbound)"
-                );
+                if(pipelineImageTargets.count(id) == 0){
+                    result.addWarning(
+                        location,
+                        "props.canvas.pipe: pipe is empty (unbound)"
+                    );
+                }
             }else{
                 canvasRefs[pipeId].push_back(id);
                 if(pipeIds.count(pipeId) == 0){
@@ -1048,6 +1174,13 @@ ValidationResult validateProject(
     validateZDuplicates(canvasZ, "canvas");
 
     validateHierarchy(project, result);
+
+    const PipelineGraph pipeline = buildPipelineGraph(project);
+    result.issues.insert(
+        result.issues.end(),
+        pipeline.issues.issues.begin(),
+        pipeline.issues.issues.end()
+    );
 
     return result;
 }
