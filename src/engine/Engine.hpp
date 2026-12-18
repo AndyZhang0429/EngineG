@@ -84,7 +84,10 @@ class Engine {
         Engine(const Engine&) = delete;
         Engine& operator=(const Engine&) = delete;
 
-        // Renderer selection lives on Camera (rayTracing / supersampling).
+        // Renderer selection lives on each Camera (rayTracing /
+        // rayTracingSupersampling / raytracingShader). Raster views keep using
+        // their objects' shader; ray-traced views use the camera's optional
+        // raytracingShader config (empty selects the built-in rt.comp).
         // Both raster and ray-tracing pipelines are created at engine startup.
         bool rayTracingAvailable() const;
 

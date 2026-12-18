@@ -3,6 +3,7 @@
 // fixed size: the target canvas supplies the runtime size.
 #include "panels/PipelineGraphPanel.hpp"
 
+#include "EditorShared.hpp"
 #include "pipeline/PipelineModel.hpp"
 
 #include <imgui.h>
@@ -991,6 +992,11 @@ void PipelineGraphPanel::draw(
                         tool->image = buffer;
                         changed = true;
                     }
+                    std::string dropped;
+                    if(acceptFilePathDrop("Assets/Images/", dropped)){
+                        tool->image = dropped;
+                        changed = true;
+                    }
                     break;
                 }
             }
@@ -1022,6 +1028,38 @@ void PipelineGraphPanel::draw(
     PipelineGraph graph = buildPipelineGraph(project);
     if(selectedPipeId_ > 0 && !pipeExists(project, selectedPipeId_)){
         selectedPipeId_ = 0;
+    }
+
+    int hiddenCameras = 0;
+    for(const auto& entry : project.objects){
+        const ObjectData& object = entry.second;
+        if(object.world == World::ThreeD &&
+           object.props.camera.has_value() &&
+           !object.props.graphicPipeInput.has_value()){
+            ++hiddenCameras;
+        }
+    }
+    if(hiddenCameras > 0){
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(
+            ImVec4(0.93f, 0.76f, 0.38f, 1.0f),
+            "%d camera(s) are not shown: add Graphic Pipe Input in the "
+            "Inspector.",
+            hiddenCameras
+        );
+        ImGui::PopTextWrapPos();
+        if(ImGui::Button("Add Graphic Pipe Input to Cameras")){
+            for(auto& entry : project.objects){
+                ObjectData& object = entry.second;
+                if(object.world == World::ThreeD &&
+                   object.props.camera.has_value() &&
+                   !object.props.graphicPipeInput.has_value()){
+                    object.props.graphicPipeInput =
+                        GraphicPipeInputPropData{};
+                }
+            }
+            onModified();
+        }
     }
 
     if(graph.valid()){

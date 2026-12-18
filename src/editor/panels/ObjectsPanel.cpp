@@ -16,15 +16,6 @@ namespace editor {
 
 namespace {
 
-constexpr const char* kPresetNames[] = {
-    "Empty",
-    "Mesh",
-    "Camera",
-    "Light",
-    "Rect",
-    "Canvas"
-};
-
 enum Preset : int {
     PresetEmpty = 0,
     PresetMesh = 1,
@@ -85,6 +76,30 @@ void EditorApp::drawObjectNode(int id, std::unordered_set<int>& visited){
 
     if(ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()){
         selectedObjectId_ = id;
+    }
+    if(ImGui::IsItemClicked(ImGuiMouseButton_Right)){
+        selectedObjectId_ = id;
+        objectContextId_ = id;
+        objectContextPending_ = true;
+    }
+    if(!isRootObject(id) && ImGui::BeginDragDropSource()){
+        ImGui::SetDragDropPayload(
+            "ENGINEG_OBJECT",
+            &id,
+            sizeof(int)
+        );
+        ImGui::TextUnformatted(object.name.c_str());
+        ImGui::EndDragDropSource();
+    }
+    if(ImGui::BeginDragDropTarget()){
+        if(const ImGuiPayload* payload =
+               ImGui::AcceptDragDropPayload("ENGINEG_OBJECT")){
+            if(payload->DataSize == static_cast<int>(sizeof(int))){
+                const int sourceId = *static_cast<const int*>(payload->Data);
+                reparentObject(sourceId, id);
+            }
+        }
+        ImGui::EndDragDropTarget();
     }
     if(ImGui::IsItemHovered()){
         ImGui::SetTooltip(
@@ -215,6 +230,9 @@ void EditorApp::addObjectFromPreset(){
             break;
         case PresetCamera:
             object.props.camera = CameraPropData{};
+            // Pipeline nodes are cameras with a Graphic Pipe Input; keep the
+            // Camera preset directly visible in the Pipeline panel.
+            object.props.graphicPipeInput = GraphicPipeInputPropData{};
             break;
         case PresetLight:
             object.props.light = LightPropData{};
@@ -307,6 +325,55 @@ void EditorApp::duplicateSelectedObject(){
     selectedObjectId_ = newId;
     markStructureModified();
     setStatus("Duplicated object");
+}
+
+bool EditorApp::reparentObject(int sourceId, int newParentId){
+    if(!session_.isOpen()){
+        return false;
+    }
+    if(sourceId <= 0 || newParentId <= 0 || sourceId == newParentId ||
+       isRootObject(sourceId)){
+        return false;
+    }
+
+    Project& project = session_.project();
+    ObjectData* source = project.findObject(sourceId);
+    ObjectData* newParent = project.findObject(newParentId);
+    if(source == nullptr || newParent == nullptr ||
+       source->world != newParent->world ||
+       source->parent == newParentId){
+        return false;
+    }
+
+    std::unordered_set<int> subtree;
+    collectSubtreeIds(sourceId, subtree);
+    if(subtree.count(newParentId) != 0){
+        return false;
+    }
+
+    if(ObjectData* oldParent = project.findObject(source->parent)){
+        oldParent->children.erase(
+            std::remove(
+                oldParent->children.begin(),
+                oldParent->children.end(),
+                sourceId
+            ),
+            oldParent->children.end()
+        );
+    }
+    newParent->children.erase(
+        std::remove(
+            newParent->children.begin(),
+            newParent->children.end(),
+            sourceId
+        ),
+        newParent->children.end()
+    );
+    newParent->children.push_back(sourceId);
+    source->parent = newParentId;
+    markStructureModified();
+    setStatus("Moved object under " + newParent->name);
+    return true;
 }
 
 void EditorApp::collectSubtreeIds(int id, std::unordered_set<int>& ids) const{
@@ -424,18 +491,6 @@ void EditorApp::drawObjectsPanel(){
 
     Project& project = session_.project();
 
-    ImGui::SetNextItemWidth(150.0f);
-    ImGui::Combo(
-        "##objectPreset",
-        &newObjectPreset_,
-        kPresetNames,
-        static_cast<int>(IM_ARRAYSIZE(kPresetNames))
-    );
-    ImGui::SameLine();
-    if(ImGui::Button("Add")){
-        addObjectFromPreset();
-    }
-
     const ObjectData* selected = selectedObject();
     const bool canRename = selected != nullptr;
     const bool canDeleteOrDuplicate =
@@ -481,12 +536,97 @@ void EditorApp::drawObjectsPanel(){
         ImGui::TextDisabled("2D root object is missing.");
     }
 
+    if(objectContextPending_){
+        objectContextPending_ = false;
+        ImGui::OpenPopup("##ObjectContext");
+    }
+    if(ImGui::BeginPopup("##ObjectContext")){
+        ObjectData* target = project.findObject(objectContextId_);
+        if(target == nullptr){
+            ImGui::CloseCurrentPopup();
+        }else{
+            const int targetId = target->id;
+            const World targetWorld = target->world;
+            ImGui::TextDisabled("%s", target->name.c_str());
+            ImGui::Separator();
+            if(ImGui::BeginMenu("Add Child")){
+                if(targetWorld == World::ThreeD){
+                    if(ImGui::MenuItem("Empty")){
+                        newObjectPreset_ = PresetEmpty;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                    if(ImGui::MenuItem("Mesh")){
+                        newObjectPreset_ = PresetMesh;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                    if(ImGui::MenuItem("Camera")){
+                        newObjectPreset_ = PresetCamera;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                    if(ImGui::MenuItem("Light")){
+                        newObjectPreset_ = PresetLight;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                }else{
+                    if(ImGui::MenuItem("Empty")){
+                        newObjectPreset_ = PresetEmpty;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                    if(ImGui::MenuItem("Rect")){
+                        newObjectPreset_ = PresetRect;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                    if(ImGui::MenuItem("Canvas")){
+                        newObjectPreset_ = PresetCanvas;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            if(ImGui::MenuItem("Rename")){
+                selectedObjectId_ = targetId;
+                requestRenameSelected();
+            }
+            if(ImGui::MenuItem(
+                   "Duplicate",
+                   nullptr,
+                   false,
+                   !isRootObject(targetId)
+               )){
+                selectedObjectId_ = targetId;
+                duplicateSelectedObject();
+            }
+            if(ImGui::MenuItem(
+                   "Delete",
+                   nullptr,
+                   false,
+                   !isRootObject(targetId)
+               )){
+                selectedObjectId_ = targetId;
+                requestDeleteSelected();
+            }
+        }
+        ImGui::EndPopup();
+    }
+
     ImGui::Separator();
     ImGui::TextDisabled(
         "Objects: %zu  Pipes: %zu",
         project.objects.size(),
         project.engine.pipes.size() + project.engine.propertyPipes.size() +
             project.engine.pipelineLinks.size()
+    );
+    ImGui::TextDisabled("Drag an object onto another object to reparent it.");
+    ImGui::TextDisabled(
+        "Right-click an object to add a world-compatible child."
     );
     ImGui::TextDisabled("Preview: LMB orbit, RMB look, MMB pan, Wheel zoom, WASD/QE move");
 

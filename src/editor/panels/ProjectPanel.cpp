@@ -55,8 +55,23 @@ void EditorApp::drawProjectPanel(){
     ImGui::SameLine();
     const bool validationFailed = validation_.hasErrors();
     ImGui::BeginDisabled(validationFailed);
-    if(ImGui::Button("Build") && !validationFailed){
+    if(ImGui::Button("Build")){
         buildProject();
+    }
+    ImGui::SameLine(0.0f, 0.0f);
+    if(ImGui::ArrowButton("##build-options", ImGuiDir_Down)){
+        ImGui::OpenPopup("##build-options-popup");
+    }
+    if(ImGui::BeginPopup("##build-options-popup")){
+        if(ImGui::MenuItem("Build")){
+            buildProject();
+            ImGui::CloseCurrentPopup();
+        }
+        if(ImGui::MenuItem("Rebuild (full)")){
+            rebuildProject();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
     ImGui::EndDisabled();
 

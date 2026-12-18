@@ -451,13 +451,25 @@ struct ShaderConfig {
     std::string fragmentFile;
     std::string skinVertexFile;
     std::string skinFragmentFile;
+    // Optional compute shader used by cameras when ray tracing. It implements
+    // the same descriptor/push-constant interface as rt.comp.
+    std::string raytracingFile;
     std::filesystem::path vertexPath;
     std::filesystem::path fragmentPath;
     std::filesystem::path skinVertexPath;
     std::filesystem::path skinFragmentPath;
+    std::filesystem::path raytracingPath;
 
     bool hasSkinning() const{
         return !skinVertexFile.empty() && !skinVertexPath.empty();
+    }
+
+    bool hasRasterShader() const{
+        return !vertexFile.empty() && !fragmentFile.empty();
+    }
+
+    bool hasRayTracingShader() const{
+        return !raytracingFile.empty();
     }
 
     static ShaderConfig fromJson(const std::string& text){
@@ -467,18 +479,37 @@ struct ShaderConfig {
         const auto fragment = values.find("fragment");
         const auto skinVertex = values.find("skinVertex");
         const auto skinFragment = values.find("skinFragment");
-
-        if(vertex == values.end() || vertex->second.empty()){
-            throw std::runtime_error("Shader config JSON is missing 'vertex'");
-        }
-
-        if(fragment == values.end() || fragment->second.empty()){
-            throw std::runtime_error("Shader config JSON is missing 'fragment'");
-        }
+        const auto raytracing = values.find("shader");
 
         ShaderConfig config{};
-        config.vertexFile = vertex->second;
-        config.fragmentFile = fragment->second;
+        const bool hasVertex = vertex != values.end() && !vertex->second.empty();
+        const bool hasFragment = fragment != values.end() && !fragment->second.empty();
+        const bool hasRaytracing = raytracing != values.end() &&
+            !raytracing->second.empty();
+        if(hasVertex != hasFragment){
+            throw std::runtime_error(
+                "Shader config JSON must declare both 'vertex' and 'fragment'"
+            );
+        }
+        if(!hasVertex && !hasRaytracing){
+            throw std::runtime_error(
+                "Shader config JSON must declare 'vertex'/'fragment' or 'shader'"
+            );
+        }
+        if((skinVertex != values.end() || skinFragment != values.end()) &&
+           !hasVertex){
+            throw std::runtime_error(
+                "Shader config JSON skinning requires 'vertex' and 'fragment'"
+            );
+        }
+
+        if(hasVertex){
+            config.vertexFile = vertex->second;
+            config.fragmentFile = fragment->second;
+        }
+        if(hasRaytracing){
+            config.raytracingFile = raytracing->second;
+        }
 
         if(skinVertex != values.end()){
             config.skinVertexFile = skinVertex->second;
@@ -492,18 +523,34 @@ struct ShaderConfig {
     }
 
     std::string toJson() const{
-        std::string result = std::string("{\n")
-            + "    \"vertex\": \"" + escapeJsonString(vertexFile) + "\",\n"
-            + "    \"fragment\": \"" + escapeJsonString(fragmentFile) + "\"";
+        std::string result = "{\n";
+        bool first = true;
+        const auto append = [&](const char* key, const std::string& value){
+            if(value.empty()){
+                return;
+            }
+            if(!first){
+                result += ",\n";
+            }
+            first = false;
+            result += "    \"";
+            result += key;
+            result += "\": \"";
+            result += escapeJsonString(value);
+            result += "\"";
+        };
+        append("vertex", vertexFile);
+        append("fragment", fragmentFile);
 
         if(!skinVertexFile.empty()){
-            result += ",\n    \"skinVertex\": \"" + escapeJsonString(skinVertexFile) + "\"";
+            append("skinVertex", skinVertexFile);
         }
 
         if(!skinFragmentFile.empty()){
-            result += ",\n    \"skinFragment\": \"" + escapeJsonString(skinFragmentFile) + "\"";
+            append("skinFragment", skinFragmentFile);
         }
 
+        append("shader", raytracingFile);
         result += "\n}";
         return result;
     }
@@ -826,6 +873,9 @@ class Engine::Impl {
             int targetWidth = 0;
             int targetHeight = 0;
             float sourceAspect = 0.0f;
+            // Per-camera ray tracing pipeline and camera uniform slot.
+            VkPipeline rayTracingPipeline = VK_NULL_HANDLE;
+            uint32_t uniformIndex = 0;
         };
 
         struct CanvasView {
@@ -909,6 +959,7 @@ class Engine::Impl {
         void loadShaderConfigs();
         void resolveSceneShaders(BasicObject* object);
         size_t resolveShaderIndex(ShaderProp& shaderProp);
+        VkPipeline resolveRayTracingPipeline(const std::string& configName);
 
         void createCommandPool();
         void createTextureSampler();
@@ -973,7 +1024,8 @@ class Engine::Impl {
             VkCommandBuffer commandBuffer,
             uint32_t imageIndex,
             const std::vector<CameraView>& cameras,
-            const std::vector<UiRect>& uiRects
+            const std::vector<UiRect>& uiRects,
+            bool previousColorIsPresent
         );
         void recordOitPass(
             VkCommandBuffer commandBuffer,
@@ -985,7 +1037,8 @@ class Engine::Impl {
             VkCommandBuffer commandBuffer,
             uint32_t imageIndex,
             const std::vector<UiRect>& uiRects,
-            bool drawOit = true
+            bool drawOit = true,
+            bool drawUi = true
         );
         void createUiPipeline();
         void drawUiRects(VkCommandBuffer commandBuffer, const std::vector<UiRect>& uiRects);
@@ -1018,7 +1071,8 @@ class Engine::Impl {
             uint32_t imageIndex,
             const std::vector<RenderItem>& items,
             const std::vector<CameraView>& cameras,
-            const std::vector<UiRect>& uiRects
+            const std::vector<UiRect>& uiRects,
+            bool drawUi = true
         );
         bool mappingGraphUsesImageTools() const;
         void createImageGraphPipelines();
@@ -1114,9 +1168,11 @@ class Engine::Impl {
         std::vector<ShaderConfig> shaders_;
         std::unordered_map<std::string, size_t> shaderIndexByFile_;
         std::unordered_set<std::string> warnedShaderFiles_;
+        std::unordered_set<std::string> warnedRayTracingShaderFiles_;
 
         VkCommandPool commandPool_ = VK_NULL_HANDLE;
         std::vector<VkCommandBuffer> commandBuffers_;
+        std::vector<VkCommandBuffer> rtCommandBuffers_;
 
         std::vector<VkBuffer> cameraUniformBuffers_;
         std::vector<VkDeviceMemory> cameraUniformMemories_;
@@ -1188,16 +1244,11 @@ class Engine::Impl {
         std::string imageGraphSignature_;
         bool imageGraphPlanReady_ = false;
 
-        enum class RenderMode {
-            Raster,
-            ComputeRayTracing
-        };
-
-        RenderMode renderMode_ = RenderMode::Raster;
         VkImage rtImage_ = VK_NULL_HANDLE;
         VkDeviceMemory rtImageMemory_ = VK_NULL_HANDLE;
         VkImageView rtImageView_ = VK_NULL_HANDLE;
         VkExtent2D rtExtent_{};
+        std::vector<VkPipeline> rtShaderPipelines_;
         VkBuffer rtTriangleBuffer_ = VK_NULL_HANDLE;
         VkDeviceMemory rtTriangleMemory_ = VK_NULL_HANDLE;
         void* rtTriangleMapped_ = nullptr;
@@ -2317,8 +2368,35 @@ void Engine::Impl::loadShaderConfigs(){
         }
 
         shaderConfig.name = configPath.filename().string();
-        shaderConfig.vertexPath = resolveShaderPath(configPath, shaderConfig.vertexFile);
-        shaderConfig.fragmentPath = resolveShaderPath(configPath, shaderConfig.fragmentFile);
+        if(!shaderConfig.vertexFile.empty()){
+            shaderConfig.vertexPath = resolveShaderPath(
+                configPath,
+                shaderConfig.vertexFile
+            );
+        }
+        if(!shaderConfig.fragmentFile.empty()){
+            shaderConfig.fragmentPath = resolveShaderPath(
+                configPath,
+                shaderConfig.fragmentFile
+            );
+        }
+        if(!shaderConfig.raytracingFile.empty()){
+            try{
+                shaderConfig.raytracingPath = resolveShaderPath(
+                    configPath,
+                    shaderConfig.raytracingFile
+                );
+            }catch(const std::exception& exception){
+                std::fprintf(
+                    stderr,
+                    "[engine] shader %s: ray tracing disabled: %s\n",
+                    configPath.filename().string().c_str(),
+                    exception.what()
+                );
+                shaderConfig.raytracingFile.clear();
+                shaderConfig.raytracingPath.clear();
+            }
+        }
 
         if(!shaderConfig.skinVertexFile.empty()){
             try{
@@ -2358,7 +2436,8 @@ void Engine::Impl::loadShaderConfigs(){
 }
 
 size_t Engine::Impl::resolveShaderIndex(ShaderProp& shaderProp){
-    if(shaderProp.shader.index < shaders_.size()){
+    if(shaderProp.shader.index < shaders_.size() &&
+       shaders_[shaderProp.shader.index].hasRasterShader()){
         return shaderProp.shader.index;
     }
 
@@ -2383,8 +2462,50 @@ size_t Engine::Impl::resolveShaderIndex(ShaderProp& shaderProp){
         return kInvalidShaderIndex;
     }
 
+    if(!shaders_[found->second].hasRasterShader()){
+        if(warnedShaderFiles_.insert(shaderProp.shader.configFile).second){
+            std::fprintf(
+                stderr,
+                "[engine] shader config has no vertex/fragment pipeline: %s\n",
+                shaderProp.shader.configFile.c_str()
+            );
+        }
+        return kInvalidShaderIndex;
+    }
+
     shaderProp.shader.index = found->second;
     return found->second;
+}
+
+VkPipeline Engine::Impl::resolveRayTracingPipeline(
+    const std::string& configName
+){
+    if(configName.empty()){
+        return rtPipeline_;
+    }
+
+    auto found = shaderIndexByFile_.find(configName);
+    if(found == shaderIndexByFile_.end()){
+        const std::string filename =
+            std::filesystem::path(configName).filename().string();
+        found = shaderIndexByFile_.find(filename);
+    }
+
+    if(found != shaderIndexByFile_.end() &&
+       found->second < shaders_.size() &&
+       found->second < rtShaderPipelines_.size() &&
+       rtShaderPipelines_[found->second] != VK_NULL_HANDLE){
+        return rtShaderPipelines_[found->second];
+    }
+
+    if(warnedRayTracingShaderFiles_.insert(configName).second){
+        std::fprintf(
+            stderr,
+            "[engine] ray tracing shader '%s' is unavailable; using rt.comp\n",
+            configName.c_str()
+        );
+    }
+    return rtPipeline_;
 }
 
 void Engine::Impl::resolveSceneShaders(BasicObject* object){
@@ -2880,6 +3001,9 @@ void Engine::Impl::createShaderPipelines(){
 
     for(size_t shaderIndex = 0; shaderIndex < shaders_.size(); ++shaderIndex){
         const ShaderConfig& shaderConfig = shaders_[shaderIndex];
+        if(!shaderConfig.hasRasterShader()){
+            continue;
+        }
         const std::vector<uint32_t> vertexCode = readSpirv(shaderConfig.vertexPath);
         const std::vector<uint32_t> fragmentCode = readSpirv(shaderConfig.fragmentPath);
 
@@ -4537,6 +4661,48 @@ void Engine::Impl::createRayTracingResources(){
     );
     vkDestroyShaderModule(device_, computeShader, nullptr);
 
+    rtShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
+    for(std::size_t shaderIndex = 0; shaderIndex < shaders_.size(); ++shaderIndex){
+        const ShaderConfig& shaderConfig = shaders_[shaderIndex];
+        if(!shaderConfig.hasRayTracingShader()){
+            continue;
+        }
+        try{
+            const std::vector<uint32_t> customCode =
+                readSpirv(shaderConfig.raytracingPath);
+            const VkShaderModule customShader = createShaderModule(
+                customCode.data(),
+                customCode.size()
+            );
+            VkPipelineShaderStageCreateInfo customStage = computeStage;
+            customStage.module = customShader;
+            VkComputePipelineCreateInfo customPipelineInfo =
+                computePipelineInfo;
+            customPipelineInfo.stage = customStage;
+            VkPipeline pipeline = VK_NULL_HANDLE;
+            checkVk(
+                vkCreateComputePipelines(
+                    device_,
+                    VK_NULL_HANDLE,
+                    1,
+                    &customPipelineInfo,
+                    nullptr,
+                    &pipeline
+                ),
+                "vkCreateComputePipelines(ray tracing)"
+            );
+            vkDestroyShaderModule(device_, customShader, nullptr);
+            rtShaderPipelines_[shaderIndex] = pipeline;
+        }catch(const std::exception& exception){
+            std::fprintf(
+                stderr,
+                "[engine] ray tracing shader %s: %s\n",
+                shaderConfig.name.c_str(),
+                exception.what()
+            );
+        }
+    }
+
     VkDescriptorSetLayoutBinding compositeBinding{};
     compositeBinding.binding = 0;
     compositeBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -4709,6 +4875,13 @@ void Engine::Impl::createRayTracingResources(){
 }
 
 void Engine::Impl::destroyRayTracingResources(){
+    for(VkPipeline pipeline : rtShaderPipelines_){
+        if(pipeline != VK_NULL_HANDLE){
+            vkDestroyPipeline(device_, pipeline, nullptr);
+        }
+    }
+    rtShaderPipelines_.clear();
+
     if(rtPipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, rtPipeline_, nullptr);
         rtPipeline_ = VK_NULL_HANDLE;
@@ -5074,221 +5247,247 @@ void Engine::Impl::recordRayTracingCommandBuffer(
     VkCommandBuffer commandBuffer,
     uint32_t imageIndex,
     const std::vector<CameraView>& cameras,
-    const std::vector<UiRect>& uiRects
+    const std::vector<UiRect>& uiRects,
+    bool previousColorIsPresent
 ){
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer(RT)");
 
-    VkImageMemoryBarrier barriers[3]{};
-
-    barriers[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    barriers[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    barriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barriers[0].image = swapchainImages_[imageIndex];
-    barriers[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    barriers[0].subresourceRange.levelCount = 1;
-    barriers[0].subresourceRange.layerCount = 1;
-    barriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-
-    barriers[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    barriers[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    barriers[1].newLayout = VK_IMAGE_LAYOUT_GENERAL;
-    barriers[1].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barriers[1].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barriers[1].image = rtImage_;
-    barriers[1].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    barriers[1].subresourceRange.levelCount = 1;
-    barriers[1].subresourceRange.layerCount = 1;
-    barriers[1].dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-
-    barriers[2].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    barriers[2].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    barriers[2].newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    barriers[2].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barriers[2].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barriers[2].image = depthImage_;
-    barriers[2].subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-    barriers[2].subresourceRange.levelCount = 1;
-    barriers[2].subresourceRange.layerCount = 1;
-    barriers[2].dstAccessMask =
-        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-
-    vkCmdPipelineBarrier(
-        commandBuffer,
-        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
-        0,
-        0,
-        nullptr,
-        0,
-        nullptr,
-        3,
-        barriers
-    );
-
-    const uint32_t dynamicOffset = 0;
-    const VkDescriptorSet sets[] = {descriptorSets_[currentFrame_], rtSceneSet_};
-
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, rtPipeline_);
-    vkCmdBindDescriptorSets(
-        commandBuffer,
-        VK_PIPELINE_BIND_POINT_COMPUTE,
-        rtPipelineLayout_,
-        0,
-        2,
-        sets,
-        1,
-        &dynamicOffset
-    );
-
-    RtPushConstants pushConstants{};
-    const int supersampling = std::max(
-        cameras.empty() ? 1 : cameras.front().camera.rayTracingSupersampling,
-        1
-    );
-    pushConstants.counts = glm::ivec4(
-        rtTriangleCount_,
-        rtMaterialCount_,
-        supersampling,
-        static_cast<int>(rtFrameIndex_++)
-    );
-    pushConstants.resolution = glm::vec4(
-        static_cast<float>(rtExtent_.width),
-        static_cast<float>(rtExtent_.height),
-        0.0f,
-        0.0f
-    );
-
-    vkCmdPushConstants(
-        commandBuffer,
-        rtPipelineLayout_,
-        VK_SHADER_STAGE_COMPUTE_BIT,
-        0,
-        sizeof(RtPushConstants),
-        &pushConstants
-    );
-
-    vkCmdDispatch(
-        commandBuffer,
-        (rtExtent_.width + 7) / 8,
-        (rtExtent_.height + 7) / 8,
-        1
-    );
-
-    VkImageMemoryBarrier resultBarrier{};
-    resultBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    resultBarrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
-    resultBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    resultBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    resultBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    resultBarrier.image = rtImage_;
-    resultBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    resultBarrier.subresourceRange.levelCount = 1;
-    resultBarrier.subresourceRange.layerCount = 1;
-    resultBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    resultBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-    vkCmdPipelineBarrier(
-        commandBuffer,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        0,
-        0,
-        nullptr,
-        0,
-        nullptr,
-        1,
-        &resultBarrier
-    );
-
-    VkRenderPassBeginInfo renderPassInfo{};
-    renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    renderPassInfo.renderPass = oitCompositeRenderPass_;
-    renderPassInfo.framebuffer = framebuffers_[imageIndex];
-    renderPassInfo.renderArea.offset = {0, 0};
-    renderPassInfo.renderArea.extent = swapchainExtent_;
-    renderPassInfo.clearValueCount = 0;
-    renderPassInfo.pClearValues = nullptr;
-
-    vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
-
-    VkClearAttachment colorClearAttachment{};
-    colorClearAttachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    colorClearAttachment.colorAttachment = 0;
-    colorClearAttachment.clearValue.color.float32[0] = 0.04f;
-    colorClearAttachment.clearValue.color.float32[1] = 0.05f;
-    colorClearAttachment.clearValue.color.float32[2] = 0.08f;
-    colorClearAttachment.clearValue.color.float32[3] = 1.0f;
-
-    VkClearRect colorClearRect{};
-    colorClearRect.rect.offset = {0, 0};
-    colorClearRect.rect.extent = swapchainExtent_;
-    colorClearRect.baseArrayLayer = 0;
-    colorClearRect.layerCount = 1;
-    vkCmdClearAttachments(commandBuffer, 1, &colorClearAttachment, 1, &colorClearRect);
-
-    const glm::vec4 normalizedViewport = cameras.empty()
-        ? glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)
-        : cameras.front().viewport;
-    const int rtSwapWidth = static_cast<int>(swapchainExtent_.width);
-    const int rtSwapHeight = static_cast<int>(swapchainExtent_.height);
-    const int rtRectX = std::clamp(
-        static_cast<int>(std::lround(normalizedViewport.x * rtSwapWidth)), 0, rtSwapWidth
-    );
-    const int rtRectY = std::clamp(
-        static_cast<int>(std::lround(normalizedViewport.y * rtSwapHeight)), 0, rtSwapHeight
-    );
-    const int rtRectWidth = std::clamp(
-        static_cast<int>(std::lround(normalizedViewport.z * rtSwapWidth)), 0, rtSwapWidth - rtRectX
-    );
-    const int rtRectHeight = std::clamp(
-        static_cast<int>(std::lround(normalizedViewport.w * rtSwapHeight)), 0, rtSwapHeight - rtRectY
-    );
-
-    VkViewport viewport{};
-    viewport.x = static_cast<float>(rtRectX);
-    viewport.y = static_cast<float>(rtRectY);
-    viewport.width = static_cast<float>(rtRectWidth);
-    viewport.height = static_cast<float>(rtRectHeight);
-    viewport.maxDepth = 1.0f;
-    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-
-    VkRect2D scissor{};
-    scissor.offset = {rtRectX, rtRectY};
-    scissor.extent = {
-        static_cast<uint32_t>(rtRectWidth),
-        static_cast<uint32_t>(rtRectHeight)
+    const auto transitionColorToAttachment = [&](VkImageLayout oldLayout){
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.oldLayout = oldLayout;
+        barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = swapchainImages_[imageIndex];
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.layerCount = 1;
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        vkCmdPipelineBarrier(
+            commandBuffer,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            0,
+            0,
+            nullptr,
+            0,
+            nullptr,
+            1,
+            &barrier
+        );
     };
-    vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-    vkCmdBindPipeline(
-        commandBuffer,
-        VK_PIPELINE_BIND_POINT_GRAPHICS,
-        rtCompositePipeline_
+    // The raster/clear command buffer has already cleared the target image.
+    // Only the layout differs depending on whether it ended with the OIT
+    // composite pass (PRESENT) or with the clear-only render pass
+    // (COLOR_ATTACHMENT_OPTIMAL).
+    transitionColorToAttachment(
+        previousColorIsPresent
+            ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+            : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
     );
-    vkCmdBindDescriptorSets(
-        commandBuffer,
-        VK_PIPELINE_BIND_POINT_GRAPHICS,
-        rtCompositePipelineLayout_,
-        0,
-        1,
-        &rtCompositeSet_,
-        0,
-        nullptr
-    );
-    vkCmdDraw(commandBuffer, 3, 1, 0, 0);
-    drawUiRects(commandBuffer, uiRects);
-    if(uiOverlay_){
-        uiOverlay_(commandBuffer);
+
+    const VkDescriptorSet sets[] = {descriptorSets_[currentFrame_], rtSceneSet_};
+    const VkExtent2D extent = swapchainExtent_;
+
+    for(std::size_t cameraIndex = 0; cameraIndex < cameras.size(); ++cameraIndex){
+        const CameraView& cameraView = cameras[cameraIndex];
+
+        VkImageMemoryBarrier inputBarrier{};
+        inputBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        inputBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        inputBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        inputBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        inputBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        inputBarrier.image = rtImage_;
+        inputBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        inputBarrier.subresourceRange.levelCount = 1;
+        inputBarrier.subresourceRange.layerCount = 1;
+        inputBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            0,
+            0,
+            nullptr,
+            0,
+            nullptr,
+            1,
+            &inputBarrier
+        );
+
+        const VkPipeline rtPipeline =
+            cameraView.rayTracingPipeline != VK_NULL_HANDLE
+                ? cameraView.rayTracingPipeline
+                : rtPipeline_;
+        vkCmdBindPipeline(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_COMPUTE,
+            rtPipeline
+        );
+
+        const uint32_t dynamicOffset = static_cast<uint32_t>(
+            cameraUniformStride_ * cameraView.uniformIndex
+        );
+        vkCmdBindDescriptorSets(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_COMPUTE,
+            rtPipelineLayout_,
+            0,
+            2,
+            sets,
+            1,
+            &dynamicOffset
+        );
+
+        RtPushConstants pushConstants{};
+        const int supersampling = std::max(
+            cameraView.camera.rayTracingSupersampling,
+            1
+        );
+        pushConstants.counts = glm::ivec4(
+            rtTriangleCount_,
+            rtMaterialCount_,
+            supersampling,
+            static_cast<int>(rtFrameIndex_++)
+        );
+        pushConstants.resolution = glm::vec4(
+            static_cast<float>(rtExtent_.width),
+            static_cast<float>(rtExtent_.height),
+            0.0f,
+            0.0f
+        );
+        vkCmdPushConstants(
+            commandBuffer,
+            rtPipelineLayout_,
+            VK_SHADER_STAGE_COMPUTE_BIT,
+            0,
+            sizeof(RtPushConstants),
+            &pushConstants
+        );
+        vkCmdDispatch(
+            commandBuffer,
+            (rtExtent_.width + 7) / 8,
+            (rtExtent_.height + 7) / 8,
+            1
+        );
+
+        VkImageMemoryBarrier resultBarrier{};
+        resultBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        resultBarrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+        resultBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        resultBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        resultBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        resultBarrier.image = rtImage_;
+        resultBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        resultBarrier.subresourceRange.levelCount = 1;
+        resultBarrier.subresourceRange.layerCount = 1;
+        resultBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        resultBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(
+            commandBuffer,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0,
+            0,
+            nullptr,
+            0,
+            nullptr,
+            1,
+            &resultBarrier
+        );
+
+        VkRenderPassBeginInfo renderPassInfo{};
+        renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        renderPassInfo.renderPass = oitCompositeRenderPass_;
+        renderPassInfo.framebuffer = framebuffers_[imageIndex];
+        renderPassInfo.renderArea.offset = {0, 0};
+        renderPassInfo.renderArea.extent = extent;
+        renderPassInfo.clearValueCount = 0;
+        renderPassInfo.pClearValues = nullptr;
+        vkCmdBeginRenderPass(
+            commandBuffer,
+            &renderPassInfo,
+            VK_SUBPASS_CONTENTS_INLINE
+        );
+
+        const glm::vec4 normalizedViewport = cameraView.viewport;
+        const int width = static_cast<int>(extent.width);
+        const int height = static_cast<int>(extent.height);
+        const int rectX = std::clamp(
+            static_cast<int>(std::lround(normalizedViewport.x * width)),
+            0,
+            width
+        );
+        const int rectY = std::clamp(
+            static_cast<int>(std::lround(normalizedViewport.y * height)),
+            0,
+            height
+        );
+        const int rectWidth = std::clamp(
+            static_cast<int>(std::lround(normalizedViewport.z * width)),
+            0,
+            width - rectX
+        );
+        const int rectHeight = std::clamp(
+            static_cast<int>(std::lround(normalizedViewport.w * height)),
+            0,
+            height - rectY
+        );
+
+        VkViewport viewport{};
+        viewport.x = static_cast<float>(rectX);
+        viewport.y = static_cast<float>(rectY);
+        viewport.width = static_cast<float>(rectWidth);
+        viewport.height = static_cast<float>(rectHeight);
+        viewport.maxDepth = 1.0f;
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+
+        VkRect2D scissor{};
+        scissor.offset = {rectX, rectY};
+        scissor.extent = {
+            static_cast<uint32_t>(rectWidth),
+            static_cast<uint32_t>(rectHeight)
+        };
+        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+        vkCmdBindPipeline(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            rtCompositePipeline_
+        );
+        vkCmdBindDescriptorSets(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            rtCompositePipelineLayout_,
+            0,
+            1,
+            &rtCompositeSet_,
+            0,
+            nullptr
+        );
+        vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+
+        if(cameraIndex + 1 == cameras.size()){
+            drawUiRects(commandBuffer, uiRects);
+            if(uiOverlay_){
+                uiOverlay_(commandBuffer);
+            }
+        }
+
+        vkCmdEndRenderPass(commandBuffer);
+
+        if(cameraIndex + 1 < cameras.size()){
+            transitionColorToAttachment(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        }
     }
-    vkCmdEndRenderPass(commandBuffer);
+
     checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer(RT)");
 }
 
@@ -5548,7 +5747,8 @@ void Engine::Impl::recordOitComposite(
     VkCommandBuffer commandBuffer,
     uint32_t imageIndex,
     const std::vector<UiRect>& uiRects,
-    bool drawOit
+    bool drawOit,
+    bool drawUi
 ){
     VkClearValue clearValue{};
     clearValue.depthStencil.depth = 1.0f;
@@ -5592,9 +5792,11 @@ void Engine::Impl::recordOitComposite(
         );
         vkCmdDraw(commandBuffer, 3, 1, 0, 0);
     }
-    drawUiRects(commandBuffer, uiRects);
-    if(uiOverlay_){
-        uiOverlay_(commandBuffer);
+    if(drawUi){
+        drawUiRects(commandBuffer, uiRects);
+        if(uiOverlay_){
+            uiOverlay_(commandBuffer);
+        }
     }
     vkCmdEndRenderPass(commandBuffer);
 }
@@ -5872,6 +6074,7 @@ void Engine::Impl::createDescriptorSets(){
 
 void Engine::Impl::createCommandBuffers(){
     commandBuffers_.resize(kFramesInFlight, VK_NULL_HANDLE);
+    rtCommandBuffers_.resize(kFramesInFlight, VK_NULL_HANDLE);
 
     VkCommandBufferAllocateInfo allocateInfo{};
     allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -5880,6 +6083,7 @@ void Engine::Impl::createCommandBuffers(){
     allocateInfo.commandBufferCount = kFramesInFlight;
 
     checkVk(vkAllocateCommandBuffers(device_, &allocateInfo, commandBuffers_.data()), "vkAllocateCommandBuffers");
+    checkVk(vkAllocateCommandBuffers(device_, &allocateInfo, rtCommandBuffers_.data()), "vkAllocateCommandBuffers(RT)");
 }
 
 void Engine::Impl::createSyncObjects(){
@@ -7980,10 +8184,13 @@ void Engine::Impl::render(){
 
         if(CameraProp* cameraProp = dynamic_cast<CameraProp*>(previewCamera_)){
             CameraView previewView{};
-            previewView.camera = cameraProp->camera;
+        previewView.camera = cameraProp->camera;
             previewView.worldMatrix = toMatrix(previewCamera_->transform);
             previewView.object = previewCamera_;
-            cameras.push_back(previewView);
+            previewView.rayTracingPipeline = resolveRayTracingPipeline(
+                previewView.camera.raytracingShader
+            );
+        cameras.push_back(previewView);
         }
     }
 
@@ -8184,6 +8391,7 @@ void Engine::Impl::render(){
         fallbackView.camera = fallbackCamera;
         fallbackView.worldMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 4.0f));
         fallbackView.viewport = contentViewport_;
+        fallbackView.rayTracingPipeline = rtPipeline_;
         cameras.push_back(fallbackView);
 
         if(!warnedNoCamera_){
@@ -8192,10 +8400,22 @@ void Engine::Impl::render(){
         }
     }
 
-    renderMode_ = cameras.front().camera.rayTracing
-        ? RenderMode::ComputeRayTracing
-        : RenderMode::Raster;
+    for(std::size_t index = 0; index < cameras.size(); ++index){
+        cameras[index].uniformIndex = static_cast<uint32_t>(index);
+    }
+
     const bool useImageGraph = mappingGraphUsesImageTools();
+    std::vector<CameraView> rasterCameras;
+    std::vector<CameraView> rayTracingCameras;
+    if(!useImageGraph){
+        for(const CameraView& cameraView : cameras){
+            if(cameraView.camera.rayTracing){
+                rayTracingCameras.push_back(cameraView);
+            }else{
+                rasterCameras.push_back(cameraView);
+            }
+        }
+    }
 
     std::vector<GpuLight> gpuLights;
     gpuLights.reserve(std::min(lights.size(), static_cast<size_t>(kMaxLights)));
@@ -8308,7 +8528,7 @@ void Engine::Impl::render(){
     }
 
 
-    if(renderMode_ == RenderMode::ComputeRayTracing && !useImageGraph){
+    if(!useImageGraph && !rayTracingCameras.empty()){
         buildRayTracingScene(items);
     }
 
@@ -8319,7 +8539,7 @@ void Engine::Impl::render(){
     std::vector<VkDeviceSize> paletteOffsets(items.size(), 0);
     std::vector<size_t> skinnedItems;
 
-    if(renderMode_ == RenderMode::Raster || useImageGraph){
+    if(useImageGraph || !rasterCameras.empty()){
         VkDeviceSize paletteBytes = 0;
 
         for(size_t itemIndex = 0; itemIndex < items.size(); ++itemIndex){
@@ -8411,10 +8631,13 @@ void Engine::Impl::render(){
     updateCameraUniforms(currentFrame_, cameraUniforms);
     updateLightUniform(currentFrame_, gpuLights);
 
-    if((renderMode_ == RenderMode::Raster || imageGraphActive) &&
+    if((useImageGraph || !rasterCameras.empty()) &&
        !skinnedItems.empty()){
         prepareSkinFrame(items, paletteOffsets, skinnedItems);
     }
+
+    const bool useMixedRt =
+        !imageGraphActive && !useImageGraph && !rayTracingCameras.empty();
 
     if(imageGraphActive){
         recordImageGraphCommandBuffer(
@@ -8425,12 +8648,25 @@ void Engine::Impl::render(){
             canvases,
             uiRects
         );
-    }else if(renderMode_ == RenderMode::ComputeRayTracing){
-        recordRayTracingCommandBuffer(
+    }else if(useMixedRt){
+        checkVk(
+            vkResetCommandBuffer(rtCommandBuffers_[currentFrame_], 0),
+            "vkResetCommandBuffer(RT)"
+        );
+        recordCommandBuffer(
             commandBuffers_[currentFrame_],
             imageIndex,
-            cameras,
-            uiRects
+            items,
+            rasterCameras,
+            uiRects,
+            false
+        );
+        recordRayTracingCommandBuffer(
+            rtCommandBuffers_[currentFrame_],
+            imageIndex,
+            rayTracingCameras,
+            uiRects,
+            !rasterCameras.empty()
         );
     }else{
         recordCommandBuffer(
@@ -8450,8 +8686,12 @@ void Engine::Impl::render(){
     submitInfo.waitSemaphoreCount = 1;
     submitInfo.pWaitSemaphores = waitSemaphores;
     submitInfo.pWaitDstStageMask = waitStages;
-    submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &commandBuffers_[currentFrame_];
+    const VkCommandBuffer submitBuffers[] = {
+        commandBuffers_[currentFrame_],
+        rtCommandBuffers_[currentFrame_]
+    };
+    submitInfo.commandBufferCount = useMixedRt ? 2 : 1;
+    submitInfo.pCommandBuffers = submitBuffers;
 
     const VkSemaphore signalSemaphores[] = {renderFinishedSemaphores_[imageIndex]};
     submitInfo.signalSemaphoreCount = 1;
@@ -8510,7 +8750,8 @@ void Engine::Impl::recordCommandBuffer(
     uint32_t imageIndex,
     const std::vector<RenderItem>& items,
     const std::vector<CameraView>& cameras,
-    const std::vector<UiRect>& uiRects
+    const std::vector<UiRect>& uiRects,
+    bool drawUi
 ){
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -8608,7 +8849,9 @@ void Engine::Impl::recordCommandBuffer(
             vkCmdClearAttachments(commandBuffer, 1, &clearAttachment, 1, &clearRect);
         }
 
-        const uint32_t dynamicOffset = static_cast<uint32_t>(cameraUniformStride_ * cameraIndex);
+        const uint32_t dynamicOffset = static_cast<uint32_t>(
+            cameraUniformStride_ * cameras[cameraIndex].uniformIndex
+        );
         vkCmdBindDescriptorSets(
             commandBuffer,
             VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -8721,10 +8964,10 @@ void Engine::Impl::recordCommandBuffer(
         recordOitPass(
             commandBuffer,
             items,
-            static_cast<uint32_t>(cameras.size() - 1),
+            cameras.back().uniformIndex,
             cameras.back().viewport
         );
-        recordOitComposite(commandBuffer, imageIndex, uiRects);
+        recordOitComposite(commandBuffer, imageIndex, uiRects, true, drawUi);
     }
 
     checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
@@ -8748,6 +8991,9 @@ void Engine::Impl::collectRenderItems(
         cameraView.camera = cameraProp->camera;
         cameraView.worldMatrix = worldMatrix;
         cameraView.object = object;
+        cameraView.rayTracingPipeline = resolveRayTracingPipeline(
+            cameraView.camera.raytracingShader
+        );
         cameras.push_back(cameraView);
 
         if(GraphicPipeInputProp* pipeProp = dynamic_cast<GraphicPipeInputProp*>(object)){

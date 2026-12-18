@@ -37,7 +37,7 @@ Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 | 2D：`Transform2D`、`Rect2DProp`、`CanvasProp`；`GraphicPipe` 绑定 3D 相机与 2D Canvas | Objects 里记录物体；EngineState 生成 pipe 成员与绑定；编辑器用 Pipeline 面板编辑 |
 | 图像 pipe 单输入单输出且没有固定分辨率；Canvas 暴露 `actualWidth/Height`（两个整数），相机 IO 接收 `targetWidth/Height`，通过 `propertyPipes` 连接 | 校验端口类型/单连接/必需输入，并按动态 image 边拓扑排序 |
 | 一份映射逻辑图（`PipelineMappingGraph`）交给渲染器；节点只引用已有相机/Canvas | 编辑器预览与生成运行时都传入同一张图，不动态创建相机 |
-| 相机 `rayTracing`/`rayTracingSupersampling` 为每相机字段（超采样为**正整数**：1=关闭，2=2×2）；引擎用排序后首个相机决定本帧模式 | 校验相机设置一致，超采样必须为 ≥1 的整数 |
+| 相机 `rayTracing`/`rayTracingSupersampling`/`raytracingShader` 为每相机字段（超采样为**正整数**：1=关闭，2=2×2）；引擎逐相机渲染，可混用光栅与光追；超采样作为该相机光追 dispatch 的 push constant 传入 shader；光追时可指定 JSON 配置中的 `shader` 计算 spv 替代内置 `rt.comp.spv`，栅格仍用物体自己的 shader | 超采样必须为 ≥1 的整数；`raytracingShader` 为空使用内置 shader，非空须是 `Assets/Shaders/` 下的 JSON 且声明 `shader` 计算文件 |
 | `MonoBehavior`/`MonoBehavior2D` 已实现 `onInit/onStart/onUpdate/onReversedUpdate/onRender/onReversedRender/onDestroy`；Engine 拥有 attach → init → start → destroy → detach；`onInit` 在窗口/Vulkan 创建前调用 | 生成类只注册 behavior；脚本在 `onInit` 准备网格/clip（不要调用依赖 Impl 的 Engine 方法）、`onStart` 首帧前、`onDestroy` 在 Engine 析构内 |
 | `Engine::update(dt)` 锁 `sceneMutex_` 并驱动 3D+2D；`render()` 锁内执行 `onRender`/收集后释放 | 编辑器单线程；生成工程沿用 `src/test/main.cpp` 双线程 |
 | `engineg` 已改为 SHARED（`engineg.dll`），但尚无 `ENGINEG_API` 导出与 SDK install/export；资源查找从 cwd 向上找 `assets/...` | 还需接口导出 + SDK 打包；需要资产根设置（`Assets/`） |
@@ -119,13 +119,14 @@ engineg_editor (ImGui)
 
 | 面板 | 职责 |
 | --- | --- |
-| `ObjectsPanel` | 3D/2D 两棵树；新建物体预设（Empty/Mesh/Camera/Light/Rect/Canvas，预设只决定初始 props）；添加/删除 props；拖拽重父级、重命名、复制、删除；**没有 scene、没有 kind 节点** |
-| `InspectorPanel` | 名称、类名、world、Transform 或 Transform2D；**props 列表**（添加/删除/编辑 mesh/shader/camera/light/graphicPipeInput/animator/rect/canvas）；model 骨骼/clip 列表；animator（clip 可为空，speed/loop/autoplay）；预览时只读 time/duration/playing/finished 与 play/pause/stop/seek；**behavior 路径列表**（添加/删除/排序）；脚本字段不显示 |
+| `ObjectsPanel` | 3D/2D 两棵树；右键菜单向当前物体添加可行的子物体（3D: Empty/Mesh/Camera/Light，2D: Empty/Rect/Canvas；Camera 预设同时带 `camera` 与 `graphicPipeInput`）；重命名、复制、删除、拖拽重父级；**没有 scene、没有 kind 节点**；顶部不再保留添加预设下拉 |
+| `InspectorPanel` | 名称、类名、world、Transform 或 Transform2D；**Unity 风格的可折叠组件块，字段缩进在组件下**；**Transform 是内置属性，不能删除**；`Add Property...` 按 world 添加/删除 mesh/shader/camera/light/graphicPipeInput/animator/rect/canvas；每个属性块有 Remove 按钮；接受文件浏览器拖入 Mesh Source / Shader Config；model 骨骼/clip 列表；animator（clip 可为空，speed/loop/autoplay）；**behavior 路径列表**（Attach Script / Remove / 上移下移，接受拖入 .hpp）；脚本字段不显示 |
 | `ScenePanel` / `GamePanel` | 中央区域的场景编辑与游戏视图；同时可见时两个视图同时渲染；Game 的 Start/Stop 运行真实生成代码与脚本 |
 | `Layout2DPanel` | 独立 2D 布局视图；默认方形（1:1）编辑框，可切换编辑框比例；直接拖动/缩放 2D 物体；运行时窗口比例与编辑框无关 |
-| `PipelineGraphPanel` | 可视化管线图：相机、Canvas 和 Invert/Blend/Split/Copy/Color/Value/Image 工具节点；Properties 与 IO 是两个圆角矩形，输入在左、输出在右；端口有 image/int 类型，单入单出；图像管道无固定大小；右键管道切断、空白处菜单可创建节点并编辑参数；映射图随预览和运行时交给渲染器 |
+| `PipelineGraphPanel` | 可视化管线图：相机、Canvas 和 Invert/Blend/Split/Copy/Color/Value/Image 工具节点；Properties 与 IO 是两个圆角矩形，输入在左、输出在右；端口有 image/int 类型，单入单出；图像管道无固定大小；右键管道切断、空白处菜单可创建节点并编辑参数；顶部提示被隐藏的无 GraphicPipeInput 相机并可一键补齐；映射图随预览和运行时交给渲染器 |
+| `FileBrowserPanel` | 浏览工程 `Assets/` 与 `Scripts/` 文件树；文件可拖到 Mesh/Shader/Image 路径字段，或拖到 Inspector Behaviors 附加 .hpp 脚本；`View → Files` / `F6` |
 | `AssetsPanel` | 浏览 `Assets/`：Images、Models、Shaders 等（运行期资产）；**导入非 egm 模型**（复制模型及依赖到 `Assets/Models/`，读取骨骼/动画列表）；图片导入复制到 Images |
-| `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D/2D 分类）、校验、新建 3D/2D 脚本；不放在 `Assets/` 下 |
+| `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D/2D/未知分类、missing .cpp 提示、被引用次数）；新建 3D/2D 脚本模板、删除脚本（会解除对象引用）、附加到当前选中物体；不放在 `Assets/` 下 |
 | `ProjectPanel` | `data.json` 的 name/target/window、`engine.json` 的 roots/pipes 摘要；校验与状态；Build 入口；Build 与代码生成走异步弹窗，不显示 Build Log 面板 |
 | `ConsolePanel` | 生成器/CMake/运行输出 |
 | `CodePanel` | 选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState` 只读预览 |
@@ -161,7 +162,7 @@ engineg_editor (ImGui)
 - 编辑器内校验（同生成器规则）：根/父子一致、id 与文件名一致、类名唯一、world 与 props 匹配、props 键合法、behavior 路径对应的脚本存在且基类匹配、绑定方向与 pipe 唯一性（引用写在相机/Canvas 的 props 上）、pipe 引用合法；
 - 动画校验：`animator` 所在物体没有 `mesh` 给警告；`clip` 为空合法（静止姿态）；`clip` 非空但不在模型 clip 列表中给警告（脚本可能在 `onInit` 中注入 clip）；模型无骨骼/动画给警告；蒙皮网格所用 shader 缺少可用的 `skinVertex` 给警告；
 - 校验失败阻止 Build；在 Project 面板列出错误与位置；
-- 2D 同组 z 重复、相机设置不一致、未绑定 pipe、相机未绑 Canvas、`mesh` 无 `shader`、`graphicPipeInput` 无 `camera` 等给警告。
+- 2D 同组 z 重复、未绑定 pipe、相机未绑 Canvas、`mesh` 无 `shader`、`graphicPipeInput` 无 `camera`、`raytracingShader` 配置或计算文件不存在等给警告。
 
 ## 6. 代码生成（摘要）
 

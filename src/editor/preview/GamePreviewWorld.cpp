@@ -122,6 +122,7 @@ void copyCamera(const CameraPropData& data, CameraProp& camera){
     camera.camera.farPlane = data.farPlane;
     camera.camera.rayTracing = data.rayTracing;
     camera.camera.rayTracingSupersampling = data.rayTracingSupersampling;
+    camera.camera.raytracingShader = data.raytracingShader;
 }
 
 void copyAnimator(const AnimatorPropData& data, AnimatorProp& animator){

@@ -14,9 +14,66 @@ inline constexpr const char* kPopupNewProject = "New Project";
 inline constexpr const char* kPopupOpenProject = "Open Project";
 inline constexpr const char* kPopupRename = "Rename Object";
 inline constexpr const char* kPopupDelete = "Delete Object";
+inline constexpr const char* kPopupDeleteScript = "Delete Script";
+inline constexpr const char* kFilePathDragPayload = "ENGINEG_FILE_PATH";
+
+struct FilePathDragPayload {
+    char relativePath[1024] = {};
+};
+
+inline bool setFilePathDragPayload(const std::string& relativePath){
+    if(relativePath.empty() ||
+       relativePath.size() >= sizeof(FilePathDragPayload::relativePath)){
+        return false;
+    }
+    FilePathDragPayload payload;
+    for(std::size_t index = 0; index < relativePath.size(); ++index){
+        payload.relativePath[index] = relativePath[index];
+    }
+    payload.relativePath[relativePath.size()] = '\0';
+    ImGui::SetDragDropPayload(
+        kFilePathDragPayload,
+        &payload,
+        sizeof(payload)
+    );
+    return true;
+}
+
+// Accepts a project-relative file path dragged from the file browser. When
+// requiredPrefix is non-empty, only files below that project-relative folder
+// are accepted, and relativeOut receives the path with the prefix removed.
+inline bool acceptFilePathDrop(
+    const std::string& requiredPrefix,
+    std::string& relativeOut
+){
+    if(!ImGui::BeginDragDropTarget()){
+        return false;
+    }
+    bool accepted = false;
+    const ImGuiPayload* dragPayload = ImGui::GetDragDropPayload();
+    if(dragPayload != nullptr &&
+       dragPayload->IsDataType(kFilePathDragPayload) &&
+       dragPayload->DataSize ==
+           static_cast<int>(sizeof(FilePathDragPayload))){
+        const FilePathDragPayload* data =
+            static_cast<const FilePathDragPayload*>(dragPayload->Data);
+        const std::string path(data->relativePath);
+        const bool matches = requiredPrefix.empty() ||
+            (path.size() > requiredPrefix.size() &&
+             path.compare(0, requiredPrefix.size(), requiredPrefix) == 0);
+        if(matches &&
+           ImGui::AcceptDragDropPayload(kFilePathDragPayload) != nullptr){
+            relativeOut = requiredPrefix.empty()
+                ? path
+                : path.substr(requiredPrefix.size());
+            accepted = true;
+        }
+    }
+    ImGui::EndDragDropTarget();
+    return accepted;
+}
 inline constexpr const char* kPopupDiscard = "Unsaved Changes";
 inline constexpr const char* kPopupMessage = "Message";
-inline constexpr const char* kPopupFolderPicker = "Choose Folder";
 inline constexpr const char* kPopupBuilding = "Building";
 
 inline std::string trimCopy(const std::string& value){

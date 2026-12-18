@@ -95,7 +95,7 @@
 | --- | --- | --- | --- |
 | `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color:[r,g,b]` |
 | `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
-| `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling`（正整数，1=关闭，2=2×2） |
+| `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling, raytracingShader`（超采样为正整数，1=关闭，2=2×2；`raytracingShader` 可省略，空=内置 `rt.comp`，否则是 `Assets/Shaders/` 下含 `shader` 计算 spv 字段的 JSON） |
 | `light` | 3D | `LightProp` | `type, color, intensity, range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
 | `animator` | 3D | `AnimatorProp` | `clip, speed, loop, autoplay`（默认 `""/1.0f/true/true`） |
@@ -249,6 +249,8 @@ MainCamera::MainCamera() {
     camera.farPlane = 1000.0;
     camera.rayTracing = false;
     camera.rayTracingSupersampling = 1;
+    // 仅当 raytracingShader 非空时生成：
+    camera.raytracingShader = "rt_custom.json";
 
     // camera.pipe 由 EngineState 构造时绑定
     CameraOrbit* cameraOrbit = static_cast<CameraOrbit*>(this);
@@ -524,8 +526,8 @@ int main() {
 | behavior 路径对应脚本不存在/类名不匹配/基类与 world 不符/重复挂载/不在 `Scripts/` 下 | 拒绝 |
 | `mesh` 没有 `shader` prop | 警告（引擎不会渲染网格） |
 | 物体挂多个重复脚本、大小写重名 | 拒绝 |
-| 相机 `rayTracing`/`supersampling` 不一致 | 警告 |
 | `rayTracingSupersampling` 不是 ≥1 的整数 | 拒绝 |
+| 相机 `raytracingShader` 配置不存在、不是 JSON、缺少 `shader` 字段或计算 spv 不存在 | 警告 |
 | 相机没有 `graphicPipeInput`/pipe 为空 / Canvas 没有 `canvas.pipe` | 警告 |
 | 2D 同一组（rect / canvas）z 重复 | 警告（行为未定义） |
 | 无 3D camera | 警告（引擎默认相机） |

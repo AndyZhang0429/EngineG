@@ -406,7 +406,8 @@ bool parseCameraProp(const ordered_json& object, CameraPropData& camera,
                      const std::string& prefix, ParseContext& ctx){
     rejectUnknownFields(
         object,
-        {"fov", "near", "far", "rayTracing", "rayTracingSupersampling"},
+        {"fov", "near", "far", "rayTracing", "rayTracingSupersampling",
+         "raytracingShader"},
         prefix,
         ctx
     );
@@ -422,6 +423,14 @@ bool parseCameraProp(const ordered_json& object, CameraPropData& camera,
         prefix,
         true,
         camera.rayTracingSupersampling,
+        ctx
+    ) && ok;
+    ok = readString(
+        object,
+        "raytracingShader",
+        prefix,
+        false,
+        camera.raytracingShader,
         ctx
     ) && ok;
     return ok;
@@ -862,6 +871,9 @@ std::string serializeObject(const ObjectData& object){
         value["far"] = camera.farPlane;
         value["rayTracing"] = camera.rayTracing;
         value["rayTracingSupersampling"] = camera.rayTracingSupersampling;
+        if(!camera.raytracingShader.empty()){
+            value["raytracingShader"] = camera.raytracingShader;
+        }
         props["camera"] = std::move(value);
     }
     if(object.props.light.has_value()){

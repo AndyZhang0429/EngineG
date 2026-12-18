@@ -5,12 +5,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <functional>
 #include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+
+#include <nlohmann/json.hpp>
 
 namespace editor {
 
@@ -235,6 +238,38 @@ bool normalizeBehaviorPath(const std::string& raw, std::string& normalized){
 bool isRegularFile(const std::filesystem::path& path){
     std::error_code error;
     return std::filesystem::is_regular_file(path, error);
+}
+
+bool readRayTracingShaderConfig(
+    const std::filesystem::path& path,
+    std::string& shaderFile,
+    std::string& error
+){
+    shaderFile.clear();
+    error.clear();
+    std::ifstream file(path, std::ios::binary);
+    if(!file){
+        error = "shader config " + path.generic_string() + " cannot be read";
+        return false;
+    }
+    nlohmann::json document = nlohmann::json::parse(file, nullptr, false);
+    if(document.is_discarded() || !document.is_object()){
+        error = "shader config " + path.generic_string() + " is not valid JSON";
+        return false;
+    }
+    const auto shader = document.find("shader");
+    if(shader == document.end() || !shader->is_string()){
+        error = "shader config " + path.generic_string() +
+            " does not declare a 'shader' compute shader";
+        return false;
+    }
+    shaderFile = shader->get<std::string>();
+    if(shaderFile.empty()){
+        error = "shader config " + path.generic_string() +
+            " has an empty 'shader' value";
+        return false;
+    }
+    return true;
 }
 
 template <std::size_t N>
@@ -947,6 +982,60 @@ ValidationResult validateProject(
                 );
             }
 
+            if(!camera.raytracingShader.empty()){
+                std::string normalized;
+                if(!normalizeRelativePath(
+                       camera.raytracingShader,
+                       normalized
+                   )){
+                    result.addError(
+                        location,
+                        "props.camera.raytracingShader: must be a relative path under Assets/Shaders"
+                    );
+                }else if(!projectRoot.empty()){
+                    const std::filesystem::path configPath =
+                        projectRoot / "Assets" / "Shaders" /
+                        std::filesystem::path(normalized);
+                    if(!isRegularFile(configPath)){
+                        result.addWarning(
+                            location,
+                            "props.camera.raytracingShader: shader config " +
+                                camera.raytracingShader +
+                                " was not found under Assets/Shaders"
+                        );
+                    }else{
+                        std::string computeFile;
+                        std::string configError;
+                        if(!readRayTracingShaderConfig(
+                               configPath,
+                               computeFile,
+                               configError
+                           )){
+                            result.addWarning(
+                                location,
+                                "props.camera.raytracingShader: " +
+                                    configError
+                            );
+                        }else{
+                            std::filesystem::path computePath(computeFile);
+                            if(computePath.is_relative()){
+                                computePath =
+                                    configPath.parent_path() / computePath;
+                            }
+                            computePath = computePath.lexically_normal();
+                            if(!isRegularFile(computePath)){
+                                result.addWarning(
+                                    location,
+                                    "props.camera.raytracingShader: compute shader " +
+                                        computeFile +
+                                        " was not found"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
             cameras.push_back(camera);
 
             if(!object.props.graphicPipeInput.has_value()){
@@ -1127,24 +1216,6 @@ ValidationResult validateProject(
             "Objects/engine.json",
             "project has no 3D camera; the engine will use its default camera"
         );
-    }else{
-        const CameraPropData& first = cameras.front();
-        const bool mismatch = std::any_of(
-            cameras.begin() + 1,
-            cameras.end(),
-            [&first](const CameraPropData& camera){
-                return camera.rayTracing != first.rayTracing ||
-                       camera.rayTracingSupersampling !=
-                           first.rayTracingSupersampling;
-            }
-        );
-        if(mismatch){
-            result.addWarning(
-                "Objects/engine.json",
-                "cameras disagree on rayTracing/rayTracingSupersampling; "
-                "the sorted-first camera controls the frame mode"
-            );
-        }
     }
 
     if(lightCount > 8){

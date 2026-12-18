@@ -1,6 +1,6 @@
 # EngineG 开发计划
 
-> 更新时间：2026-12-17
+> 更新时间：2026-12-18
 > 配套：[编辑器设计](editor-design.md) · [项目结构](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md)
 
 ## 1. 当前阶段
@@ -16,16 +16,34 @@
   Scene 与 Game 同时可见时用两个相机同时渲染。
 - **2D Layout 面板**：默认 1:1（正方形）编辑框，提供非固定比例的编辑框下拉框，
   2D 坐标仍是归一化坐标。
+- **属性 / 物品 / 脚本管理**：
+  - Inspector 采用 Unity 风格：属性以可折叠组件块展示，字段缩进在组件下；
+    `Add Property...` 添加，组件内有 Remove 按钮；Transform 是内置组件，没有删除入口；
+  - Inspector 的 Behaviors 可以附加脚本、移除、上移/下移，并可接收从 Files 拖入的 `.hpp`；
+  - Scripts 面板可以新建 3D/2D 脚本、列出已有脚本、删除脚本并解除对象引用、
+    附加到选中物体（`View → Scripts` / `F5`）；
+  - Objects 面板支持右键向当前物品添加可行的子物品（按 3D/2D 世界过滤）、
+    拖拽对象到另一个对象上重父级、重命名/复制/删除；顶部添加预设下拉已移除；
+  - Camera 预设会同时带 `camera` 与 `graphicPipeInput`；Inspector 的 Camera
+    组件可一键补齐缺失的 Graphic Pipe Input，Pipeline 顶部也会提示被隐藏的相机
+    并支持一键补齐；
+  - Files 面板浏览 `Assets/` 与 `Scripts/`（`View → Files` / `F6`），文件可拖到
+    Mesh Source、Shader Config、Pipeline 的 Image Path，或拖到 Behaviors 附加脚本；
+  - 脚本目录递归扫描，按 header 的 `MonoBehavior` / `MonoBehavior2D` 分类。
+- **平台层**：New Project / Open Project 的 `Browse...` 通过 LibraryLoader 的
+  `portable-file-dialogs` 调系统文件夹选择框；构建子进程通过 `reproc` 执行并重定向
+  日志；运行时模块通过 `dylib` 加载。平台文件只保留配置路径、文件命名和原子替换。
 - **编辑器代码结构**：
   ```text
   src/editor/
   ├─ Editor.cpp / Editor.hpp / EditorShared.hpp   主循环、工程生命周期、共享工具
-  ├─ panels/                                      Objects / Inspector / Project / Scene /
-  │                                               Game / PipelineGraph / 2D Layout / Modals
+  ├─ panels/                                      Objects / Inspector / Scripts / Files / Project /
+  │                                               Scene / Game / PipelineGraph / 2D Layout / Modals
   ├─ build/                                       BuildJob、EditorBuild（构建与弹窗）
   ├─ runtime/                                     EditorRuntime（运行时模块生命周期）
   ├─ preview/                                     PreviewWorld、GamePreviewWorld、EditorPreview
   ├─ pipeline/                                    PipelineModel（端口、连接、校验与拓扑排序）
+  ├─ scripts/                                     ScriptCatalog（脚本目录扫描与分类）
   ├─ project/                                     工程数据、读写、校验
   └─ codegen/                                     CodeGenerator + EditorCodegen
   ```
@@ -116,7 +134,7 @@
 ### 仍待补齐
 
 - 透明物体/OIT：图像工具路径目前只渲染不透明物体，尚未接入逐相机 OIT；
-- 光线追踪相机：有工具节点时目前使用光栅离屏路径，尚未让光追结果进入图像工具图；
+- 逐相机光线追踪已支持（每个相机独立的光追/超采样，可选相机 `raytracingShader` 配置）；但图像工具节点路径仍是光栅离屏，尚未让光追结果进入图像工具图；
 - 固定输入源的更完整资产选择界面（当前 `Image` 为手动输入 `Assets/Images` 相对路径）；
 - 工具节点尚未做缩略图预览。
 

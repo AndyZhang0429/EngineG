@@ -156,6 +156,9 @@ struct CameraPropData {
     double farPlane = 1000.0;
     bool rayTracing = false;
     int rayTracingSupersampling = 1;
+    // Relative to Assets/Shaders. Empty selects the engine's built-in
+    // ray-tracing shader.
+    std::string raytracingShader;
 };
 
 struct LightPropData {

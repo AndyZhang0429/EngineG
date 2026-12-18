@@ -321,6 +321,10 @@ std::string generateClassSource(
         out << "    camera.rayTracing = " << (camera.rayTracing ? "true" : "false") << ";\n";
         out << "    camera.rayTracingSupersampling = "
             << camera.rayTracingSupersampling << ";\n";
+        if(!camera.raytracingShader.empty()){
+            out << "    camera.raytracingShader = "
+                << cppString(camera.raytracingShader) << ";\n";
+        }
     }
 
     if(object.props.light.has_value()){

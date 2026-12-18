@@ -3,6 +3,8 @@
 
 #include "../Utils.hpp"
 
+#include <string>
+
 class Camera {
     public:
         // Vertical field of view in radians. The camera looks down its local -Z.
@@ -15,6 +17,9 @@ class Camera {
         bool rayTracing = false;
         // Integer supersampling factor: 1 = off, 2 = 2x2 = 4 rays per pixel.
         int rayTracingSupersampling = 1;
+        // Shader config under Assets/Shaders; empty uses the built-in
+        // ray-tracing shader.
+        std::string raytracingShader;
 };
 
 class CameraProp {

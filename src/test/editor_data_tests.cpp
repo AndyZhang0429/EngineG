@@ -275,6 +275,7 @@ void testSaveRoundTrip(){
     cameraObject.props.camera->farPlane = 500.0;
     cameraObject.props.camera->rayTracing = true;
     cameraObject.props.camera->rayTracingSupersampling = 2;
+    cameraObject.props.camera->raytracingShader = "custom_rt.json";
     cameraObject.props.graphicPipeInput = GraphicPipeInputPropData{1};
     ObjectData& camera = addChild(project, std::move(cameraObject), 1);
     const int cameraId = camera.id;
@@ -316,8 +317,14 @@ void testSaveRoundTrip(){
     CHECK(tableId == 5);
     CHECK(project.nextObjectId == 6);
 
+    writeText(
+        root / "Assets" / "Shaders" / "custom_rt.json",
+        "{\n    \"shader\": \"rt.comp.spv\"\n}\n"
+    );
+
     const ValidationResult beforeSave = session.validate();
     CHECK(!beforeSave.hasErrors());
+    CHECK(!hasIssue(beforeSave, Severity::Warning, "raytracingShader"));
 
     const bool saved = session.save(error);
     if(!saved){
@@ -329,6 +336,8 @@ void testSaveRoundTrip(){
     CHECK(cameraText.find("\"graphicPipeInput\"") != std::string::npos);
     CHECK(cameraText.find("\"pipe\": 1") != std::string::npos);
     CHECK(cameraText.find("\"transform2D\"") == std::string::npos);
+    CHECK(cameraText.find("\"raytracingShader\": \"custom_rt.json\"") !=
+          std::string::npos);
 
     const std::string canvasText = readText(root / "Objects" / "4.json");
     CHECK(canvasText.find("\"canvas\"") != std::string::npos);
@@ -377,6 +386,7 @@ void testSaveRoundTrip(){
         CHECK(loadedCamera->props.camera.has_value());
         CHECK(loadedCamera->props.camera->rayTracing);
         CHECK(loadedCamera->props.camera->rayTracingSupersampling == 2);
+        CHECK(loadedCamera->props.camera->raytracingShader == "custom_rt.json");
         CHECK(std::fabs(loadedCamera->props.camera->fov - 1.2) < 1.0e-12);
         CHECK(loadedCamera->props.camera->farPlane == 500.0);
         CHECK(loadedCamera->props.graphicPipeInput.has_value());
@@ -502,7 +512,6 @@ void testValidationWarnings(){
     CHECK_ISSUE(result, Severity::Warning, "animator: object has no mesh");
     CHECK_ISSUE(result, Severity::Warning, "mesh but no shader");
     CHECK_ISSUE(result, Severity::Warning, "is duplicated by rect objects");
-    CHECK_ISSUE(result, Severity::Warning, "cameras disagree on rayTracing");
     CHECK_ISSUE(result, Severity::Warning, "camera has no graphicPipeInput");
     CHECK(!hasIssue(result, Severity::Warning, "no 3D camera"));
 

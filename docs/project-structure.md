@@ -166,7 +166,7 @@
 | --- | --- | --- | --- |
 | `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color` |
 | `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
-| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling`（超采样为**正整数**：1=关闭，2=2×2） |
+| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader`（超采样为**正整数**：1=关闭，2=2×2；`raytracingShader` 为空=内置 `rt.comp`，否则指向 `Assets/Shaders/` 下声明 `shader` 计算 spv 的 JSON） |
 | `light` | 3D | `LightProp` | `type/color/intensity/range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
 | `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay`（默认 `""/1.0/true/true`） |
@@ -177,7 +177,8 @@
 - `behavior` 是**脚本路径数组**，按顺序调用；路径是工程相对的头文件词干（不带扩展名或 `.hpp` 均可，编辑器统一存不带扩展名），例如 `Scripts/CameraOrbit`；生成器要求对应的 `.hpp`/`.cpp` 存在，类名 = 文件名；脚本可放在 `Scripts/` 子目录；
 - 管道绑定：相机 props 里的 `graphicPipeInput.pipe`、Canvas props 里的 `canvas.pipe` 指向 `engine.json.pipes[].id`；pipe 没有名字，用 id 标识；
 - `props.animator` 的 `clip` 为空表示静止姿态（引擎**不会**自动选择第一个 clip）；`speed` 为 `float`（负值倒放，0 不推进）；`loop`/`autoplay` 为 bool；
-- `mesh.source` 相对 `Assets/Models/`，`shader.config` 相对 `Assets/Shaders/`；
+- `mesh.source` 相对 `Assets/Models/`，`shader.config` 和相机 `raytracingShader` 相对 `Assets/Shaders/`；栅格化用物体自己的 `shader`，光追用相机 `raytracingShader`（为空则用内置 `rt.comp.spv`）；
+- 相机光追配置 JSON 的 `shader` 字段指向一个计算 spv；该 shader 使用与 `rt.comp` 相同的描述符集、push constant 和 `resultImage` 输出约定，超采样从 push constant 的 `counts.z` 读取；
 
 ### 2.4 写入规则
 
@@ -215,7 +216,7 @@ Generated/
 | --- | --- | --- |
 | `Images/` | 图片 | 仅编辑器管理的资源目录；**不设计引擎侧 Image 属性/API** |
 | `Models/` | 模型 | `.egm` 与 Assimp 非 egm（glTF/GLB、FBX、OBJ、PMX/PMD…）；**骨骼/蒙皮/动画当前由 Assimp 路径支持**，`.egm` 骨骼/动画块后续 |
-| `Shaders/` | 着色器配置与 spv | 配置可含 `vertex/fragment` 与可选 `skinVertex/skinFragment`；新建工程从 SDK 模板复制（含 `mesh_skin.vert.spv`），可修改 |
+| `Shaders/` | 着色器配置与 spv | 配置可含 `vertex/fragment`、可选 `skinVertex/skinFragment`，以及供相机光追使用的 `shader`（计算 spv）；新建工程从 SDK 模板复制（含 `mesh_skin.vert.spv`），可修改 |
 | 其它 | 音频、数据… | 用户自定义 |
 
 - `Scripts/` 放在工程根（不在 `Assets/` 下）；运行期只使用 `Assets/`，`Scripts/` 不拷贝到 `Bin/` 或运行期资产目录；

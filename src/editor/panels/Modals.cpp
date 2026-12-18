@@ -37,6 +37,10 @@ void EditorApp::drawModals(){
         deletePopupRequested_ = false;
         ImGui::OpenPopup(kPopupDelete);
     }
+    if(deleteScriptPopupRequested_){
+        deleteScriptPopupRequested_ = false;
+        ImGui::OpenPopup(kPopupDeleteScript);
+    }
     if(discardPopupRequested_){
         discardPopupRequested_ = false;
         ImGui::OpenPopup(kPopupDiscard);
@@ -45,236 +49,38 @@ void EditorApp::drawModals(){
         messageRequested_ = false;
         ImGui::OpenPopup(kPopupMessage);
     }
-    if(folderPickerRequested_){
-        folderPickerRequested_ = false;
-        ImGui::OpenPopup(kPopupFolderPicker);
-    }
-
     drawNewProjectModal();
     drawOpenProjectModal();
     drawRenameModal();
     drawDeleteModal();
+    drawDeleteScriptModal();
     drawDiscardModal();
     drawMessageModal();
-    drawFolderPickerModal();
 }
 
 void EditorApp::openFolderPicker(
     bool forOpenProject,
     const std::string& startPath
 ){
-    folderPickerForOpenProject_ = forOpenProject;
-    folderPickerError_.clear();
-    folderPickerEntries_.clear();
-    folderPickerNeedsRefresh_ = false;
-
-    namespace fs = std::filesystem;
-    std::error_code filesystemError;
-    fs::path directory = trimCopy(startPath);
-    if(directory.empty()){
-        directory = fs::current_path(filesystemError);
-    }
-    if(!directory.empty() &&
-       !fs::is_directory(directory, filesystemError)){
-        directory = directory.parent_path();
-    }
-    while(!directory.empty() &&
-          !fs::is_directory(directory, filesystemError)){
-        directory = directory.parent_path();
-    }
-    if(directory.empty()){
-        directory = fs::current_path(filesystemError);
-    }
-    if(!directory.empty()){
-        const fs::path canonical =
-            fs::weakly_canonical(directory, filesystemError);
-        if(!filesystemError){
-            directory = canonical;
-        }
-    }
-
-    std::snprintf(
-        folderPickerPath_,
-        sizeof(folderPickerPath_),
-        "%s",
-        pathText(directory).c_str()
-    );
-    folderPickerNeedsRefresh_ = true;
-    folderPickerRequested_ = true;
-}
-
-void EditorApp::refreshFolderPicker(){
-    namespace fs = std::filesystem;
-    folderPickerEntries_.clear();
-    folderPickerError_.clear();
-
-    std::error_code filesystemError;
-    fs::path directory = trimCopy(folderPickerPath_);
-    if(directory.empty()){
-        directory = fs::current_path(filesystemError);
-        if(filesystemError){
-            folderPickerError_ = "Cannot resolve current folder: " +
-                filesystemError.message();
-            return;
-        }
-        std::snprintf(
-            folderPickerPath_,
-            sizeof(folderPickerPath_),
-            "%s",
-            pathText(directory).c_str()
-        );
-    }
-    if(!fs::is_directory(directory, filesystemError)){
-        folderPickerError_ = "Folder does not exist: " +
-            pathText(directory);
-        return;
-    }
-
-    std::vector<std::string> entries;
-    fs::directory_iterator iterator(
-        directory,
-        fs::directory_options::skip_permission_denied,
-        filesystemError
-    );
-    if(filesystemError){
-        folderPickerError_ = "Cannot read folder: " +
-            filesystemError.message();
-        return;
-    }
-    const fs::directory_iterator end;
-    while(iterator != end){
-        std::error_code entryError;
-        if(iterator->is_directory(entryError) && !entryError){
-            entries.push_back(
-                iterator->path().filename().generic_string()
-            );
-        }
-        iterator.increment(filesystemError);
-        if(filesystemError){
-            folderPickerError_ = "Cannot read folder: " +
-                filesystemError.message();
-            break;
-        }
-    }
-
-    std::sort(
-        entries.begin(),
-        entries.end(),
-        [](const std::string& left, const std::string& right){
-            return lowerAscii(left) < lowerAscii(right);
-        }
-    );
-    folderPickerEntries_ = std::move(entries);
-}
-
-void EditorApp::drawFolderPickerModal(){
-    if(!ImGui::BeginPopupModal(
-           kPopupFolderPicker,
-           nullptr,
-           ImGuiWindowFlags_AlwaysAutoResize
+    modalError_.clear();
+    std::filesystem::path selected;
+    std::string error;
+    if(!engineg::platform::pickFolder(
+           std::filesystem::path(trimCopy(startPath)),
+           selected,
+           error
        )){
+        if(!error.empty()){
+            modalError_ = error;
+        }
         return;
     }
 
-    ImGui::TextUnformatted("Choose a project folder.");
-    ImGui::Separator();
-    ImGui::SetNextItemWidth(560.0f);
-    ImGui::InputText(
-        "Folder",
-        folderPickerPath_,
-        sizeof(folderPickerPath_)
-    );
-    if(ImGui::IsItemDeactivatedAfterEdit() ||
-       (ImGui::IsItemFocused() &&
-        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))){
-        folderPickerNeedsRefresh_ = true;
-    }
-
-    if(folderPickerNeedsRefresh_){
-        refreshFolderPicker();
-        folderPickerNeedsRefresh_ = false;
-    }
-
-    if(ImGui::Button("Up")){
-        const std::filesystem::path parent =
-            std::filesystem::path(folderPickerPath_).parent_path();
-        if(!parent.empty()){
-            std::snprintf(
-                folderPickerPath_,
-                sizeof(folderPickerPath_),
-                "%s",
-                pathText(parent).c_str()
-            );
-            folderPickerNeedsRefresh_ = true;
-        }
-    }
-    ImGui::SameLine();
-    if(ImGui::Button("Refresh")){
-        folderPickerNeedsRefresh_ = true;
-    }
-
-    if(!folderPickerError_.empty()){
-        ImGui::PushStyleColor(
-            ImGuiCol_Text,
-            ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
-        );
-        ImGui::TextWrapped("%s", folderPickerError_.c_str());
-        ImGui::PopStyleColor();
-    }
-
-    ImGui::BeginChild("##folderPickerList", ImVec2(560.0f, 260.0f), true);
-    if(folderPickerEntries_.empty()){
-        ImGui::TextDisabled("No subfolders.");
-    }else{
-        for(const std::string& entry : folderPickerEntries_){
-            if(ImGui::Selectable(entry.c_str())){
-                const std::filesystem::path next =
-                    std::filesystem::path(folderPickerPath_) / entry;
-                std::snprintf(
-                    folderPickerPath_,
-                    sizeof(folderPickerPath_),
-                    "%s",
-                    pathText(next).c_str()
-                );
-                folderPickerNeedsRefresh_ = true;
-            }
-        }
-    }
-    ImGui::EndChild();
-
-    ImGui::Spacing();
-    if(ImGui::Button("Select Folder", ImVec2(140.0f, 0.0f))){
-        std::error_code filesystemError;
-        const std::filesystem::path selected(folderPickerPath_);
-        if(!std::filesystem::is_directory(selected, filesystemError)){
-            folderPickerError_ = "Folder does not exist: " +
-                std::string(folderPickerPath_);
-        }else{
-            char* target = folderPickerForOpenProject_
-                ? openProjectPath_
-                : projectParent_;
-            const std::size_t capacity = folderPickerForOpenProject_
-                ? sizeof(openProjectPath_)
-                : sizeof(projectParent_);
-            std::snprintf(
-                target,
-                capacity,
-                "%s",
-                pathText(selected).c_str()
-            );
-            modalError_.clear();
-            folderPickerError_.clear();
-            ImGui::CloseCurrentPopup();
-        }
-    }
-    ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||
-       ImGui::IsKeyPressed(ImGuiKey_Escape, false)){
-        ImGui::CloseCurrentPopup();
-    }
-
-    ImGui::EndPopup();
+    char* target = forOpenProject ? openProjectPath_ : projectParent_;
+    const std::size_t capacity = forOpenProject
+        ? sizeof(openProjectPath_)
+        : sizeof(projectParent_);
+    std::snprintf(target, capacity, "%s", pathText(selected).c_str());
 }
 
 void EditorApp::drawNewProjectModal(){

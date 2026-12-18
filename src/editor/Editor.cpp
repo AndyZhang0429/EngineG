@@ -427,8 +427,18 @@ void EditorApp::drawUi(){
         if(ImGui::IsKeyPressed(ImGuiKey_F4, false)){
             focusPipelinePending_ = true;
         }
+        if(ImGui::IsKeyPressed(ImGuiKey_F5, false)){
+            focusScriptsPending_ = true;
+        }
+        if(ImGui::IsKeyPressed(ImGuiKey_F6, false)){
+            focusFileBrowserPending_ = true;
+        }
         if(io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_B, false)){
-            buildProject();
+            if(io.KeyShift){
+                rebuildProject();
+            }else{
+                buildProject();
+            }
         }
     }
 
@@ -489,6 +499,12 @@ void EditorApp::drawMenuBar(){
         if(ImGui::MenuItem("Pipeline", "F4", false, projectOpen)){
             focusPipelinePending_ = true;
         }
+        if(ImGui::MenuItem("Scripts", "F5", false, projectOpen)){
+            focusScriptsPending_ = true;
+        }
+        if(ImGui::MenuItem("Files", "F6", false, projectOpen)){
+            focusFileBrowserPending_ = true;
+        }
         ImGui::EndMenu();
     }
 
@@ -497,6 +513,9 @@ void EditorApp::drawMenuBar(){
             session_.isOpen() && hasValidationErrors();
         if(ImGui::MenuItem("Build Project", "Ctrl+B", false, !buildBlocked)){
             buildProject();
+        }
+        if(ImGui::MenuItem("Rebuild Project (full)", "Ctrl+Shift+B", false, !buildBlocked)){
+            rebuildProject();
         }
         ImGui::EndMenu();
     }
@@ -604,6 +623,8 @@ void EditorApp::drawDockSpaceAndPanels(){
         ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.48f, &inspector, &project);
 
         ImGui::DockBuilderDockWindow("Objects", left);
+        ImGui::DockBuilderDockWindow("Scripts", left);
+        ImGui::DockBuilderDockWindow("Files", left);
         ImGui::DockBuilderDockWindow("Inspector", inspector);
         ImGui::DockBuilderDockWindow("Project", project);
         ImGui::DockBuilderDockWindow("Game", remaining);
@@ -616,6 +637,8 @@ void EditorApp::drawDockSpaceAndPanels(){
     }
 
     drawObjectsPanel();
+    drawScriptsPanel();
+    drawFileBrowserPanel();
     drawInspectorPanel();
     drawProjectPanel();
     drawScenePanel();
@@ -649,6 +672,14 @@ void EditorApp::drawDockSpaceAndPanels(){
     if(focusPipelinePending_){
         ImGui::SetWindowFocus("Pipeline");
         focusPipelinePending_ = false;
+    }
+    if(focusScriptsPending_){
+        ImGui::SetWindowFocus("Scripts");
+        focusScriptsPending_ = false;
+    }
+    if(focusFileBrowserPending_){
+        ImGui::SetWindowFocus("Files");
+        focusFileBrowserPending_ = false;
     }
 }
 
@@ -815,7 +846,17 @@ void EditorApp::openProjectFromForm(){
 
 void EditorApp::onProjectLoaded(){
     engine_.setImageAssetRoot(pathText(session_.root()));
+    newScriptName_[0] = '\0';
+    newScriptWorld_ = 0;
+    scriptsPanelMessage_.clear();
+    deleteScriptPath_.clear();
+    scriptDeleteError_.clear();
+    deleteScriptPopupRequested_ = false;
+    focusScriptsPending_ = false;
+    focusFileBrowserPending_ = false;
     selectedObjectId_ = 0;
+    objectContextId_ = 0;
+    objectContextPending_ = false;
     layout2DPanel_.reset();
     pipelinePanel_.reset();
     layoutPending_ = true;

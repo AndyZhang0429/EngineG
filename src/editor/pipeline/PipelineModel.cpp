@@ -229,6 +229,12 @@ PipelineGraph buildPipelineGraph(
                     "Supersampling",
                     std::to_string(camera.rayTracingSupersampling) + "x"
                 });
+                node.properties.push_back({
+                    "RT shader",
+                    camera.raytracingShader.empty()
+                        ? "built-in rt.comp"
+                        : camera.raytracingShader
+                });
             }else{
                 node.properties.push_back({"Camera", "missing camera prop"});
             }

@@ -68,6 +68,8 @@ class EditorApp {
 
         // Panels (implementations live under panels/).
         void drawObjectsPanel();
+        void drawScriptsPanel();
+        void drawFileBrowserPanel();
         void drawInspectorPanel();
         void drawProjectPanel();
         void drawScenePanel();
@@ -79,9 +81,9 @@ class EditorApp {
         void drawOpenProjectModal();
         void drawRenameModal();
         void drawDeleteModal();
+        void drawDeleteScriptModal();
         void drawDiscardModal();
         void drawMessageModal();
-        void drawFolderPickerModal();
         void drawBuildModal();
 
         // Project lifecycle and editor actions.
@@ -98,7 +100,8 @@ class EditorApp {
 
         // Background build, incremental codegen and in-process runtime.
         void buildProject();
-        void beginBuild(bool startRuntime);
+        void rebuildProject();
+        void beginBuild(bool startRuntime, bool rebuild = false);
         void pollBuildJob();
         bool activateGameRuntime(std::string& error);
         void stopGameRuntime();
@@ -109,12 +112,11 @@ class EditorApp {
         void serviceIncrementalCodegen();
         bool generatedCodeMissing() const;
 
-        // Folder picker.
+        // Native project-folder chooser.
         void openFolderPicker(
             bool forOpenProject,
             const std::string& startPath
         );
-        void refreshFolderPicker();
 
         // Preview worlds, editor camera and Scene/Game dual view.
         void updateEditorCamera(double deltaSeconds);
@@ -152,6 +154,11 @@ class EditorApp {
         void deleteSubtree(int id);
         void collectSubtreeIds(int id, std::unordered_set<int>& ids) const;
         int duplicateSubtree(int sourceId, int parentId);
+        bool reparentObject(int sourceId, int newParentId);
+
+        // Script management (implementations live in panels/ScriptsPanel.cpp).
+        void requestDeleteScript(const std::string& relativePath);
+        void performDeleteScript();
 
         // Selection, validation and status.
         bool isRootObject(int id) const;
@@ -194,6 +201,8 @@ class EditorApp {
 
         // Selection, validation and editor UI state.
         int selectedObjectId_ = 0;
+        int objectContextId_ = 0;
+        bool objectContextPending_ = false;
         bool layoutPending_ = false;
         bool modified_ = false;
         bool validationDirty_ = false;
@@ -233,6 +242,8 @@ class EditorApp {
         bool focusGamePending_ = false;
         bool focusLayout2DPending_ = false;
         bool focusPipelinePending_ = false;
+        bool focusScriptsPending_ = false;
+        bool focusFileBrowserPending_ = false;
         bool sceneLeftDragActive_ = false;
         bool sceneLeftDragging_ = false;
         float sceneLeftTravel_ = 0.0f;
@@ -274,6 +285,12 @@ class EditorApp {
         PendingAction deferredAction_ = PendingAction::None;
         int renameCandidateId_ = 0;
         int deleteCandidateId_ = 0;
+        bool deleteScriptPopupRequested_ = false;
+        std::string deleteScriptPath_;
+        std::string scriptDeleteError_;
+        char newScriptName_[128] = {};
+        int newScriptWorld_ = 0;
+        std::string scriptsPanelMessage_;
         char renameBuffer_[256] = {};
 
         char projectName_[128] = {};
@@ -284,13 +301,6 @@ class EditorApp {
         int projectWindowHeight_ = 900;
         char openProjectPath_[1024] = {};
         int newObjectPreset_ = 0;
-        bool folderPickerRequested_ = false;
-        bool folderPickerForOpenProject_ = false;
-        char folderPickerPath_[1024] = {};
-        std::vector<std::string> folderPickerEntries_;
-        bool folderPickerNeedsRefresh_ = true;
-        std::string folderPickerError_;
-
         std::vector<std::string> recentProjects_;
 };
 

@@ -16,6 +16,15 @@ std::filesystem::path userConfigPath(
     const std::string& fileName
 );
 
+// Opens the operating system's folder chooser. Returns true and fills
+// selectedPath when a folder is chosen. A cancelled chooser returns false with
+// an empty error; failures return false with a user-readable error.
+bool pickFolder(
+    const std::filesystem::path& initialPath,
+    std::filesystem::path& selectedPath,
+    std::string& error
+);
+
 // Loads a generated project's in-process runtime module and resolves its C ABI.
 class RuntimeLibrary {
     public:
@@ -56,6 +65,7 @@ bool runProcess(
     const std::filesystem::path& outputLog,
     bool appendLog,
     const std::filesystem::path& extraPathDirectory,
+    const std::filesystem::path& tempDirectory,
     int& exitCode,
     std::string& error
 );

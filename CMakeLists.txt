@@ -29,6 +29,15 @@ load_package(stb NONE NONE)
 load_package(zlib NONE NONE)
 # JSON reader/writer for the editor project data layer.
 load_package(nlohmann_json 3.12.0 NONE)
+# Cross-platform native helpers used by the platform layer.
+load_package(portable-file-dialogs NONE NONE)
+load_package(reproc NONE NONE)
+load_package(dylib NONE NONE)
+if(WIN32 AND TARGET reproc::reproc)
+    # reproc uses Winsock on Windows; its imported target does not declare it.
+    set_property(TARGET reproc::reproc APPEND PROPERTY
+        INTERFACE_LINK_LIBRARIES ws2_32)
+endif()
 # Editor UI. The application compiles the GLFW/Vulkan backend sources it uses.
 if(ENGINEG_BUILD_EDITOR)
     load_package(imgui NONE NONE)
@@ -136,6 +145,11 @@ add_custom_target(shaders ALL DEPENDS ${SHADER_OUTPUTS})
 include_directories("${PROJECT_SOURCE_DIR}/src")
 
 add_library(engineg_platform STATIC)
+target_sources(engineg_platform PRIVATE
+    platform/PlatformDialogs.cpp
+    platform/ProcessRunner.cpp
+    platform/RuntimeLibrary.cpp
+)
 if(WIN32)
     target_sources(engineg_platform PRIVATE
         platform/EngineGPlatformWindows.cpp
@@ -144,8 +158,14 @@ else()
     target_sources(engineg_platform PRIVATE
         platform/EngineGPlatformPosix.cpp
     )
-    target_link_libraries(engineg_platform PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(engineg_platform PUBLIC ${CMAKE_DL_LIBS})
 endif()
+target_link_libraries(engineg_platform PUBLIC
+    portable-file-dialogs::portable-file-dialogs
+    reproc::reproc
+    reproc::reproc++
+    dylib::dylib
+)
 target_include_directories(engineg_platform PUBLIC "${PROJECT_SOURCE_DIR}")
 target_compile_features(engineg_platform PUBLIC cxx_std_17)
 
@@ -287,6 +307,7 @@ if(ENGINEG_BUILD_EDITOR)
         src/editor/build/EditorBuild.cpp
         src/editor/codegen/EditorCodegen.cpp
         src/editor/panels/GamePanel.cpp
+        src/editor/panels/FileBrowserPanel.cpp
         src/editor/panels/InspectorPanel.cpp
         src/editor/panels/Layout2DPanel.cpp
         src/editor/panels/Modals.cpp
@@ -294,10 +315,12 @@ if(ENGINEG_BUILD_EDITOR)
         src/editor/panels/PipelineGraphPanel.cpp
         src/editor/panels/ProjectPanel.cpp
         src/editor/panels/ScenePanel.cpp
+        src/editor/panels/ScriptsPanel.cpp
         src/editor/preview/EditorPreview.cpp
         src/editor/preview/GamePreviewWorld.cpp
         src/editor/preview/PreviewWorld.cpp
         src/editor/runtime/EditorRuntime.cpp
+        src/editor/scripts/ScriptCatalog.cpp
         "${IMGUI_BACKEND_DIR}/imgui_impl_glfw.cpp"
         "${IMGUI_BACKEND_DIR}/imgui_impl_vulkan.cpp"
     )
