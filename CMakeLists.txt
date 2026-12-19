@@ -244,6 +244,17 @@ add_library(engineg SHARED
 )
 set_target_properties(engineg PROPERTIES PREFIX "")
 
+# MinGW's GNU ld auto-exports globals from linked static archives. With
+# STATIC_RUNTIME=ON this leaks libgcc_eh's unwinder symbols (for example
+# _Unwind_Resume) into engineg.dll and libengineg.dll.a, so consumers that also
+# link the static unwinder fail with duplicate definitions on newer toolchains.
+# CMake's MinGW Makefiles generator wraps engineg's own objects in objects.a;
+# --exclude-libs,ALL would exclude those too and hide engineg's API, so exclude
+# only the runtime archive that leaks the unwinder symbols.
+if(MINGW)
+    target_link_options(engineg PRIVATE -Wl,--exclude-libs,libgcc_eh.a)
+endif()
+
 link_packages(
     engineg PRIVATE
     icu glm glfw vulkan cgltf ufbx assimp stb zlib nlohmann_json
