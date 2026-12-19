@@ -2552,19 +2552,18 @@ void Engine::Impl::createLogicalDevice(){
     }
 
     if(wantHardwareRayTracing){
-        VkPhysicalDeviceVulkan12Features supportedVulkan12{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
-        };
+        VkPhysicalDeviceVulkan12Features supportedVulkan12{};
+        supportedVulkan12.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
         VkPhysicalDeviceAccelerationStructureFeaturesKHR
-            supportedAcceleration{
-                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
-            };
-        VkPhysicalDeviceRayQueryFeaturesKHR supportedRayQuery{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
-        };
-        VkPhysicalDeviceFeatures2 supportedFeatures2{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
-        };
+            supportedAcceleration{};
+        supportedAcceleration.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+        VkPhysicalDeviceRayQueryFeaturesKHR supportedRayQuery{};
+        supportedRayQuery.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+        VkPhysicalDeviceFeatures2 supportedFeatures2{};
+        supportedFeatures2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         supportedFeatures2.pNext = &supportedVulkan12;
         supportedVulkan12.pNext = &supportedAcceleration;
         supportedAcceleration.pNext = &supportedRayQuery;
@@ -2577,12 +2576,11 @@ void Engine::Impl::createLogicalDevice(){
 
         if(wantHardwareRayTracing){
             VkPhysicalDeviceAccelerationStructurePropertiesKHR
-                accelerationProperties{
-                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR
-                };
-            VkPhysicalDeviceProperties2 properties2{
-                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
-            };
+                accelerationProperties{};
+            accelerationProperties.sType =
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+            VkPhysicalDeviceProperties2 properties2{};
+            properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
             properties2.pNext = &accelerationProperties;
             vkGetPhysicalDeviceProperties2(physicalDevice_, &properties2);
             rtScratchAlignment_ = std::max(
@@ -2615,19 +2613,18 @@ void Engine::Impl::createLogicalDevice(){
         static_cast<uint32_t>(deviceExtensions.size());
     createInfo.ppEnabledExtensionNames = deviceExtensions.data();
 
-    VkPhysicalDeviceVulkan12Features enabledVulkan12{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
-    };
+    VkPhysicalDeviceVulkan12Features enabledVulkan12{};
+    enabledVulkan12.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     VkPhysicalDeviceAccelerationStructureFeaturesKHR
-        enabledAcceleration{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
-        };
-    VkPhysicalDeviceRayQueryFeaturesKHR enabledRayQuery{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
-    };
-    VkPhysicalDeviceFeatures2 enabledFeatures2{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
-    };
+        enabledAcceleration{};
+    enabledAcceleration.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    VkPhysicalDeviceRayQueryFeaturesKHR enabledRayQuery{};
+    enabledRayQuery.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    VkPhysicalDeviceFeatures2 enabledFeatures2{};
+    enabledFeatures2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     if(wantHardwareRayTracing){
         enabledVulkan12.bufferDeviceAddress = VK_TRUE;
         enabledAcceleration.accelerationStructure = VK_TRUE;
@@ -7189,30 +7186,29 @@ void Engine::Impl::createHardwareRayTracingResources(){
         sizeof(VkAccelerationStructureInstanceKHR)
     );
 
-    VkBufferDeviceAddressInfo instanceAddressInfo{
-        VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
-    };
+    VkBufferDeviceAddressInfo instanceAddressInfo{};
+    instanceAddressInfo.sType =
+        VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
     instanceAddressInfo.buffer = rtAsInstanceBuffer_;
     rtAsInstanceAddress_ = getBufferDeviceAddress_(
         device_,
         &instanceAddressInfo
     );
 
-    VkAccelerationStructureGeometryInstancesDataKHR instances{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
-    };
+    VkAccelerationStructureGeometryInstancesDataKHR instances{};
+    instances.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
     instances.arrayOfPointers = VK_FALSE;
     instances.data.deviceAddress = rtAsInstanceAddress_;
 
-    VkAccelerationStructureGeometryKHR geometry{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
-    };
+    VkAccelerationStructureGeometryKHR geometry{};
+    geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
     geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
     geometry.geometry.instances = instances;
 
-    VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
-    };
+    VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
+    buildInfo.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
     buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
     buildInfo.flags =
         VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -7221,9 +7217,9 @@ void Engine::Impl::createHardwareRayTracingResources(){
     buildInfo.pGeometries = &geometry;
 
     uint32_t maxInstanceCount = 1;
-    VkAccelerationStructureBuildSizesInfoKHR sizes{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
-    };
+    VkAccelerationStructureBuildSizesInfoKHR sizes{};
+    sizes.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
     getAccelerationStructureBuildSizes_(
         device_,
         VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
@@ -7241,9 +7237,9 @@ void Engine::Impl::createHardwareRayTracingResources(){
         rtTlasMemory_
     );
 
-    VkAccelerationStructureCreateInfoKHR createInfo{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
-    };
+    VkAccelerationStructureCreateInfoKHR createInfo{};
+    createInfo.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
     createInfo.buffer = rtTlasBuffer_;
     createInfo.offset = 0;
     createInfo.size = sizes.accelerationStructureSize;
@@ -7267,9 +7263,9 @@ void Engine::Impl::createHardwareRayTracingResources(){
         rtTlasScratchBuffer_,
         rtTlasScratchMemory_
     );
-    VkBufferDeviceAddressInfo scratchAddressInfo{
-        VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
-    };
+    VkBufferDeviceAddressInfo scratchAddressInfo{};
+    scratchAddressInfo.sType =
+        VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
     scratchAddressInfo.buffer = rtTlasScratchBuffer_;
     rtTlasScratchAddress_ = alignUp(
         getBufferDeviceAddress_(device_, &scratchAddressInfo),
@@ -7432,33 +7428,33 @@ void Engine::Impl::updateRayTracingBlas(
             static_cast<size_t>(rtAsVertexBufferSize_)
         );
 
-        VkBufferDeviceAddressInfo vertexAddressInfo{
-            VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
-        };
+        VkBufferDeviceAddressInfo vertexAddressInfo{};
+        vertexAddressInfo.sType =
+            VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
         vertexAddressInfo.buffer = rtAsVertexBuffer_;
         rtAsVertexAddress_ = getBufferDeviceAddress_(
             device_,
             &vertexAddressInfo
         );
 
-        VkAccelerationStructureGeometryTrianglesDataKHR triangleData{
-            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
-        };
+        VkAccelerationStructureGeometryTrianglesDataKHR triangleData{};
+        triangleData.sType =
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
         triangleData.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
         triangleData.vertexData.deviceAddress = rtAsVertexAddress_;
         triangleData.vertexStride = sizeof(glm::vec3);
         triangleData.maxVertex = capacity * 3 - 1;
         triangleData.indexType = VK_INDEX_TYPE_NONE_KHR;
 
-        VkAccelerationStructureGeometryKHR geometry{
-            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
-        };
+        VkAccelerationStructureGeometryKHR geometry{};
+        geometry.sType =
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
         geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
         geometry.geometry.triangles = triangleData;
 
-        VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
-            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
-        };
+        VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
+        buildInfo.sType =
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
         buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
         buildInfo.flags =
             VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -7467,9 +7463,9 @@ void Engine::Impl::updateRayTracingBlas(
         buildInfo.pGeometries = &geometry;
 
         uint32_t maxPrimitiveCount = capacity;
-        VkAccelerationStructureBuildSizesInfoKHR sizes{
-            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
-        };
+        VkAccelerationStructureBuildSizesInfoKHR sizes{};
+        sizes.sType =
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
         getAccelerationStructureBuildSizes_(
             device_,
             VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
@@ -7487,9 +7483,9 @@ void Engine::Impl::updateRayTracingBlas(
             rtBlasMemory_
         );
 
-        VkAccelerationStructureCreateInfoKHR createInfo{
-            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
-        };
+        VkAccelerationStructureCreateInfoKHR createInfo{};
+        createInfo.sType =
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
         createInfo.buffer = rtBlasBuffer_;
         createInfo.offset = 0;
         createInfo.size = sizes.accelerationStructureSize;
@@ -7505,9 +7501,9 @@ void Engine::Impl::updateRayTracingBlas(
             "vkCreateAccelerationStructureKHR(BLAS)"
         );
 
-        VkAccelerationStructureDeviceAddressInfoKHR addressInfo{
-            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
-        };
+        VkAccelerationStructureDeviceAddressInfoKHR addressInfo{};
+        addressInfo.sType =
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
         addressInfo.accelerationStructure = rtBlas_;
         rtBlasAddress_ = getAccelerationStructureDeviceAddress_(
             device_,
@@ -7523,9 +7519,9 @@ void Engine::Impl::updateRayTracingBlas(
             rtBlasScratchBuffer_,
             rtBlasScratchMemory_
         );
-        VkBufferDeviceAddressInfo scratchAddressInfo{
-            VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
-        };
+        VkBufferDeviceAddressInfo scratchAddressInfo{};
+        scratchAddressInfo.sType =
+            VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
         scratchAddressInfo.buffer = rtBlasScratchBuffer_;
         rtBlasScratchAddress_ = alignUp(
             getBufferDeviceAddress_(device_, &scratchAddressInfo),
@@ -7595,9 +7591,9 @@ void Engine::Impl::recordAccelerationStructureBuilds(
         nullptr
     );
 
-    VkAccelerationStructureGeometryTrianglesDataKHR triangleData{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
-    };
+    VkAccelerationStructureGeometryTrianglesDataKHR triangleData{};
+    triangleData.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
     triangleData.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
     triangleData.vertexData.deviceAddress = rtAsVertexAddress_;
     triangleData.vertexStride = sizeof(glm::vec3);
@@ -7607,15 +7603,15 @@ void Engine::Impl::recordAccelerationStructureBuilds(
     triangleData.maxVertex = rtBlasTriangleCapacity_ * 3 - 1;
     triangleData.indexType = VK_INDEX_TYPE_NONE_KHR;
 
-    VkAccelerationStructureGeometryKHR blasGeometry{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
-    };
+    VkAccelerationStructureGeometryKHR blasGeometry{};
+    blasGeometry.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
     blasGeometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
     blasGeometry.geometry.triangles = triangleData;
 
-    VkAccelerationStructureBuildGeometryInfoKHR blasBuildInfo{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
-    };
+    VkAccelerationStructureBuildGeometryInfoKHR blasBuildInfo{};
+    blasBuildInfo.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
     blasBuildInfo.type =
         VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
     blasBuildInfo.flags =
@@ -7656,21 +7652,21 @@ void Engine::Impl::recordAccelerationStructureBuilds(
         nullptr
     );
 
-    VkAccelerationStructureGeometryInstancesDataKHR instances{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
-    };
+    VkAccelerationStructureGeometryInstancesDataKHR instances{};
+    instances.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
     instances.arrayOfPointers = VK_FALSE;
     instances.data.deviceAddress = rtAsInstanceAddress_;
 
-    VkAccelerationStructureGeometryKHR tlasGeometry{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
-    };
+    VkAccelerationStructureGeometryKHR tlasGeometry{};
+    tlasGeometry.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
     tlasGeometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
     tlasGeometry.geometry.instances = instances;
 
-    VkAccelerationStructureBuildGeometryInfoKHR tlasBuildInfo{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
-    };
+    VkAccelerationStructureBuildGeometryInfoKHR tlasBuildInfo{};
+    tlasBuildInfo.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
     tlasBuildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
     tlasBuildInfo.flags =
         VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -7715,9 +7711,9 @@ void Engine::Impl::writeRayTracingTlasDescriptor(){
     if(rtSceneSet_ == VK_NULL_HANDLE || rtTlas_ == VK_NULL_HANDLE){
         return;
     }
-    VkWriteDescriptorSetAccelerationStructureKHR accelerationInfo{
-        VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR
-    };
+    VkWriteDescriptorSetAccelerationStructureKHR accelerationInfo{};
+    accelerationInfo.sType =
+        VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
     accelerationInfo.accelerationStructureCount = 1;
     accelerationInfo.pAccelerationStructures = &rtTlas_;
 
