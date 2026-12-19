@@ -1,9 +1,12 @@
 #include <editor/codegen/CodeGenerator.hpp>
+#include <editor/build/GamePackager.hpp>
 #include <editor/pipeline/PipelineModel.hpp>
 #include <editor/project/ProjectData.hpp>
 #include <editor/project/ProjectJson.hpp>
 #include <editor/project/ProjectSession.hpp>
 #include <editor/project/ProjectValidation.hpp>
+
+#include <platform/EngineGPlatform.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -965,6 +968,10 @@ void testCodeGeneratorBasics(){
     CHECK(mainSource.find("state.root3D()") != std::string::npos);
     CHECK(mainSource.find("state.root2D()") != std::string::npos);
     CHECK(mainSource.find("setPipelineMappingGraph") != std::string::npos);
+    CHECK(mainSource.find("executableDirectory(argc, argv)") !=
+          std::string::npos);
+    CHECK(mainSource.find("projectRoot.parent_path() / \"Assets\"") !=
+          std::string::npos);
 
     session.project().findObject(2)->className = "Mesh";
     error.clear();
@@ -1088,6 +1095,81 @@ void testSkyboxData(){
     fs::remove_all(root, removeError);
 }
 
+void testGamePackaging(){
+    const fs::path root = makeTempRoot("package");
+    const fs::path project = root / "Project";
+    const fs::path destination = root / "Package";
+
+    const std::string executableName =
+        engineg::platform::executableFileName("Game");
+#if defined(_WIN32)
+    const std::string engineLibraryName = "engineg.dll";
+    const std::string extraLibraryName = "extra.dll";
+    const std::string runtimeModuleName = "GameRuntime.dll";
+#elif defined(__APPLE__)
+    const std::string engineLibraryName = "libengineg.dylib";
+    const std::string extraLibraryName = "libextra.dylib";
+    const std::string runtimeModuleName = "GameRuntime.dylib";
+#else
+    const std::string engineLibraryName = "libengineg.so";
+    const std::string extraLibraryName = "libextra.so";
+    const std::string runtimeModuleName = "GameRuntime.so";
+#endif
+
+    std::error_code filesystemError;
+    fs::create_directories(project / "Bin", filesystemError);
+    fs::create_directories(
+        project / "Assets" / "Shaders",
+        filesystemError
+    );
+    fs::create_directories(destination, filesystemError);
+    writeText(project / "Bin" / executableName, "game");
+    writeText(project / "Bin" / engineLibraryName, "engine");
+    writeText(project / "Bin" / extraLibraryName, "extra");
+    writeText(project / "Bin" / runtimeModuleName, "editor runtime");
+    writeText(
+        project / "Assets" / "Shaders" / "mesh.json",
+        "{\"fragment\": \"mesh.frag.spv\"}\n"
+    );
+    writeText(project / "Assets" / "notes.txt", "asset");
+
+    std::string error;
+    CHECK(validateGamePackageDestination(project, destination, error));
+    CHECK(packageGameBinary(project, "Game", destination, error));
+    CHECK(fs::is_regular_file(
+        destination / executableName
+    ));
+    CHECK(fs::is_regular_file(
+        destination / engineLibraryName
+    ));
+    CHECK(fs::is_regular_file(
+        destination / extraLibraryName
+    ));
+    CHECK(!fs::exists(destination / runtimeModuleName));
+    CHECK(fs::is_regular_file(
+        destination / "Assets" / "Shaders" / "mesh.json"
+    ));
+    CHECK(fs::is_regular_file(
+        destination / "Assets" / "notes.txt"
+    ));
+
+    error.clear();
+    CHECK(!packageGameBinary(project, "Game", destination, error));
+    CHECK(error.find("must be empty") != std::string::npos);
+
+    const fs::path emptyInsideProject = project / "Empty";
+    fs::create_directories(emptyInsideProject, filesystemError);
+    error.clear();
+    CHECK(!validateGamePackageDestination(
+        project,
+        emptyInsideProject,
+        error
+    ));
+    CHECK(error.find("outside the project") != std::string::npos);
+
+    fs::remove_all(root, filesystemError);
+}
+
 } // namespace
 
 int main(){
@@ -1101,6 +1183,7 @@ int main(){
     testJsonDefaultsAndErrors();
     testCodeGeneratorBasics();
     testSkyboxData();
+    testGamePackaging();
 
     if(failureCount != 0){
         std::fprintf(stderr, "editor_data_tests: %d check(s) failed\n", failureCount);

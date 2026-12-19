@@ -22,7 +22,8 @@ std::filesystem::path userConfigPath(
 bool pickFolder(
     const std::filesystem::path& initialPath,
     std::filesystem::path& selectedPath,
-    std::string& error
+    std::string& error,
+    const std::string& title = "Select Project Folder"
 );
 
 // Loads a generated project's in-process runtime module and resolves its C ABI.

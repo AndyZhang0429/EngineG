@@ -8,7 +8,7 @@
     "transform": {
         "translate": [
             0.0,
-            0.0,
+            2.15280818939209,
             0.0
         ],
         "rotate": [
@@ -25,13 +25,13 @@
     },
     "props": {
         "light": {
-            "type": "directional",
+            "type": "point",
             "color": [
                 1.0,
                 1.0,
                 1.0
             ],
-            "intensity": 0.0,
+            "intensity": 30.0,
             "range": 10.0
         }
     },

@@ -11,7 +11,8 @@ namespace engineg::platform {
 bool pickFolder(
     const std::filesystem::path& initialPath,
     std::filesystem::path& selectedPath,
-    std::string& error
+    std::string& error,
+    const std::string& title
 ){
     selectedPath.clear();
     error.clear();
@@ -28,7 +29,7 @@ bool pickFolder(
             start.clear();
         }
         pfd::select_folder dialog(
-            "Select Project Folder",
+            title,
             start.empty() ? std::string() : start.u8string(),
             start.empty() ? pfd::opt::none : pfd::opt::force_path
         );

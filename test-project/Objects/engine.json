@@ -25,5 +25,7 @@
             "targetObject": 3,
             "targetPort": "targetHeight"
         }
-    ]
+    ],
+    "pipelineTools": [],
+    "pipelineLinks": []
 }

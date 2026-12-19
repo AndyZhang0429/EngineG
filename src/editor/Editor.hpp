@@ -145,7 +145,13 @@ class EditorApp {
         // Background build, incremental codegen and in-process runtime.
         void buildProject();
         void rebuildProject();
-        void beginBuild(bool startRuntime, bool rebuild = false);
+        void packageGameTo();
+        void beginBuild(
+            bool startRuntime,
+            bool rebuild = false,
+            bool package = false,
+            const std::filesystem::path& packageRoot = {}
+        );
         void pollBuildJob();
         bool activateGameRuntime(std::string& error);
         void stopGameRuntime();

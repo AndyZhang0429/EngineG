@@ -246,6 +246,7 @@ apply_warnings(engineg)
 install_layout(engineg)
 
 add_library(engineg_editor_data STATIC
+    src/editor/build/GamePackager.cpp
     src/editor/codegen/CodeGenerator.cpp
     src/editor/pipeline/PipelineModel.cpp
     src/editor/project/ProjectData.cpp

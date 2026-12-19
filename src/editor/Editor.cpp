@@ -661,11 +661,31 @@ void EditorApp::drawMenuBar(){
     if(ImGui::BeginMenu("Project", projectOpen)){
         const bool buildBlocked =
             session_.isOpen() && hasValidationErrors();
-        if(ImGui::MenuItem("Build Project", "Ctrl+B", false, !buildBlocked)){
+        const bool buildBusy = buildJob_ != nullptr;
+        if(ImGui::MenuItem(
+               "Build Project",
+               "Ctrl+B",
+               false,
+               !buildBlocked && !buildBusy
+           )){
             buildProject();
         }
-        if(ImGui::MenuItem("Rebuild Project (full)", "Ctrl+Shift+B", false, !buildBlocked)){
+        if(ImGui::MenuItem(
+               "Rebuild Project (full)",
+               "Ctrl+Shift+B",
+               false,
+               !buildBlocked && !buildBusy
+           )){
             rebuildProject();
+        }
+        ImGui::Separator();
+        if(ImGui::MenuItem(
+               "Package Game (To...)",
+               nullptr,
+               false,
+               !buildBlocked && !buildBusy
+           )){
+            packageGameTo();
         }
         ImGui::EndMenu();
     }

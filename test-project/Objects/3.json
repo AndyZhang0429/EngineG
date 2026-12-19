@@ -7,9 +7,9 @@
     "children": [],
     "transform": {
         "translate": [
-            2.4,
-            2.0,
-            4.0
+            0.0,
+            1.6,
+            9.0
         ],
         "rotate": [
             0.0,
@@ -28,8 +28,18 @@
             "fov": 1.0471975511965976,
             "near": 0.1,
             "far": 1000.0,
-            "rayTracing": false,
-            "rayTracingSupersampling": 1
+            "rayTracing": true,
+            "rayTracingSupersampling": 1,
+            "skyboxMode": "solidColor",
+            "skybox": "",
+            "skyboxTime": 0,
+            "skyboxVariant": 0,
+            "clearColor": [
+                1.0,
+                0.0,
+                0.18431372940540314,
+                1.0
+            ]
         },
         "graphicPipeInput": {
             "pipe": 1

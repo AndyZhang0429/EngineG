@@ -401,6 +401,23 @@ engineg_add_project(Demo)
 
 导出/导入不包含 SDK；接收方需要同版本编辑器或对应 SDK 才能编译。
 
+### 7.3 游戏运行包（当前平台）
+
+- 菜单 `Project → Package Game (To...)`；目标必须是工程文件夹之外、已存在的空文件夹；
+- 打包前先执行完整代码生成和工程构建，成功后复制：
+  - `<target>.exe`（当前平台的可执行文件）；
+  - 工程 `Bin/` 中的运行期共享库（`engineg.dll` 及其依赖；排除仅供编辑器加载的 `<target>Runtime` 模块）；
+  - 工程 `Assets/**`；
+- 运行包是文件夹包，不是单文件可执行文件；目标目录布局：
+  ```text
+  <target>.exe
+  engineg.dll + 运行期依赖（其他平台为对应共享库）
+  Assets/
+  ```
+- 不复制 `Generated/`、`Scripts/`、`Objects/`、`data.json`、`CMakeLists.txt`、`Bin/build/`、编辑器、CMake/MinGW/glslc、`<target>Runtime`；
+- 生成程序按 exe 路径定位 `Assets`：exe 同目录有 `Assets/` 时使用同目录（运行包布局），否则使用父目录（工程 `Bin/` 布局）；
+- 只生成当前平台的二进制；切换到其他平台需要在该平台重新构建。
+
 ## 8. 当前仓库与迁移
 
 - 引擎库已 `add_library(engineg SHARED ...)`（`engineg.dll`）；仍需 `ENGINEG_API`、install/export、SDK 打包；
