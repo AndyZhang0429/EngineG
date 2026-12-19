@@ -16,6 +16,7 @@
 #include <platform/EngineGPlatform.hpp>
 
 #include <filesystem>
+#include <array>
 #include <memory>
 #include <string>
 #include <thread>
@@ -23,6 +24,34 @@
 #include <vector>
 
 namespace editor {
+
+enum class PanelShortcut {
+    None = 0,
+    Scene,
+    Game,
+    Layout2D,
+    Pipeline,
+    Scripts,
+    Files,
+    Objects,
+    Inspector,
+    Project,
+    ResetLayout,
+    Count
+};
+
+inline constexpr std::array<PanelShortcut, 10> kDefaultPanelShortcuts{
+    PanelShortcut::Scene,
+    PanelShortcut::Game,
+    PanelShortcut::Layout2D,
+    PanelShortcut::Pipeline,
+    PanelShortcut::Scripts,
+    PanelShortcut::Files,
+    PanelShortcut::Objects,
+    PanelShortcut::Inspector,
+    PanelShortcut::Project,
+    PanelShortcut::ResetLayout
+};
 
 class EditorApp {
     public:
@@ -74,12 +103,20 @@ class EditorApp {
         void drawProjectPanel();
         void drawScenePanel();
         void drawGamePanel();
+        void drawPreferencesWindow();
+
+        // Panel-focus shortcut configuration.
+        void triggerPanelShortcut(PanelShortcut action);
+        void resetPanelShortcuts();
+        std::string panelShortcutLabel(PanelShortcut action) const;
+        std::string panelShortcutKey(PanelShortcut action) const;
 
         // Modal dialogs (implementations live in panels/Modals.cpp).
         void drawModals();
         void drawNewProjectModal();
         void drawOpenProjectModal();
         void drawRenameModal();
+        void drawRenameFileModal();
         void drawDeleteModal();
         void drawDeleteScriptModal();
         void drawDiscardModal();
@@ -89,6 +126,13 @@ class EditorApp {
         // Project lifecycle and editor actions.
         void requestAction(PendingAction action);
         void executeAction(PendingAction action);
+        void requestRenameSelectedFile();
+        bool renameFileEntry(
+            const std::string& oldRelativePath,
+            const std::string& newName,
+            std::string& newRelativePath,
+            std::string& error
+        );
         void prepareNewProjectForm();
         void createProjectFromForm();
         void openProjectFromForm();
@@ -244,6 +288,11 @@ class EditorApp {
         bool focusPipelinePending_ = false;
         bool focusScriptsPending_ = false;
         bool focusFileBrowserPending_ = false;
+        bool focusObjectsPending_ = false;
+        bool focusInspectorPending_ = false;
+        bool focusProjectPending_ = false;
+        bool preferencesOpen_ = false;
+        std::array<PanelShortcut, 10> panelShortcuts_ = kDefaultPanelShortcuts;
         bool sceneLeftDragActive_ = false;
         bool sceneLeftDragging_ = false;
         float sceneLeftTravel_ = 0.0f;
@@ -292,6 +341,11 @@ class EditorApp {
         int newScriptWorld_ = 0;
         std::string scriptsPanelMessage_;
         char renameBuffer_[256] = {};
+        std::string selectedFileRelativePath_;
+        std::string fileRenameSourcePath_;
+        char fileRenameBuffer_[512] = {};
+        bool fileRenamePopupRequested_ = false;
+        bool renameFocusInput_ = false;
 
         char projectName_[128] = {};
         char projectTarget_[128] = {};

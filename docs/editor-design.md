@@ -2,6 +2,7 @@
 
 > 状态：v4 草案（2026-12-17 更新）。取代 v3（[归档](archive/editor-design-v3.md)）。
 > 配套：[开发计划](plan.md) · [项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
+> 使用手册：[Editor Manual](editor-manual.md)（英文）
 > 本版变化：**没有 scene 概念**；物体与引擎状态在 `Objects/`；`Scripts/` 放脚本（独立于运行期 `Assets/`）；`Generated/` 是生成的类与 `EngineState`；编辑器发行版自带 `engineg.dll` SDK；支持工程 zip 导出/导入；接入已实现的骨骼/蒙皮/动画系统与 `onInit` 生命周期。
 
 ## 1. 结论摘要
@@ -124,7 +125,7 @@ engineg_editor (ImGui)
 | `ScenePanel` / `GamePanel` | 中央区域的场景编辑与游戏视图；同时可见时两个视图同时渲染；Game 的 Start/Stop 运行真实生成代码与脚本 |
 | `Layout2DPanel` | 独立 2D 布局视图；默认方形（1:1）编辑框，可切换编辑框比例；直接拖动/缩放 2D 物体；运行时窗口比例与编辑框无关 |
 | `PipelineGraphPanel` | 可视化管线图：相机、Canvas 和 Invert/Blend/Split/Copy/Color/Value/Image 工具节点；Properties 与 IO 是两个圆角矩形，输入在左、输出在右；端口有 image/int 类型，单入单出；图像管道无固定大小；右键管道切断、空白处菜单可创建节点并编辑参数；顶部提示被隐藏的无 GraphicPipeInput 相机并可一键补齐；映射图随预览和运行时交给渲染器 |
-| `FileBrowserPanel` | 浏览工程 `Assets/` 与 `Scripts/` 文件树；文件可拖到 Mesh/Shader/Image 路径字段，或拖到 Inspector Behaviors 附加 .hpp 脚本；`View → Files` / `F6` |
+| `FileBrowserPanel` | 浏览工程 `Assets/` 与 `Scripts/` 文件树；文件可拖到 Mesh/Shader/Image 路径字段，或拖到 Inspector Behaviors 附加 .hpp 脚本；单击选择，`F2` 重命名文件/文件夹（同步工程引用；脚本 `.hpp/.cpp` 同步类名与 Behaviors；保护必需目录并拒绝重名）；`View → Files` / `Ctrl+6` |
 | `AssetsPanel` | 浏览 `Assets/`：Images、Models、Shaders 等（运行期资产）；**导入非 egm 模型**（复制模型及依赖到 `Assets/Models/`，读取骨骼/动画列表）；图片导入复制到 Images |
 | `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D/2D/未知分类、missing .cpp 提示、被引用次数）；新建 3D/2D 脚本模板、删除脚本（会解除对象引用）、附加到当前选中物体；不放在 `Assets/` 下 |
 | `ProjectPanel` | `data.json` 的 name/target/window、`engine.json` 的 roots/pipes 摘要；校验与状态；Build 入口；Build 与代码生成走异步弹窗，不显示 Build Log 面板 |

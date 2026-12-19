@@ -13,6 +13,7 @@ namespace editor {
 inline constexpr const char* kPopupNewProject = "New Project";
 inline constexpr const char* kPopupOpenProject = "Open Project";
 inline constexpr const char* kPopupRename = "Rename Object";
+inline constexpr const char* kPopupRenameFile = "Rename File or Folder";
 inline constexpr const char* kPopupDelete = "Delete Object";
 inline constexpr const char* kPopupDeleteScript = "Delete Script";
 inline constexpr const char* kFilePathDragPayload = "ENGINEG_FILE_PATH";

@@ -46,6 +46,45 @@ std::string windowTitleFor(const Project& project){
     return "EngineG Editor - " + project.data.name;
 }
 
+const char* panelShortcutId(PanelShortcut action){
+    switch(action){
+        case PanelShortcut::None: return "none";
+        case PanelShortcut::Scene: return "scene";
+        case PanelShortcut::Game: return "game";
+        case PanelShortcut::Layout2D: return "layout2d";
+        case PanelShortcut::Pipeline: return "pipeline";
+        case PanelShortcut::Scripts: return "scripts";
+        case PanelShortcut::Files: return "files";
+        case PanelShortcut::Objects: return "objects";
+        case PanelShortcut::Inspector: return "inspector";
+        case PanelShortcut::Project: return "project";
+        case PanelShortcut::ResetLayout: return "reset_layout";
+        case PanelShortcut::Count: break;
+    }
+    return "none";
+}
+
+bool parsePanelShortcutId(
+    const std::string& id,
+    PanelShortcut& action
+){
+    if(id == "none"){ action = PanelShortcut::None; return true; }
+    if(id == "scene"){ action = PanelShortcut::Scene; return true; }
+    if(id == "game"){ action = PanelShortcut::Game; return true; }
+    if(id == "layout2d"){ action = PanelShortcut::Layout2D; return true; }
+    if(id == "pipeline"){ action = PanelShortcut::Pipeline; return true; }
+    if(id == "scripts"){ action = PanelShortcut::Scripts; return true; }
+    if(id == "files"){ action = PanelShortcut::Files; return true; }
+    if(id == "objects"){ action = PanelShortcut::Objects; return true; }
+    if(id == "inspector"){ action = PanelShortcut::Inspector; return true; }
+    if(id == "project"){ action = PanelShortcut::Project; return true; }
+    if(id == "reset_layout"){
+        action = PanelShortcut::ResetLayout;
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 EditorApp::EditorApp(const std::filesystem::path& initialProject)
@@ -115,28 +154,48 @@ void EditorApp::loadEditorState(){
     try{
         nlohmann::json state;
         stream >> state;
-        if(!state.is_object() || !state.contains("recentProjects") ||
-           !state["recentProjects"].is_array()){
+        if(!state.is_object()){
             return;
         }
 
-        for(const nlohmann::json& entry : state["recentProjects"]){
-            if(!entry.is_string()){
-                continue;
+        const auto recentProjects = state.find("recentProjects");
+        if(recentProjects != state.end() && recentProjects->is_array()){
+            for(const nlohmann::json& entry : *recentProjects){
+                if(!entry.is_string()){
+                    continue;
+                }
+                const std::string path = entry.get<std::string>();
+                if(path.empty() ||
+                   std::find(recentProjects_.begin(), recentProjects_.end(), path) !=
+                       recentProjects_.end()){
+                    continue;
+                }
+                recentProjects_.push_back(path);
+                if(recentProjects_.size() >= 10){
+                    break;
+                }
             }
-            const std::string path = entry.get<std::string>();
-            if(path.empty() ||
-               std::find(recentProjects_.begin(), recentProjects_.end(), path) !=
-                   recentProjects_.end()){
-                continue;
-            }
-            recentProjects_.push_back(path);
-            if(recentProjects_.size() >= 10){
-                break;
+        }
+
+        const auto shortcuts = state.find("panelShortcuts");
+        if(shortcuts != state.end() && shortcuts->is_array()){
+            std::size_t index = 0;
+            for(const nlohmann::json& entry : *shortcuts){
+                if(index >= panelShortcuts_.size()){
+                    break;
+                }
+                if(entry.is_string()){
+                    PanelShortcut action = PanelShortcut::None;
+                    if(parsePanelShortcutId(entry.get<std::string>(), action)){
+                        panelShortcuts_[index] = action;
+                    }
+                }
+                ++index;
             }
         }
     }catch(const nlohmann::json::exception&){
         recentProjects_.clear();
+        resetPanelShortcuts();
     }
 }
 
@@ -152,12 +211,87 @@ void EditorApp::saveEditorState(){
     state["format"] = "engineg.editor";
     state["version"] = 1;
     state["recentProjects"] = recentProjects_;
+    state["panelShortcuts"] = nlohmann::ordered_json::array();
+    for(const PanelShortcut action : panelShortcuts_){
+        state["panelShortcuts"].push_back(panelShortcutId(action));
+    }
 
     std::ofstream stream(path, std::ios::binary | std::ios::trunc);
     if(!stream){
         return;
     }
     stream << state.dump(4, ' ', false) << '\n';
+}
+
+void EditorApp::triggerPanelShortcut(PanelShortcut action){
+    switch(action){
+        case PanelShortcut::Scene:
+            focusScenePending_ = true;
+            break;
+        case PanelShortcut::Game:
+            focusGamePending_ = true;
+            break;
+        case PanelShortcut::Layout2D:
+            focusLayout2DPending_ = true;
+            break;
+        case PanelShortcut::Pipeline:
+            focusPipelinePending_ = true;
+            break;
+        case PanelShortcut::Scripts:
+            focusScriptsPending_ = true;
+            break;
+        case PanelShortcut::Files:
+            focusFileBrowserPending_ = true;
+            break;
+        case PanelShortcut::Objects:
+            focusObjectsPending_ = true;
+            break;
+        case PanelShortcut::Inspector:
+            focusInspectorPending_ = true;
+            break;
+        case PanelShortcut::Project:
+            focusProjectPending_ = true;
+            break;
+        case PanelShortcut::ResetLayout:
+            layoutPending_ = true;
+            break;
+        case PanelShortcut::None:
+        case PanelShortcut::Count:
+            break;
+    }
+}
+
+void EditorApp::resetPanelShortcuts(){
+    panelShortcuts_ = kDefaultPanelShortcuts;
+}
+
+std::string EditorApp::panelShortcutLabel(PanelShortcut action) const{
+    switch(action){
+        case PanelShortcut::None: return "None";
+        case PanelShortcut::Scene: return "Scene";
+        case PanelShortcut::Game: return "Game";
+        case PanelShortcut::Layout2D: return "2D Layout";
+        case PanelShortcut::Pipeline: return "Pipeline";
+        case PanelShortcut::Scripts: return "Scripts";
+        case PanelShortcut::Files: return "Files";
+        case PanelShortcut::Objects: return "Objects";
+        case PanelShortcut::Inspector: return "Inspector";
+        case PanelShortcut::Project: return "Project";
+        case PanelShortcut::ResetLayout: return "Reset Layout";
+        case PanelShortcut::Count: break;
+    }
+    return "None";
+}
+
+std::string EditorApp::panelShortcutKey(PanelShortcut action) const{
+    for(std::size_t slot = 0; slot < panelShortcuts_.size(); ++slot){
+        if(panelShortcuts_[slot] != action){
+            continue;
+        }
+        const int digit = slot == 9 ? 0 : static_cast<int>(slot + 1);
+        return "Ctrl+" + std::to_string(digit);
+    }
+    return {};
 }
 
 void EditorApp::rememberProject(const std::filesystem::path& path){
@@ -413,25 +547,32 @@ void EditorApp::drawUi(){
         if(ImGui::IsKeyPressed(ImGuiKey_O, false)){
             requestAction(PendingAction::OpenProject);
         }
+        if(ImGui::IsKeyPressed(ImGuiKey_Comma, false)){
+            preferencesOpen_ = true;
+        }
     }
     if(!popupOpen && session_.isOpen()){
-        if(ImGui::IsKeyPressed(ImGuiKey_F1, false)){
-            focusScenePending_ = true;
-        }
-        if(ImGui::IsKeyPressed(ImGuiKey_F2, false)){
-            focusGamePending_ = true;
-        }
-        if(ImGui::IsKeyPressed(ImGuiKey_F3, false)){
-            focusLayout2DPending_ = true;
-        }
-        if(ImGui::IsKeyPressed(ImGuiKey_F4, false)){
-            focusPipelinePending_ = true;
-        }
-        if(ImGui::IsKeyPressed(ImGuiKey_F5, false)){
-            focusScriptsPending_ = true;
-        }
-        if(ImGui::IsKeyPressed(ImGuiKey_F6, false)){
-            focusFileBrowserPending_ = true;
+        if(io.KeyCtrl && !io.KeyShift && !io.KeyAlt){
+            static const ImGuiKey digitKeys[] = {
+                ImGuiKey_1,
+                ImGuiKey_2,
+                ImGuiKey_3,
+                ImGuiKey_4,
+                ImGuiKey_5,
+                ImGuiKey_6,
+                ImGuiKey_7,
+                ImGuiKey_8,
+                ImGuiKey_9,
+                ImGuiKey_0
+            };
+            for(std::size_t slot = 0;
+                slot < panelShortcuts_.size() && slot < 10;
+                ++slot){
+                if(ImGui::IsKeyPressed(digitKeys[slot], false)){
+                    triggerPanelShortcut(panelShortcuts_[slot]);
+                    break;
+                }
+            }
         }
         if(io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_B, false)){
             if(io.KeyShift){
@@ -451,6 +592,7 @@ void EditorApp::drawUi(){
         drawWelcome();
     }
 
+    drawPreferencesWindow();
     drawModals();
 }
 
@@ -476,6 +618,10 @@ void EditorApp::drawMenuBar(){
             requestAction(PendingAction::CloseProject);
         }
         ImGui::Separator();
+        if(ImGui::MenuItem("Preferences...", "Ctrl+,")){
+            preferencesOpen_ = true;
+        }
+        ImGui::Separator();
         if(ImGui::MenuItem("Exit", "Alt+F4")){
             requestAction(PendingAction::Quit);
         }
@@ -483,28 +629,32 @@ void EditorApp::drawMenuBar(){
     }
 
     if(ImGui::BeginMenu("View")){
-        if(ImGui::MenuItem("Reset Layout", nullptr, false, projectOpen)){
-            layoutPending_ = true;
-        }
+        const auto focusItem = [&](
+            const char* label,
+            PanelShortcut action
+        ){
+            const std::string shortcut = panelShortcutKey(action);
+            if(ImGui::MenuItem(
+                   label,
+                   shortcut.empty() ? nullptr : shortcut.c_str(),
+                   false,
+                   projectOpen
+               )){
+                triggerPanelShortcut(action);
+            }
+        };
+        focusItem("Reset Layout", PanelShortcut::ResetLayout);
         ImGui::Separator();
-        if(ImGui::MenuItem("Scene", "F1", false, projectOpen)){
-            focusScenePending_ = true;
-        }
-        if(ImGui::MenuItem("Game", "F2", false, projectOpen)){
-            focusGamePending_ = true;
-        }
-        if(ImGui::MenuItem("2D Layout", "F3", false, projectOpen)){
-            focusLayout2DPending_ = true;
-        }
-        if(ImGui::MenuItem("Pipeline", "F4", false, projectOpen)){
-            focusPipelinePending_ = true;
-        }
-        if(ImGui::MenuItem("Scripts", "F5", false, projectOpen)){
-            focusScriptsPending_ = true;
-        }
-        if(ImGui::MenuItem("Files", "F6", false, projectOpen)){
-            focusFileBrowserPending_ = true;
-        }
+        focusItem("Scene", PanelShortcut::Scene);
+        focusItem("Game", PanelShortcut::Game);
+        focusItem("2D Layout", PanelShortcut::Layout2D);
+        focusItem("Pipeline", PanelShortcut::Pipeline);
+        focusItem("Scripts", PanelShortcut::Scripts);
+        focusItem("Files", PanelShortcut::Files);
+        ImGui::Separator();
+        focusItem("Objects", PanelShortcut::Objects);
+        focusItem("Inspector", PanelShortcut::Inspector);
+        focusItem("Project", PanelShortcut::Project);
         ImGui::EndMenu();
     }
 
@@ -681,6 +831,18 @@ void EditorApp::drawDockSpaceAndPanels(){
         ImGui::SetWindowFocus("Files");
         focusFileBrowserPending_ = false;
     }
+    if(focusObjectsPending_){
+        ImGui::SetWindowFocus("Objects");
+        focusObjectsPending_ = false;
+    }
+    if(focusInspectorPending_){
+        ImGui::SetWindowFocus("Inspector");
+        focusInspectorPending_ = false;
+    }
+    if(focusProjectPending_){
+        ImGui::SetWindowFocus("Project");
+        focusProjectPending_ = false;
+    }
 }
 
 ObjectData* EditorApp::selectedObject(){
@@ -846,6 +1008,11 @@ void EditorApp::openProjectFromForm(){
 
 void EditorApp::onProjectLoaded(){
     engine_.setImageAssetRoot(pathText(session_.root()));
+    selectedFileRelativePath_.clear();
+    fileRenameSourcePath_.clear();
+    fileRenameBuffer_[0] = '\0';
+    fileRenamePopupRequested_ = false;
+    renameFocusInput_ = false;
     newScriptName_[0] = '\0';
     newScriptWorld_ = 0;
     scriptsPanelMessage_.clear();
@@ -913,6 +1080,11 @@ void EditorApp::closeProject(){
     buildPopupRequested_ = false;
     stopGameRuntime();
     session_.close();
+    selectedFileRelativePath_.clear();
+    fileRenameSourcePath_.clear();
+    fileRenameBuffer_[0] = '\0';
+    fileRenamePopupRequested_ = false;
+    renameFocusInput_ = false;
     selectedObjectId_ = 0;
     layout2DPanel_.reset();
     pipelinePanel_.reset();

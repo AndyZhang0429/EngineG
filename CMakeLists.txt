@@ -313,9 +313,11 @@ if(ENGINEG_BUILD_EDITOR)
         src/editor/panels/Modals.cpp
         src/editor/panels/ObjectsPanel.cpp
         src/editor/panels/PipelineGraphPanel.cpp
+        src/editor/panels/PreferencesPanel.cpp
         src/editor/panels/ProjectPanel.cpp
         src/editor/panels/ScenePanel.cpp
         src/editor/panels/ScriptsPanel.cpp
+        src/editor/project/ProjectFileRename.cpp
         src/editor/preview/EditorPreview.cpp
         src/editor/preview/GamePreviewWorld.cpp
         src/editor/preview/PreviewWorld.cpp

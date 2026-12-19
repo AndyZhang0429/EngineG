@@ -33,6 +33,10 @@ void EditorApp::drawModals(){
         renamePopupRequested_ = false;
         ImGui::OpenPopup(kPopupRename);
     }
+    if(fileRenamePopupRequested_){
+        fileRenamePopupRequested_ = false;
+        ImGui::OpenPopup(kPopupRenameFile);
+    }
     if(deletePopupRequested_){
         deletePopupRequested_ = false;
         ImGui::OpenPopup(kPopupDelete);
@@ -52,6 +56,7 @@ void EditorApp::drawModals(){
     drawNewProjectModal();
     drawOpenProjectModal();
     drawRenameModal();
+    drawRenameFileModal();
     drawDeleteModal();
     drawDeleteScriptModal();
     drawDiscardModal();
@@ -192,7 +197,16 @@ void EditorApp::drawRenameModal(){
 
     ImGui::Text("Object ID %d", renameCandidateId_);
     ImGui::SetNextItemWidth(320.0f);
-    ImGui::InputText("Name", renameBuffer_, sizeof(renameBuffer_));
+    if(renameFocusInput_){
+        ImGui::SetKeyboardFocusHere();
+        renameFocusInput_ = false;
+    }
+    ImGui::InputText(
+        "Name",
+        renameBuffer_,
+        sizeof(renameBuffer_),
+        ImGuiInputTextFlags_AutoSelectAll
+    );
     if(!modalError_.empty()){
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.45f, 1.0f));
         ImGui::TextWrapped("%s", modalError_.c_str());
@@ -205,6 +219,67 @@ void EditorApp::drawRenameModal(){
         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     if(ImGui::Button("Rename", ImVec2(120.0f, 0.0f)) || enterPressed){
         performRename();
+    }
+    ImGui::SameLine();
+    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||
+       ImGui::IsKeyPressed(ImGuiKey_Escape, false)){
+        modalError_.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void EditorApp::drawRenameFileModal(){
+    if(!ImGui::BeginPopupModal(
+           kPopupRenameFile,
+           nullptr,
+           ImGuiWindowFlags_AlwaysAutoResize
+       )){
+        return;
+    }
+
+    ImGui::TextUnformatted("Rename file or folder");
+    ImGui::TextDisabled("%s", fileRenameSourcePath_.c_str());
+    ImGui::Separator();
+    ImGui::SetNextItemWidth(420.0f);
+    if(renameFocusInput_){
+        ImGui::SetKeyboardFocusHere();
+        renameFocusInput_ = false;
+    }
+    ImGui::InputText(
+        "Name",
+        fileRenameBuffer_,
+        sizeof(fileRenameBuffer_),
+        ImGuiInputTextFlags_AutoSelectAll
+    );
+    ImGui::TextDisabled(
+        "Project references, Behaviors, and script class names are updated."
+    );
+    if(!modalError_.empty()){
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.45f, 1.0f));
+        ImGui::TextWrapped("%s", modalError_.c_str());
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::Spacing();
+    const bool enterPressed =
+        ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+        ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    if(ImGui::Button("Rename", ImVec2(120.0f, 0.0f)) || enterPressed){
+        std::string newRelativePath;
+        std::string error;
+        if(renameFileEntry(
+               fileRenameSourcePath_,
+               trimCopy(fileRenameBuffer_),
+               newRelativePath,
+               error
+           )){
+            selectedFileRelativePath_ = newRelativePath;
+            modalError_.clear();
+            ImGui::CloseCurrentPopup();
+        }else{
+            modalError_ = error;
+        }
     }
     ImGui::SameLine();
     if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||

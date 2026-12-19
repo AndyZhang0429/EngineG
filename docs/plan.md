@@ -1,158 +1,254 @@
-# EngineG 开发计划
+# EngineG Development Plan
 
-> 更新时间：2026-12-18
-> 配套：[编辑器设计](editor-design.md) · [项目结构](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md)
+> Updated: 2026-12-19
+> Related: [Editor Manual](editor-manual.md) · [Editor Design](editor-design.md) ·
+> [Project Structure](project-structure.md) · [Code Generation Specification](codegen-spec.md) ·
+> [Script Design](script-design.md) · [Skeletal Animation Design](skeletal-animation-design.md)
 
-## 1. 当前阶段
+## 1. Current stage
 
-### 已完成
+The editor now supports the complete authoring loop:
 
-- **真实 Game 运行时**：Game 窗口的 Start/Stop 已接入项目生成的真实 `EngineState`、
-  自动生成的物体类和 `Scripts/` 中的脚本；运行时由进程内动态库加载，同一份代码
-  也用于独立可执行文件。
-- **异步构建与增量生成**：Build/Start 在后台线程执行代码生成与 CMake；编译器输出
-  走独立弹窗提示，UI 不阻塞。代码生成保留“未变化文件不重写”和按物体增量生成。
-- **Scene / Game / 2D Layout / Pipeline 工作区**：面板都在中央 Dock 区域，可拆分；
-  Scene 与 Game 同时可见时用两个相机同时渲染。
-- **2D Layout 面板**：默认 1:1（正方形）编辑框，提供非固定比例的编辑框下拉框，
-  2D 坐标仍是归一化坐标。
-- **属性 / 物品 / 脚本管理**：
-  - Inspector 采用 Unity 风格：属性以可折叠组件块展示，字段缩进在组件下；
-    `Add Property...` 添加，组件内有 Remove 按钮；Transform 是内置组件，没有删除入口；
-  - Inspector 的 Behaviors 可以附加脚本、移除、上移/下移，并可接收从 Files 拖入的 `.hpp`；
-  - Scripts 面板可以新建 3D/2D 脚本、列出已有脚本、删除脚本并解除对象引用、
-    附加到选中物体（`View → Scripts` / `F5`）；
-  - Objects 面板支持右键向当前物品添加可行的子物品（按 3D/2D 世界过滤）、
-    拖拽对象到另一个对象上重父级、重命名/复制/删除；顶部添加预设下拉已移除；
-  - Camera 预设会同时带 `camera` 与 `graphicPipeInput`；Inspector 的 Camera
-    组件可一键补齐缺失的 Graphic Pipe Input，Pipeline 顶部也会提示被隐藏的相机
-    并支持一键补齐；
-  - Files 面板浏览 `Assets/` 与 `Scripts/`（`View → Files` / `F6`），文件可拖到
-    Mesh Source、Shader Config、Pipeline 的 Image Path，或拖到 Behaviors 附加脚本；
-  - 脚本目录递归扫描，按 header 的 `MonoBehavior` / `MonoBehavior2D` 分类。
-- **平台层**：New Project / Open Project 的 `Browse...` 通过 LibraryLoader 的
-  `portable-file-dialogs` 调系统文件夹选择框；构建子进程通过 `reproc` 执行并重定向
-  日志；运行时模块通过 `dylib` 加载。平台文件只保留配置路径、文件命名和原子替换。
-- **编辑器代码结构**：
-  ```text
-  src/editor/
-  ├─ Editor.cpp / Editor.hpp / EditorShared.hpp   主循环、工程生命周期、共享工具
-  ├─ panels/                                      Objects / Inspector / Scripts / Files / Project /
-  │                                               Scene / Game / PipelineGraph / 2D Layout / Modals
-  ├─ build/                                       BuildJob、EditorBuild（构建与弹窗）
-  ├─ runtime/                                     EditorRuntime（运行时模块生命周期）
-  ├─ preview/                                     PreviewWorld、GamePreviewWorld、EditorPreview
-  ├─ pipeline/                                    PipelineModel（端口、连接、校验与拓扑排序）
-  ├─ scripts/                                     ScriptCatalog（脚本目录扫描与分类）
-  ├─ project/                                     工程数据、读写、校验
-  └─ codegen/                                     CodeGenerator + EditorCodegen
-  ```
+1. Create or open a project.
+2. Edit 3D/2D objects, properties, behaviors, scripts, and assets.
+3. Connect cameras and canvases through the Pipeline graph.
+4. Preview in Scene, Game, and 2D Layout.
+5. Save, generate code, build, and run the project as a real EngineG runtime.
 
-### 管线图基础（本轮完成）
+### Completed
 
-- **节点与端口**：每个相机（带 `graphicPipeInput`）和 Canvas（带 `canvas`）都是一个节点。
-  端口有 `image`、`int` 两种管道类型；端口显示自己的类型。
-- **端口布局**：
-  - 节点分为两个圆角矩形区域：上方是 **Properties**，下方是 **IO**；
-  - 属性只能作为输出，输入都在 IO 区；
-  - 输入在左端，输出在右端；属性输出在 Properties 区右端；
-  - 相机的大小是 IO 输入：`targetWidth`、`targetHeight`（两个整数）；
-  - Canvas 暴露 `actualWidth`、`actualHeight`（两个整数属性输出），以及一个 `image`
-    输入；相机暴露一个 `image` 输出。
-- **管道**：
-  - 管道单向、单输入单输出；同一端口只能接一根管道；
-  - 不同种类的管道不能连接（image 不能接 int，反之亦然）；
-  - 管道统一用实线、圆形接口和箭头表示；
-  - 拖拽输出到同类型输入建立连接；右键管道直接切断；选中管道后 Delete 也可切断。
-- **图像管道不固定大小**：已移除 `engine.json` 中每根图像管道的
-  `imageWidth/imageHeight`。相机输出图像的大小来自 IO 的两个整数输入；Canvas 按自己
-  的实际长宽接收，长宽不符时拉伸。
-- **属性管道持久化**：`engine.json` 新增可选的 `propertyPipes` 数组，记录
-  `sourceObject/sourcePort` → `targetObject/targetPort`；读取旧工程时兼容缺失该字段，
-  旧 `imageWidth/imageHeight` 字段被忽略。
-- **校验与拓扑**：
-  - 任一必需输入未连接（Canvas 的 image、相机的 targetWidth/targetHeight）报错；
-  - 动态（image）连接做拓扑排序，有环报错；int 属性管道是取值连接，不是动态渲染边；
-  - 管线错误进入 `ProjectValidation`，因此 Build/Start 会阻止非法工程；
-  - 管道类型不匹配、端口重复连接、管道指向不存在的节点/端口都会报错。
-- **映射逻辑图**：
-  - 新增 `engine/PipelineMappingGraph.hpp` 与 `Engine::setPipelineMappingGraph`；
-  - 编辑器把“通过校验的节点 + 类型化连接”整张图传给渲染器；
-  - Game 预览使用预览对象的映射图；生成的 `EngineState` 也生成同一张图，独立 exe 与
-    编辑器内运行时模块都会把它交给 Engine；
-  - 渲染器用整数管道设置相机的目标画面比例，用图像管道把相机画面映射到 Canvas；
-    画面比例不一致时拉伸到 Canvas；
-  - 图形节点只引用已有对象，不动态创建 Camera。
-- **交互与菜单**：
-  - Pipeline 是中央标签页，`View → Pipeline` / `F4` 聚焦；
-  - 节点可拖动、画布可平移/缩放/适应窗口，`Auto Layout` 可重新排布；
-  - 新增空白处右键菜单：`Add tool`（Invert / Blend / Split / Copy）、`Add fixed input`
-    （Color / Value / Image）、`Auto Layout`、`Fit`、`Cut selected pipe`；
-  - 顶部菜单栏的 `Tools` 已移除（Scene 工具栏仍保留 View/Move/Rotate/Scale）。
-  - 右键菜单可以实际创建工具/固定输入节点，节点可连线、编辑参数、删除；
-  - `Invert`、`Blend`（A/B + factor）、`Split`（R/G/B 三路图像）、`Copy`（一图两份）、
-    `Color`、`Value`、`Image` 节点已接入管线图和映射图；
-  - Engine 已接入离屏图像渲染图：相机输出写入纹理，工具按拓扑顺序用全屏 shader
-    执行，最后把结果拉伸绘制到 Canvas；
-  - 编辑器中若有 validation error，Project 面板的 `Build`、`Project → Build Project`、
-    `Ctrl+B` 和 Game `Start` 都会被禁用/拒绝；
-  - 相机/Canvas 通过工具节点连接时，不再产生“pipe is empty (unbound)”警告。
+#### Project lifecycle
 
-## 2. 图像工具与固定输入源（本轮完成）
+- New Project dialog with name, target, window title, window size, parent folder,
+  and native folder chooser.
+- Open/save/close/exit flows, recent-project list, and unsaved-change prompts
+  with **Save & Continue**, **Discard**, and **Cancel**.
+- Standard project folders, root objects, CMake files, `.gitignore`, and SDK
+  shader template copying for new projects.
+- `Generated/` is treated as generated output; stale generated classes are
+  detected and removed during regeneration.
 
-### 目标
+#### Preferences and shortcuts
 
-右键菜单中的 `Invert`、`Blend`、`Split`、`Copy` 和 `Color`、`Value`、`Image`
-已经成为真正的管线节点：
+- **File → Preferences...** (`Ctrl+,`) opens a non-modal Preferences window.
+- **Panel Focus Shortcuts** maps each `Ctrl+1`-`Ctrl+0` slot to a panel,
+  **Reset Layout**, or **None**. Defaults are Scene, Game, 2D Layout, Pipeline,
+  Scripts, Files, Objects, Inspector, Project, and Reset Layout respectively.
+- Shortcut changes take effect immediately and are persisted in `editor.json`;
+  **Restore Defaults** restores the default mapping.
+- Function keys `F1`-`F12` are no longer used for panel focus. `F2` is
+  assigned to object/file/folder rename.
 
-```text
-固定输入源 ──▶ 图像工具（可多级） ──▶ 2D Canvas
-                         ▲
-                         相机 / Canvas 属性
-```
+#### Object, property, and script editing
 
-### 设计约束
+- Objects tree with 3D and 2D roots, selection, rename, duplicate, delete,
+  drag-to-reparent, and right-click **Add Child** presets.
+- Presets: Empty, Mesh, Camera, Light, Rect, Canvas. Camera presets include
+  `graphicPipeInput`; Mesh presets include a default shader.
+- Inspector with a built-in Transform, add/remove property components, and an
+  attached **Behaviors** list with up/down ordering.
+- Scripts panel creates 3D/2D `MonoBehavior` scripts, lists existing scripts,
+  attaches them to the selected object, and deletes scripts with reference
+  cleanup.
+- Files panel browses `Assets/` and `Scripts/`; files can be dragged onto Mesh
+  Source, Shader Config, Camera Raytracing shader, Image path, or Behaviors.
+- `F2` renames the selected object in Objects, or the selected file/folder in
+  Files. File and folder renames update known project references (Mesh Source,
+  Shader Config, Camera Raytracing shader, Image paths, Behaviors, and matching
+  shader-config SPIR-V paths). Script `.hpp`/`.cpp` renames also rename the
+  paired file, synchronize the class name, and update Behaviors. Required
+  project folders and target-name collisions are protected.
+- Component fields are validated and serialized to the project data format.
 
-- 工具和输入源都是**管线节点**，不是动态创建的 Camera；
-- 每个端口仍必须有唯一管道类型，管道仍沿单一方向连接；
-- 输入源固定输出确定的类型（Color/Image 输出 image；Value 输出 int）；
-- 图像工具在图像管道上工作，固定输入源可接入工具的对应输入；
-- 工具节点需持久化到工程，重新打开后位置/连线/参数保持一致；
-- 映射逻辑图需要携带工具操作和输入源值，渲染器按拓扑顺序执行。
+#### Previews and runtime
 
-### 当前实现
+- **Scene:** 3D editing viewport with the editor camera, object picking, and
+  View/Move/Rotate/Scale gizmos.
+- **Game:** project camera/canvas preview when stopped; **Start** builds and
+  loads the generated project runtime in-process; **Stop** unloads it.
+- Scene and Game can be docked side by side, with the editor camera in Scene and
+  the project/runtime camera in Game.
+- **2D Layout** panel with multiple edit-frame aspect ratios, normalized
+  coordinates, drag move, eight resize handles, and shared selection.
 
-- 工具节点保存在 `Objects/engine.json` 的 `pipelineTools`，连线保存在 `pipelineLinks`；
-  负的节点 id 表示工具，正的对象 id 表示相机/Canvas。
-- 端口：Invert 1 进 1 出；Blend 2 进 1 出并带 factor；Split 1 进 3 出（R/G/B，
-  灰度通道图）；Copy 1 进 2 出；Color/Image 输出 image，Value 输出 int。
-- 图像输出由离屏纹理承载，工具 shader 统一为全屏三角形 shader，按拓扑顺序执行。
-- Canvas 图像输入、Camera 图像输出可以走通用图像管道；相机 `targetWidth/targetHeight`
-  也可以由 `Value` 固定输入代替 Canvas 宽高。
-- 相机离屏渲染仍使用现有光栅场景管线；图像工具的绘制结果在 Canvas 上按目标矩形拉伸。
+#### Pipeline and image tools
 
-### 仍待补齐
+- Camera and Canvas nodes with typed `image` and `int` ports.
+- Camera `image` output, Canvas `image` input, Canvas `actualWidth`/`actualHeight`
+  outputs, and Camera `targetWidth`/`targetHeight` inputs.
+- Single-connection-per-port rules, type checking, connection replacement,
+  right-click pipe cutting, Delete/Disconnect, and optional integer property
+  pipes.
+- Hidden-camera detection and **Add Graphic Pipe Input to Cameras**.
+- Image tools: Invert, Blend, Split, Copy, Color, Value, and Image.
+- Offscreen image graph with topological execution, validation messages, and
+  Canvas output.
+- Image pipes carry no fixed per-pipe resolution; camera target size comes from
+  its integer inputs and Canvas stretches the received image when sizes differ.
 
-- 透明物体/OIT：图像工具路径目前只渲染不透明物体，尚未接入逐相机 OIT；
-- 逐相机光线追踪已支持（每个相机独立的光追/超采样，可选相机 `raytracingShader` 配置）；但图像工具节点路径仍是光栅离屏，尚未让光追结果进入图像工具图；
-- 固定输入源的更完整资产选择界面（当前 `Image` 为手动输入 `Assets/Images` 相对路径）；
-- 工具节点尚未做缩略图预览。
+#### Build, code generation, and runtime modules
 
-## 3. 最终需要测试的内容
+- Asynchronous Build and Start using a background worker thread and a modal
+  build log; the editor stays responsive.
+- **Build** performs full code generation and an incremental CMake build.
+- **Rebuild (full)** performs full code generation, removes `Bin/build`, and
+  rebuilds the project from scratch.
+- **Start** automatically generates/compiles as needed and runs the generated
+  runtime module in the editor.
+- Before Start, the editor scans `Generated/` against the current object set and
+  manifest; missing files, stale classes, or manifest mismatches trigger a full
+  regeneration.
+- Unchanged generated files are not rewritten, keeping CMake incremental
+  compilation effective.
+- Build subprocesses use a project-local temporary directory, isolating them
+  from inaccessible system temp directories.
+- Build errors are reported in the editor with the build log; the full log is
+  written to `Bin/build.log`.
 
-- 打开工程后 Pipeline 图与 Objects 数据一致，没有 `imageWidth/imageHeight` 字段；
-- 拖拽连接 image→image、actualWidth→targetWidth、actualHeight→targetHeight；
-- 拖拽 image 到 int 输入或 int 输出到 image 输入被拒绝，并显示类型不匹配；
-- 删除任一整数管道后 Build/Start 报未连接错误；重新连接后恢复；
-- 右键管道直接切断；选中管道后 Delete / Disconnect 可用；
-- 右键空白处出现菜单，顶部菜单不再有 Tools；
-- 断开宽度管道时相机画面比例使用剩余尺寸回退，重新连接后恢复；
-- 保存、关闭、重新打开后 `propertyPipes` 和节点连接保持一致；
-- 生成工程可以 Build，独立 exe 与编辑器内 Game Start 都可运行；
-- 相机大小与 Canvas 实际大小不一致时，Canvas 拉伸显示。
+#### Rendering and camera settings
 
-## 4. 后续候选项
+- Raster cameras use each mesh's `Shader` property.
+- Cameras can independently enable ray tracing with per-camera supersampling.
+  Supersampling is passed to the ray-tracing shader through push constants.
+- Cameras can specify `raytracingShader` as a JSON config under
+  `Assets/Shaders/`; the JSON's `shader` entry names a compute SPIR-V shader.
+  An empty setting selects the built-in `rt.comp`.
+- Mixed raster and ray-tracing cameras are supported; each camera is rendered
+  independently.
+- Raster and ray-traced views use the camera's canvas mapping and per-camera
+  viewport.
 
-- 动画片段/骨骼/clip 的 Inspector 与时间轴编辑；
-- 更完整的多视图渲染（包括光追和透明物体的多相机视图）；
-- 资产导入、导出包与 SDK 发布流程补齐。
+#### Platform and tooling
+
+- Folder selection uses portable-file-dialogs.
+- Child process execution and logging use reproc.
+- Runtime module loading/unloading uses dylib.
+- Platform-specific code is limited to configuration paths, file naming, and
+  atomic replacement helpers.
+- Editor layout, model, codegen, and project-data tests are automated through
+  the existing test targets.
+
+#### Documentation
+
+- [Editor Manual](editor-manual.md) covers project management, panels, build
+  actions, shortcuts, and current limitations.
+- Architecture and schemas remain in [Editor Design](editor-design.md),
+  [Project Structure](project-structure.md), and
+  [Code Generation Specification](codegen-spec.md).
+
+## 2. Known gaps
+
+### Image graph parity
+
+- The image-tool path currently uses the raster offscreen camera path. Ray
+  tracing and OIT transparency are not yet available through image tools.
+- Camera targets in the image graph do not carry the full per-camera
+  raster/ray-tracing feature set.
+- Image-tool nodes have no thumbnail previews.
+
+### Asset workflow
+
+- The **Image** fixed input has a text path field and accepts drag-and-drop from
+  Files, but there is no filtered asset picker.
+- The editor does not compile GLSL; shader sources must be compiled to SPIR-V
+  outside the editor.
+- Project shader discovery happens at engine startup. In-editor preview/runtime
+  does not currently reload the project's `Assets/Shaders/` catalog the way the
+  standalone generated executable does; custom shaders must be verified in a
+  standalone build until this is unified.
+- Project/model import workflows are still manual. Skeleton/clip metadata and
+  animation editing are not exposed as an editor UI.
+- Rename does not rewrite C++ references to a renamed script class inside other
+  script files, nor paths embedded inside model files.
+
+### Project distribution
+
+- Project export/import (zip) and distributable SDK packaging are not exposed
+  as editor UI workflows.
+- The SDK install/export path is still being designed.
+
+### Editing ergonomics
+
+- There is no undo/redo history.
+- Object deletion, script deletion, and property removal are permanent.
+- Destructive operations rely on confirmation dialogs rather than an undo stack.
+
+### Rendering and animation follow-up
+
+- Multi-view rendering and transparent-object handling need further work for
+  image-tool graphs.
+- `.egm` skeleton/animation blocks and editor-side animation timeline/clip
+  editing remain future work.
+
+## 3. Next priorities
+
+| Priority | Work | Completion signal |
+| --- | --- | --- |
+| P1 | Image graph parity: route per-camera ray tracing and OIT through image tools | Image-tool graphs produce the same camera output as the normal raster/RT path and pass validation. |
+| P1 | Project shader catalog: load and reload `Assets/Shaders/` for in-editor preview/runtime | Adding or changing a project shader config affects the in-editor Game runtime without a standalone build. |
+| P2 | Asset workflow: filtered image/model picker, shader compilation/validation UI, tool thumbnails | Users can select assets without typing paths; tool nodes show a preview. |
+| P2 | Project distribution: zip import/export and SDK packaging UI | A project can be exported, imported into a new folder, regenerated, and built. |
+| P3 | Animation/editor tooling: skeleton/clip inspection, animation timeline, `.egm` skeleton/animation support | Skinned models can be inspected and animated in the editor. |
+| P3 | Editor history: undo/redo for object, property, and pipeline edits | Common edit/delete operations can be undone safely. |
+
+## 4. Verification checklist
+
+### Project and editing
+
+- Create a project in a new folder; verify the project files and shader templates
+  are created.
+- Open an existing project; verify recent projects and validation results.
+- Save, close, and reopen a project with unsaved-change prompts.
+- Add, rename, duplicate, reparent, and delete objects; confirm root restrictions.
+- Add/remove every property component and verify the Inspector round trip.
+- Create, attach, reorder, and delete scripts; verify object references are
+  cleaned up.
+- Rebind a panel shortcut in Preferences; verify View menu labels and keyboard
+  focus behavior, restart the editor to confirm persistence, then restore
+  defaults.
+- Rename an asset file/folder and a script `.hpp`/`.cpp` pair with `F2`; verify
+  project references, Behaviors, and script class names update; verify required
+  folders and target-name collisions are rejected.
+
+### Preview and rendering
+
+- Confirm Scene camera navigation, selection, and gizmos.
+- Confirm Game preview uses project cameras/canvases and Start/Stop runs the
+  generated runtime.
+- Verify 2D Layout drag/resize, aspect-ratio switching, and shared selection.
+- Verify mixed raster/ray-tracing cameras and per-camera supersampling.
+- Verify a custom camera `raytracingShader` config replaces the built-in shader
+  in a standalone build.
+- Verify image tools execute in graph order and their output maps to the Canvas.
+
+### Pipeline and validation
+
+- Connect `image` to `image` and `int` to `int`; verify mismatched connections are
+  rejected.
+- Verify required camera target sizes and Canvas image input are enforced.
+- Verify tool/fixed-input creation, chaining, parameter editing, tool deletion,
+  and pipe cutting.
+- Verify cycle detection and missing-node/port errors block Build/Start.
+- Confirm cameras without `graphicPipeInput` are reported and can be repaired from
+  the Pipeline panel.
+
+### Build and runtime
+
+- Build a project, Start it, Stop it, and confirm the Game view returns to the
+  stopped preview.
+- Rebuild a project and confirm `Bin/build` is recreated and all outputs compile.
+- Delete an object, then Start; confirm stale generated classes are removed and
+  the runtime reflects the current object set.
+- Confirm Build/Start failures show the build log and preserve editor state.
+- Run the automated editor data and animation tests.
+
+## 5. Working notes
+
+- Build and runtime artifacts are disposable: `Generated/` is owned by the code
+  generator and `Bin/` is owned by the build.
+- A new Start/Build cycle should not require manually deleting old generated
+  class files; stale-file scanning and manifest checks are part of the expected
+  workflow.
+- Keep UI labels and manual instructions in sync with the implementation. The
+  English [Editor Manual](editor-manual.md) is the primary end-user reference for
+  editor workflows.

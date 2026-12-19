@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -70,7 +71,8 @@ std::string dropHintForPath(const std::string& relativePath){
 
 void drawFileTreeNode(
     const std::filesystem::path& path,
-    const std::filesystem::path& projectRoot
+    const std::filesystem::path& projectRoot,
+    std::string& selectedPath
 ){
     std::error_code error;
     if(!std::filesystem::exists(path, error)){
@@ -82,36 +84,52 @@ void drawFileTreeNode(
     if(error){
         return;
     }
-    const std::string relative = relativePath.generic_string();
-    const std::string name = path.filename().generic_string();
+    const std::string relative = relativePath.generic_u8string();
+    const std::string name = path.filename().u8string();
 
     ImGui::PushID(relative.c_str());
     if(isDirectory){
+        ImGuiTreeNodeFlags flags =
+            ImGuiTreeNodeFlags_OpenOnArrow |
+            ImGuiTreeNodeFlags_SpanAvailWidth;
+        if(selectedPath == relative){
+            flags |= ImGuiTreeNodeFlags_Selected;
+        }
         const bool open = ImGui::TreeNodeEx(
             "##directory",
-            ImGuiTreeNodeFlags_OpenOnArrow |
-                ImGuiTreeNodeFlags_SpanAvailWidth,
+            flags,
             "%s/",
             name.c_str()
         );
+        if(ImGui::IsItemClicked()){
+            selectedPath = relative;
+        }
         if(ImGui::IsItemHovered()){
             ImGui::SetTooltip("%s", relative.c_str());
         }
         if(open){
             for(const FileEntry& entry : listDirectory(path)){
-                drawFileTreeNode(entry.path, projectRoot);
+                drawFileTreeNode(entry.path, projectRoot, selectedPath);
             }
             ImGui::TreePop();
         }
     }else{
+        ImGuiTreeNodeFlags flags =
+            ImGuiTreeNodeFlags_Leaf |
+            ImGuiTreeNodeFlags_NoTreePushOnOpen |
+            ImGuiTreeNodeFlags_SpanAvailWidth;
+        if(selectedPath == relative){
+            flags |= ImGuiTreeNodeFlags_Selected;
+        }
         ImGui::TreeNodeEx(
             "##file",
-            ImGuiTreeNodeFlags_Leaf |
-                ImGuiTreeNodeFlags_NoTreePushOnOpen |
-                ImGuiTreeNodeFlags_SpanAvailWidth,
+            flags,
             "%s",
             name.c_str()
         );
+        if(ImGui::IsItemClicked()){
+            selectedPath = relative;
+        }
         if(ImGui::IsItemHovered()){
             ImGui::SetTooltip(
                 "%s\n%s",
@@ -131,7 +149,8 @@ void drawFileTreeNode(
 
 void drawFileTreeRoot(
     const std::filesystem::path& projectRoot,
-    const char* folderName
+    const char* folderName,
+    std::string& selectedPath
 ){
     const std::filesystem::path root = projectRoot / folderName;
     std::error_code error;
@@ -151,7 +170,7 @@ void drawFileTreeRoot(
     );
     if(open){
         for(const FileEntry& entry : listDirectory(root)){
-            drawFileTreeNode(entry.path, projectRoot);
+            drawFileTreeNode(entry.path, projectRoot, selectedPath);
         }
         ImGui::TreePop();
     }
@@ -159,6 +178,30 @@ void drawFileTreeRoot(
 }
 
 } // namespace
+
+void EditorApp::requestRenameSelectedFile(){
+    if(!session_.isOpen() || selectedFileRelativePath_.empty()){
+        return;
+    }
+    const std::filesystem::path source = session_.root() /
+        std::filesystem::u8path(selectedFileRelativePath_);
+    std::error_code error;
+    if(!std::filesystem::exists(source, error) || error){
+        selectedFileRelativePath_.clear();
+        return;
+    }
+
+    fileRenameSourcePath_ = selectedFileRelativePath_;
+    std::snprintf(
+        fileRenameBuffer_,
+        sizeof(fileRenameBuffer_),
+        "%s",
+        source.filename().u8string().c_str()
+    );
+    modalError_.clear();
+    renameFocusInput_ = true;
+    fileRenamePopupRequested_ = true;
+}
 
 void EditorApp::drawFileBrowserPanel(){
     ImGui::Begin("Files", nullptr, ImGuiWindowFlags_NoCollapse);
@@ -172,9 +215,18 @@ void EditorApp::drawFileBrowserPanel(){
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled(
         "Drag files onto Mesh/Shader/Image path fields or onto Behaviors "
-        "to assign or attach them."
+        "to assign or attach them. F2 renames the selected file or folder."
     );
     ImGui::PopTextWrapPos();
+
+    if(!selectedFileRelativePath_.empty()){
+        std::error_code selectedError;
+        const std::filesystem::path selected =
+            session_.root() / std::filesystem::u8path(selectedFileRelativePath_);
+        if(!std::filesystem::exists(selected, selectedError)){
+            selectedFileRelativePath_.clear();
+        }
+    }
     ImGui::Separator();
 
     ImGui::BeginChild(
@@ -183,10 +235,24 @@ void EditorApp::drawFileBrowserPanel(){
         ImGuiChildFlags_Borders,
         ImGuiWindowFlags_HorizontalScrollbar
     );
-    drawFileTreeRoot(session_.root(), "Assets");
+    drawFileTreeRoot(
+        session_.root(),
+        "Assets",
+        selectedFileRelativePath_
+    );
     ImGui::Separator();
-    drawFileTreeRoot(session_.root(), "Scripts");
+    drawFileTreeRoot(
+        session_.root(),
+        "Scripts",
+        selectedFileRelativePath_
+    );
     ImGui::EndChild();
+
+    if(!selectedFileRelativePath_.empty() &&
+       ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+       ImGui::IsKeyPressed(ImGuiKey_F2, false)){
+        requestRenameSelectedFile();
+    }
 
     ImGui::End();
 }

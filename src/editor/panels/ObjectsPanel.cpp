@@ -114,6 +114,7 @@ void EditorApp::drawObjectNode(int id, std::unordered_set<int>& visited){
         renameCandidateId_ = id;
         std::snprintf(renameBuffer_, sizeof(renameBuffer_), "%s", object.name.c_str());
         modalError_.clear();
+        renameFocusInput_ = true;
         renamePopupRequested_ = true;
     }
 
@@ -424,6 +425,7 @@ void EditorApp::requestRenameSelected(){
             object->name.c_str()
         );
         modalError_.clear();
+        renameFocusInput_ = true;
         renamePopupRequested_ = true;
     }
 }
@@ -624,11 +626,17 @@ void EditorApp::drawObjectsPanel(){
         project.engine.pipes.size() + project.engine.propertyPipes.size() +
             project.engine.pipelineLinks.size()
     );
+    ImGui::TextDisabled("F2: rename selected object.");
     ImGui::TextDisabled("Drag an object onto another object to reparent it.");
     ImGui::TextDisabled(
         "Right-click an object to add a world-compatible child."
     );
     ImGui::TextDisabled("Preview: LMB orbit, RMB look, MMB pan, Wheel zoom, WASD/QE move");
+
+    if(ImGui::IsWindowFocused() &&
+       ImGui::IsKeyPressed(ImGuiKey_F2, false)){
+        requestRenameSelected();
+    }
 
     ImGui::End();
 }
