@@ -7,6 +7,7 @@
 #include "preview/GamePreviewWorld.hpp"
 #include "preview/PreviewWorld.hpp"
 #include "build/BuildJob.hpp"
+#include "Strings.hpp"
 
 #include <engine/Engine.hpp>
 

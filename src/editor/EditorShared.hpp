@@ -2,6 +2,8 @@
 #ifndef EDITOR_EDITOR_SHARED_HPP
 #define EDITOR_EDITOR_SHARED_HPP
 
+#include "Strings.hpp"
+
 #include <imgui.h>
 
 #include <algorithm>
@@ -10,12 +12,20 @@
 
 namespace editor {
 
-inline constexpr const char* kPopupNewProject = "New Project";
-inline constexpr const char* kPopupOpenProject = "Open Project";
-inline constexpr const char* kPopupRename = "Rename Object";
-inline constexpr const char* kPopupRenameFile = "Rename File or Folder";
-inline constexpr const char* kPopupDelete = "Delete Object";
-inline constexpr const char* kPopupDeleteScript = "Delete Script";
+// ImGui window/popup titles are localized, but their IDs must stay stable so
+// docking layouts and popup IDs survive a language switch. ImGui uses the text
+// after "###" as the ID and hides it from the displayed title.
+inline std::string uiTitle(const char* key){
+    return Strings::getString(key) + "###" + key;
+}
+
+// Popup title keys shared by the modal open sites and the modal bodies.
+inline constexpr const char* kPopupNewProject = "engineg.modal.new_project.title";
+inline constexpr const char* kPopupOpenProject = "engineg.modal.open_project.title";
+inline constexpr const char* kPopupRename = "engineg.modal.rename.title";
+inline constexpr const char* kPopupRenameFile = "engineg.modal.rename_file.title";
+inline constexpr const char* kPopupDelete = "engineg.modal.delete.title";
+inline constexpr const char* kPopupDeleteScript = "engineg.modal.delete_script.title";
 inline constexpr const char* kFilePathDragPayload = "ENGINEG_FILE_PATH";
 
 struct FilePathDragPayload {
@@ -73,9 +83,9 @@ inline bool acceptFilePathDrop(
     ImGui::EndDragDropTarget();
     return accepted;
 }
-inline constexpr const char* kPopupDiscard = "Unsaved Changes";
-inline constexpr const char* kPopupMessage = "Message";
-inline constexpr const char* kPopupBuilding = "Building";
+inline constexpr const char* kPopupDiscard = "engineg.modal.discard.title";
+inline constexpr const char* kPopupMessage = "engineg.modal.message.title";
+inline constexpr const char* kPopupBuilding = "engineg.modal.building.title";
 
 inline std::string trimCopy(const std::string& value){
     std::size_t begin = 0;

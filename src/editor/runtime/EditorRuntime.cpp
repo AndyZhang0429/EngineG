@@ -146,7 +146,7 @@ void detachEngineRecursive(BasicObject2D* object){
 
 bool EditorApp::activateGameRuntime(std::string& error){
     if(!session_.isOpen()){
-        error = "No project is open.";
+        error = Strings::getString("engineg.error.no_project_open");
         return false;
     }
     if(runtimeActive_){
@@ -161,19 +161,27 @@ bool EditorApp::activateGameRuntime(std::string& error){
         );
     std::error_code filesystemError;
     if(!fs::is_regular_file(modulePath, filesystemError)){
-        error = "Build finished but runtime module was not produced: " +
-            pathText(modulePath);
+        error = Strings::format(
+            "engineg.runtime.error.module_missing",
+            pathText(modulePath)
+        );
         return false;
     }
 
     const fs::path previousCwd = fs::current_path(filesystemError);
     if(filesystemError){
-        error = "Cannot read current directory: " + filesystemError.message();
+        error = Strings::format(
+            "engineg.runtime.error.cwd_read",
+            filesystemError.message()
+        );
         return false;
     }
     fs::current_path(projectRoot, filesystemError);
     if(filesystemError){
-        error = "Cannot enter project folder: " + filesystemError.message();
+        error = Strings::format(
+            "engineg.runtime.error.cwd_enter",
+            filesystemError.message()
+        );
         return false;
     }
 
@@ -205,7 +213,7 @@ bool EditorApp::activateGameRuntime(std::string& error){
         runtimeLibrary_.unload();
         runtimePreviousCwd_.clear();
         fs::current_path(previousCwd, filesystemError);
-        error = "Runtime module returned no 3D root.";
+        error = Strings::getString("engineg.runtime.error.no_root3d");
         return false;
     }
 
@@ -276,18 +284,23 @@ bool EditorApp::activateGameRuntime(std::string& error){
         startBehaviorsRecursive(runtimeRoot3D_);
         startBehaviorsRecursive(runtimeRoot2D_);
     }catch(const std::exception& exception){
-        return rollback(
-            std::string("Game runtime initialization failed: ") +
+        return rollback(Strings::format(
+            "engineg.runtime.error.init_failed",
             exception.what()
-        );
+        ));
     }catch(...){
-        return rollback("Game runtime initialization failed.");
+        return rollback(Strings::getString(
+            "engineg.runtime.error.init_failed_generic"
+        ));
     }
 
     runtimeActive_ = true;
     gameRunning_ = true;
     gameStopRequested_ = false;
-    setStatus("Running " + session_.project().data.name + " runtime");
+    setStatus(Strings::format(
+        "engineg.runtime.status.running",
+        session_.project().data.name
+    ));
     return true;
 }
 
@@ -306,7 +319,9 @@ void EditorApp::stopGameRuntime(){
     }catch(const std::exception& exception){
         warning = exception.what();
     }catch(...){
-        warning = "Unknown error while destroying runtime behaviors.";
+        warning = Strings::getString(
+            "engineg.runtime.error.destroy_unknown"
+        );
     }
     try{
         destroyBehaviorsRecursive(runtimeRoot2D_);
@@ -361,9 +376,15 @@ void EditorApp::stopGameRuntime(){
     gameStopRequested_ = false;
     gameSignature_ = "<stale>";
     if(!warning.empty()){
-        scheduleMessage("Runtime Stop Warning", warning);
+        scheduleMessage(
+            Strings::getString("engineg.runtime.stop_warning_title"),
+            warning
+        );
     }else if(session_.isOpen()){
-        setStatus("Stopped " + session_.project().data.name + " runtime");
+        setStatus(Strings::format(
+            "engineg.runtime.status.stopped",
+            session_.project().data.name
+        ));
     }
 }
 

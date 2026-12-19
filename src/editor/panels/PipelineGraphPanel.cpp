@@ -66,6 +66,7 @@ struct NodeRow {
     bool input = false;
     bool required = false;
     bool connected = false;
+    bool dynamicSection = false;
     float height = kPropertyRowHeight;
 };
 
@@ -194,10 +195,15 @@ NodeVisual buildNodeVisual(const PipelineNode& node){
     NodeVisual visual;
     visual.node = &node;
 
-    const auto addSection = [&](std::vector<NodeRow>& rows, const std::string& label){
+    const auto addSection = [&](
+        std::vector<NodeRow>& rows,
+        const std::string& label,
+        bool dynamicSection
+    ){
         NodeRow row;
         row.kind = RowKind::Section;
         row.label = label;
+        row.dynamicSection = dynamicSection;
         row.height = kSectionHeight;
         rows.push_back(std::move(row));
     };
@@ -223,11 +229,15 @@ NodeVisual buildNodeVisual(const PipelineNode& node){
         row.required = port.required;
         row.connected = port.connected;
         if(port.dynamic){
-            row.value = port.value.empty() ? "dynamic" : port.value;
+            row.value = port.value.empty()
+                ? Strings::getString("engineg.pipeline.port.dynamic")
+                : port.value;
         }else{
             row.value = port.connected
                 ? port.value
-                : (port.required ? "unconnected" : port.value);
+                : (port.required
+                    ? Strings::getString("engineg.pipeline.port.unconnected")
+                    : port.value);
         }
         row.height = kPortRowHeight;
         rows.push_back(row);
@@ -247,7 +257,11 @@ NodeVisual buildNodeVisual(const PipelineNode& node){
     };
 
     float propertyY = kHeaderHeight;
-    addSection(visual.propertyRows, "PROPERTIES");
+    addSection(
+        visual.propertyRows,
+        Strings::getString("engineg.pipeline.section.properties"),
+        false
+    );
     propertyY += kSectionHeight;
     for(const PipelinePort& port : node.outputs){
         if(!port.dynamic){
@@ -262,7 +276,11 @@ NodeVisual buildNodeVisual(const PipelineNode& node){
     visual.propertyBoxHeight = propertyY + kNodePadding;
 
     float dynamicY = 0.0f;
-    addSection(visual.dynamicRows, "DYNAMIC I/O");
+    addSection(
+        visual.dynamicRows,
+        Strings::getString("engineg.pipeline.section.dynamic_io"),
+        true
+    );
     dynamicY += kSectionHeight;
     for(const PipelinePort& port : node.inputs){
         addPortRow(
@@ -516,23 +534,23 @@ std::string linkLabel(const PipelineLink& link){
             return "B";
         }
         if(link.fromPort == "image1"){
-            return "Image 1";
+            return Strings::getString("engineg.pipeline.link.image_1");
         }
         if(link.fromPort == "image2"){
-            return "Image 2";
+            return Strings::getString("engineg.pipeline.link.image_2");
         }
-        return "image";
+        return Strings::getString("engineg.pipeline.name.image");
     }
     if(link.fromPort == "actualWidth"){
-        return "width (int)";
+        return Strings::getString("engineg.pipeline.link.width_int");
     }
     if(link.fromPort == "actualHeight"){
-        return "height (int)";
+        return Strings::getString("engineg.pipeline.link.height_int");
     }
     if(link.fromPort == "value"){
-        return "value (int)";
+        return Strings::getString("engineg.pipeline.link.value_int");
     }
-    return "int";
+    return Strings::getString("engineg.pipeline.link.int");
 }
 
 ObjectData* findObject(Project& project, int objectId){
@@ -875,7 +893,7 @@ void PipelineGraphPanel::draw(
     const ModifiedCallback& onModified
 ){
     const bool open = ImGui::Begin(
-        "Pipeline",
+        uiTitle("engineg.panel.pipeline.title").c_str(),
         nullptr,
         ImGuiWindowFlags_NoCollapse |
             ImGuiWindowFlags_NoScrollbar |
@@ -887,20 +905,31 @@ void PipelineGraphPanel::draw(
     }
 
     // Toolbar. A disconnect is applied before rebuilding the graph below.
-    if(ImGui::Button("Auto Layout")){
+    if(ImGui::Button(
+           Strings::getString("engineg.pipeline.auto_layout").c_str()
+       )){
         autoLayoutRequested_ = true;
     }
     ImGui::SameLine();
-    if(ImGui::Button("Fit")){
+    if(ImGui::Button(Strings::getString("engineg.pipeline.fit").c_str())){
         fitRequested_ = true;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("Image pipes are dynamic; int pipes feed camera IO.");
+    ImGui::TextDisabled(
+        "%s",
+        Strings::getString("engineg.pipeline.toolbar_hint").c_str()
+    );
     if(selectedPipeId_ > 0 && pipeExists(project, selectedPipeId_)){
         ImGui::SameLine();
-        ImGui::Text("Pipe %d", selectedPipeId_);
+        const std::string pipeLabel = Strings::format(
+            "engineg.pipeline.selected_pipe",
+            selectedPipeId_
+        );
+        ImGui::TextUnformatted(pipeLabel.c_str());
         ImGui::SameLine();
-        if(ImGui::Button("Disconnect")){
+        if(ImGui::Button(
+               Strings::getString("engineg.pipeline.disconnect").c_str()
+           )){
             disconnectPipeById(project, selectedPipeId_);
             selectedPipeId_ = 0;
             onModified();
@@ -909,13 +938,12 @@ void PipelineGraphPanel::draw(
 
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled(
-        "Drag an output to an input of the same type. Select a pipe and press "
-        "Delete, or right-click a pipe, to cut it. Right-click empty space for "
-        "tools. Middle-drag pans; wheel zooms."
+        "%s",
+        Strings::getString("engineg.pipeline.help.connect").c_str()
     );
     ImGui::TextDisabled(
-        "All sockets are pipes (image or int). Properties box: outputs only. "
-        "IO box: inputs on the left, dynamic outputs on the right."
+        "%s",
+        Strings::getString("engineg.pipeline.help.sockets").c_str()
     );
     ImGui::PopTextWrapPos();
     if(!lastActionError_.empty()){
@@ -946,11 +974,18 @@ void PipelineGraphPanel::draw(
                 case PipelineToolKind::Invert:
                 case PipelineToolKind::Split:
                 case PipelineToolKind::Copy:
-                    ImGui::TextDisabled("No parameters.");
+                    ImGui::TextDisabled(
+                        "%s",
+                        Strings::getString(
+                            "engineg.pipeline.tool.no_parameters"
+                        ).c_str()
+                    );
                     break;
                 case PipelineToolKind::Blend:
                     changed = ImGui::SliderFloat(
-                        "Factor",
+                        Strings::getString(
+                            "engineg.pipeline.property.factor"
+                        ).c_str(),
                         &tool->factor,
                         0.0f,
                         1.0f,
@@ -964,7 +999,12 @@ void PipelineGraphPanel::draw(
                         static_cast<float>(tool->color[2]),
                         static_cast<float>(tool->color[3])
                     };
-                    if(ImGui::ColorEdit4("Color", color)){
+                    if(ImGui::ColorEdit4(
+                           Strings::getString(
+                               "engineg.pipeline.property.color"
+                           ).c_str(),
+                           color
+                       )){
                         for(std::size_t index = 0; index < 4; ++index){
                             tool->color[index] = color[index];
                         }
@@ -973,7 +1013,12 @@ void PipelineGraphPanel::draw(
                     break;
                 }
                 case PipelineToolKind::Value:
-                    changed = ImGui::InputInt("Value", &tool->value) || changed;
+                    changed = ImGui::InputInt(
+                        Strings::getString(
+                            "engineg.pipeline.property.value"
+                        ).c_str(),
+                        &tool->value
+                    ) || changed;
                     break;
                 case PipelineToolKind::Image:{
                     char buffer[512]{};
@@ -984,8 +1029,12 @@ void PipelineGraphPanel::draw(
                         tool->image.c_str()
                     );
                     if(ImGui::InputTextWithHint(
-                           "Image Path",
-                           "file under Assets/Images",
+                           Strings::getString(
+                               "engineg.pipeline.tool.image_path"
+                           ).c_str(),
+                           Strings::getString(
+                               "engineg.pipeline.tool.image_hint"
+                           ).c_str(),
                            buffer,
                            sizeof(buffer)
                        )){
@@ -1001,7 +1050,11 @@ void PipelineGraphPanel::draw(
                 }
             }
             ImGui::SameLine();
-            if(ImGui::Button("Delete Node")){
+            if(ImGui::Button(
+                   Strings::getString(
+                       "engineg.pipeline.delete_node"
+                   ).c_str()
+               )){
                 const int removedId = tool->id;
                 if(removeToolNode(project, removedId)){
                     positions_.erase(removedId);
@@ -1043,12 +1096,18 @@ void PipelineGraphPanel::draw(
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextColored(
             ImVec4(0.93f, 0.76f, 0.38f, 1.0f),
-            "%d camera(s) are not shown: add Graphic Pipe Input in the "
-            "Inspector.",
-            hiddenCameras
+            "%s",
+            Strings::format(
+                "engineg.pipeline.hidden_cameras",
+                hiddenCameras
+            ).c_str()
         );
         ImGui::PopTextWrapPos();
-        if(ImGui::Button("Add Graphic Pipe Input to Cameras")){
+        if(ImGui::Button(
+               Strings::getString(
+                   "engineg.pipeline.add_pipe_input_to_cameras"
+               ).c_str()
+           )){
             for(auto& entry : project.objects){
                 ObjectData& object = entry.second;
                 if(object.world == World::ThreeD &&
@@ -1064,18 +1123,26 @@ void PipelineGraphPanel::draw(
 
     if(graph.valid()){
         ImGui::PushTextWrapPos(0.0f);
+        const std::string validText = Strings::format(
+            "engineg.pipeline.graph_valid",
+            graph.nodes.size(),
+            joinTopoOrder(graph)
+        );
         ImGui::TextColored(
             ImVec4(0.48f, 0.80f, 0.56f, 1.0f),
-            "Mapping graph: valid (%zu nodes, dynamic order: %s)",
-            graph.nodes.size(),
-            joinTopoOrder(graph).c_str()
+            "%s",
+            validText.c_str()
         );
         ImGui::PopTextWrapPos();
     }else{
+        const std::string blockedText = Strings::format(
+            "engineg.pipeline.graph_blocked",
+            graph.issues.issues.size()
+        );
         ImGui::TextColored(
             ImVec4(1.0f, 0.45f, 0.45f, 1.0f),
-            "Pipeline blocked: %zu error(s)",
-            graph.issues.issues.size()
+            "%s",
+            blockedText.c_str()
         );
         const float issuesHeight = std::min(
             96.0f,
@@ -1242,9 +1309,9 @@ void PipelineGraphPanel::draw(
     drawList->PopClipRect();
 
     if(graph.nodes.empty()){
-        const std::string message =
-            "No pipeline objects. A camera uses graphicPipeInput and a 2D "
-            "canvas uses the canvas property.";
+        const std::string message = Strings::getString(
+            "engineg.pipeline.empty_graph"
+        );
         const float fontSize = 14.0f;
         const ImVec2 size = ImGui::GetFont()->CalcTextSizeA(
             fontSize,
@@ -1469,42 +1536,84 @@ void PipelineGraphPanel::draw(
             lastActionError_.clear();
             onModified();
         };
-        if(ImGui::BeginMenu("Add tool")){
-            if(ImGui::MenuItem("Invert")){
+        if(ImGui::BeginMenu(
+               Strings::getString(
+                   "engineg.pipeline.context.add_tool"
+               ).c_str()
+           )){
+            if(ImGui::MenuItem(
+                   Strings::getString(
+                       "engineg.pipeline.name.invert"
+                   ).c_str()
+               )){
                 addToolNode(PipelineToolKind::Invert);
             }
-            if(ImGui::MenuItem("Blend")){
+            if(ImGui::MenuItem(
+                   Strings::getString(
+                       "engineg.pipeline.name.blend"
+                   ).c_str()
+               )){
                 addToolNode(PipelineToolKind::Blend);
             }
-            if(ImGui::MenuItem("Split")){
+            if(ImGui::MenuItem(
+                   Strings::getString(
+                       "engineg.pipeline.name.split"
+                   ).c_str()
+               )){
                 addToolNode(PipelineToolKind::Split);
             }
-            if(ImGui::MenuItem("Copy")){
+            if(ImGui::MenuItem(
+                   Strings::getString(
+                       "engineg.pipeline.name.copy"
+                   ).c_str()
+               )){
                 addToolNode(PipelineToolKind::Copy);
             }
             ImGui::EndMenu();
         }
-        if(ImGui::BeginMenu("Add fixed input")){
-            if(ImGui::MenuItem("Color")){
+        if(ImGui::BeginMenu(
+               Strings::getString(
+                   "engineg.pipeline.context.add_fixed_input"
+               ).c_str()
+           )){
+            if(ImGui::MenuItem(
+                   Strings::getString(
+                       "engineg.pipeline.name.color"
+                   ).c_str()
+               )){
                 addToolNode(PipelineToolKind::Color);
             }
-            if(ImGui::MenuItem("Value")){
+            if(ImGui::MenuItem(
+                   Strings::getString(
+                       "engineg.pipeline.name.value"
+                   ).c_str()
+               )){
                 addToolNode(PipelineToolKind::Value);
             }
-            if(ImGui::MenuItem("Image")){
+            if(ImGui::MenuItem(
+                   Strings::getString(
+                       "engineg.pipeline.name.image"
+                   ).c_str()
+               )){
                 addToolNode(PipelineToolKind::Image);
             }
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if(ImGui::MenuItem("Auto Layout")){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.pipeline.auto_layout").c_str()
+           )){
             autoLayoutRequested_ = true;
         }
-        if(ImGui::MenuItem("Fit")){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.pipeline.fit").c_str()
+           )){
             fitRequested_ = true;
         }
         if(ImGui::MenuItem(
-               "Cut selected pipe",
+               Strings::getString(
+                   "engineg.pipeline.context.cut_selected"
+               ).c_str(),
                nullptr,
                false,
                selectedPipeId_ > 0
@@ -1522,8 +1631,9 @@ void PipelineGraphPanel::draw(
            targetNodeId != linkSourceNodeId_ &&
            target->input != linkSourceIsInput_){
             if(target->kind != linkSourceKind_){
-                lastActionError_ =
-                    "Cannot connect: pipe types do not match.";
+                lastActionError_ = Strings::getString(
+                    "engineg.pipeline.error.type_mismatch"
+                );
             }else{
                 const int outputNodeId = linkSourceIsInput_
                     ? targetNodeId
@@ -1549,7 +1659,9 @@ void PipelineGraphPanel::draw(
                     selectedPipeId_ = 0;
                     onModified();
                 }else{
-                    lastActionError_ = "Cannot connect these ports.";
+                    lastActionError_ = Strings::getString(
+                        "engineg.pipeline.error.cannot_connect"
+                    );
                 }
             }
         }
@@ -1807,8 +1919,11 @@ void PipelineGraphPanel::draw(
         );
         const std::string classLine =
             node.category == PipelineNodeCategory::Object
-                ? node.className +
-                    (node.world == World::ThreeD ? "  (3D)" : "  (2D)")
+                ? node.className + "  (" + (
+                    node.world == World::ThreeD
+                        ? Strings::getString("engineg.common.world_3d")
+                        : Strings::getString("engineg.common.world_2d")
+                  ) + ")"
                 : node.className;
         const float classWidth = textWidth(classLine.c_str(), classSize);
         drawText(
@@ -1828,9 +1943,9 @@ void PipelineGraphPanel::draw(
                 const float rowHeight = row.height * zoom_;
                 const float centerY = rowY + rowHeight * 0.5f;
                 if(row.kind == RowKind::Section){
-                    const ImU32 color = row.label == "PROPERTIES"
-                        ? kSectionProperty
-                        : kSectionDynamic;
+                    const ImU32 color = row.dynamicSection
+                        ? kSectionDynamic
+                        : kSectionProperty;
                     const ImVec2 labelMeasure = ImGui::GetFont()->CalcTextSizeA(
                         sectionSize,
                         std::numeric_limits<float>::max(),
@@ -1985,33 +2100,71 @@ void PipelineGraphPanel::draw(
         const PortAnchor* hoveredPort = findPortAt(io.MousePos);
         if(hoveredPort != nullptr){
             if(hoveredPort->dynamic){
-                ImGui::SetTooltip(
-                    "%s\nType: image (dynamic)\n%s",
-                    hoveredPort->input ? "Image input" : "Image output",
+                const std::string tooltip = Strings::format(
+                    "engineg.pipeline.tooltip.dynamic",
                     hoveredPort->input
-                        ? "Drag to an image output to connect."
-                        : "Drag to an image input to connect."
+                        ? Strings::getString(
+                              "engineg.pipeline.tooltip.image_input"
+                          )
+                        : Strings::getString(
+                              "engineg.pipeline.tooltip.image_output"
+                          ),
+                    hoveredPort->input
+                        ? Strings::getString(
+                              "engineg.pipeline.tooltip.drag_to_output"
+                          )
+                        : Strings::getString(
+                              "engineg.pipeline.tooltip.drag_to_input"
+                          )
+                );
+                ImGui::SetTooltip(
+                    "%s",
+                    tooltip.c_str()
                 );
             }else{
-                const char* propertyName = nullptr;
+                std::string propertyName;
                 if(hoveredPort->portId == "targetWidth"){
-                    propertyName = "Target Width";
+                    propertyName = Strings::getString(
+                        "engineg.pipeline.property.target_width"
+                    );
                 }else if(hoveredPort->portId == "targetHeight"){
-                    propertyName = "Target Height";
+                    propertyName = Strings::getString(
+                        "engineg.pipeline.property.target_height"
+                    );
                 }else if(hoveredPort->portId == "actualWidth"){
-                    propertyName = "Actual Width";
+                    propertyName = Strings::getString(
+                        "engineg.pipeline.property.actual_width"
+                    );
                 }else if(hoveredPort->portId == "actualHeight"){
-                    propertyName = "Actual Height";
+                    propertyName = Strings::getString(
+                        "engineg.pipeline.property.actual_height"
+                    );
                 }else{
-                    propertyName = "Value";
+                    propertyName = Strings::getString(
+                        "engineg.pipeline.property.value"
+                    );
                 }
-                ImGui::SetTooltip(
-                    "%s %s\nType: int\n%s",
+                const std::string tooltip = Strings::format(
+                    "engineg.pipeline.tooltip.integer",
                     propertyName,
-                    hoveredPort->input ? "input" : "property output",
                     hoveredPort->input
-                        ? "Connect a matching property output to this IO input."
-                        : "Connect to a camera IO input of the same type."
+                        ? Strings::getString(
+                              "engineg.pipeline.tooltip.input"
+                          )
+                        : Strings::getString(
+                              "engineg.pipeline.tooltip.property_output"
+                          ),
+                    hoveredPort->input
+                        ? Strings::getString(
+                              "engineg.pipeline.tooltip.connect_property"
+                          )
+                        : Strings::getString(
+                              "engineg.pipeline.tooltip.connect_camera"
+                          )
+                );
+                ImGui::SetTooltip(
+                    "%s",
+                    tooltip.c_str()
                 );
             }
         }

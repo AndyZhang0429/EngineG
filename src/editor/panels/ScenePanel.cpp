@@ -1055,7 +1055,7 @@ void EditorApp::drawScenePanel(){
 
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     const bool open = ImGui::Begin(
-        "Scene",
+        uiTitle("engineg.panel.scene.title").c_str(),
         nullptr,
         ImGuiWindowFlags_NoCollapse |
             ImGuiWindowFlags_NoBackground |
@@ -1095,13 +1095,29 @@ void EditorApp::drawScenePanel(){
             }
         };
 
-        toolButton("View", TransformTool::View, 52.0f);
+        toolButton(
+            Strings::getString("engineg.scene.tool.view").c_str(),
+            TransformTool::View,
+            52.0f
+        );
         ImGui::SameLine();
-        toolButton("Move", TransformTool::Move, 52.0f);
+        toolButton(
+            Strings::getString("engineg.scene.tool.move").c_str(),
+            TransformTool::Move,
+            52.0f
+        );
         ImGui::SameLine();
-        toolButton("Rotate", TransformTool::Rotate, 62.0f);
+        toolButton(
+            Strings::getString("engineg.scene.tool.rotate").c_str(),
+            TransformTool::Rotate,
+            62.0f
+        );
         ImGui::SameLine();
-        toolButton("Scale", TransformTool::Scale, 52.0f);
+        toolButton(
+            Strings::getString("engineg.scene.tool.scale").c_str(),
+            TransformTool::Scale,
+            52.0f
+        );
 
         const ImVec2 contentPosition = ImGui::GetCursorScreenPos();
         const ImVec2 contentSize = ImGui::GetContentRegionAvail();
@@ -1144,7 +1160,7 @@ void EditorApp::drawScenePanel(){
         drawList->AddText(
             ImVec2(contentPosition.x + 10.0f, contentPosition.y + 8.0f),
             IM_COL32(210, 220, 235, 170),
-            "Scene  |  LMB drag: orbit camera   gizmo: axis / plane / uniform   RMB look  MMB pan  Wheel zoom  WASD/QE move"
+            Strings::getString("engineg.scene.overlay_hint").c_str()
         );
 
         // Unity-style scene markers for project cameras and lights. They are

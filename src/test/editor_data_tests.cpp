@@ -5,8 +5,11 @@
 #include <editor/project/ProjectJson.hpp>
 #include <editor/project/ProjectSession.hpp>
 #include <editor/project/ProjectValidation.hpp>
+#include <editor/Strings.hpp>
 
 #include <platform/EngineGPlatform.hpp>
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -15,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -1170,9 +1174,81 @@ void testGamePackaging(){
     fs::remove_all(root, filesystemError);
 }
 
+void testStrings(){
+    const fs::path catalogDirectory =
+        fs::path(ENGINEG_SOURCE_DIR) / "assets" / "json";
+    const nlohmann::json english = nlohmann::json::parse(
+        readText(catalogDirectory / "strings_en.json")
+    );
+    const nlohmann::json chinese = nlohmann::json::parse(
+        readText(catalogDirectory / "strings_zh_cn.json")
+    );
+    CHECK(english["format"] == "engineg.strings");
+    CHECK(chinese["format"] == "engineg.strings");
+    CHECK(english["version"] == 1);
+    CHECK(chinese["version"] == 1);
+    const nlohmann::json& englishStrings = english["strings"];
+    const nlohmann::json& chineseStrings = chinese["strings"];
+    CHECK(englishStrings.size() == chineseStrings.size());
+    const std::regex specifier("%[-+ #0-9.]*[A-Za-z]");
+    for(const auto& entry : englishStrings.items()){
+        CHECK(chineseStrings.contains(entry.key()));
+        if(!chineseStrings.contains(entry.key()) ||
+           !entry.value().is_string() ||
+           !chineseStrings[entry.key()].is_string()){
+            continue;
+        }
+        const std::string& en = entry.value().get_ref<const std::string&>();
+        const std::string& zh =
+            chineseStrings[entry.key()].get_ref<const std::string&>();
+        CHECK(!en.empty());
+        CHECK(!zh.empty());
+        std::vector<std::string> enSpecifiers;
+        std::vector<std::string> zhSpecifiers;
+        for(std::sregex_iterator it(en.begin(), en.end(), specifier), end;
+            it != end;
+            ++it){
+            enSpecifiers.push_back(it->str());
+        }
+        for(std::sregex_iterator it(zh.begin(), zh.end(), specifier), end;
+            it != end;
+            ++it){
+            zhSpecifiers.push_back(it->str());
+        }
+        CHECK(enSpecifiers == zhSpecifiers);
+    }
+
+    Strings::Language parsed = Strings::Language::English;
+    CHECK(Strings::tryLanguageFromCode("zh_CN", parsed));
+    CHECK(parsed == Strings::Language::Chinese);
+    CHECK(Strings::tryLanguageFromCode("en-US", parsed));
+    CHECK(parsed == Strings::Language::English);
+    CHECK(!Strings::tryLanguageFromCode("fr", parsed));
+    CHECK(
+        std::string(Strings::languageCode(Strings::Language::Chinese)) ==
+        "zh-CN"
+    );
+
+    Strings::setLanguage(Strings::Language::English, false);
+    CHECK(Strings::getString("engineg.preferences.title") == "Preferences");
+    CHECK(Strings::getString("engineg.language.chinese") == "简体中文");
+    CHECK(Strings::format("engineg.editor.window_title_project", "Demo") ==
+          "EngineG Editor - Demo");
+    CHECK(Strings::getString("engineg.missing.key") == "engineg.missing.key");
+
+    Strings::setLanguage(Strings::Language::Chinese, false);
+    CHECK(Strings::getString("engineg.preferences.title") == "首选项");
+    CHECK(Strings::getString("engineg.language.english") == "English");
+    CHECK(Strings::format("engineg.editor.window_title_project", "Demo") ==
+          "EngineG 编辑器 - Demo");
+    Strings::setLanguage(Strings::Language::English, false);
+}
+
 } // namespace
 
 int main(){
+    // Diagnostics asserted below use the English catalog.
+    Strings::setLanguage(Strings::Language::English, false);
     testCreateOpenAndReopen();
     testSaveRoundTrip();
     testValidationWarnings();
@@ -1184,6 +1260,7 @@ int main(){
     testCodeGeneratorBasics();
     testSkyboxData();
     testGamePackaging();
+    testStrings();
 
     if(failureCount != 0){
         std::fprintf(stderr, "editor_data_tests: %d check(s) failed\n", failureCount);

@@ -58,13 +58,13 @@ void EditorApp::drawObjectNode(int id, std::unordered_set<int>& visited){
 
     std::string label = object.name;
     if(isRootObject(id)){
-        label += " (root)";
+        label += Strings::getString("engineg.objects.label.root_suffix");
     }
     if(object.props.camera.has_value()){
-        label += "  [Camera]";
+        label += Strings::getString("engineg.objects.label.camera_suffix");
     }
     if(object.props.light.has_value()){
-        label += "  [Light]";
+        label += Strings::getString("engineg.objects.label.light_suffix");
     }
 
     const bool open = ImGui::TreeNodeEx(
@@ -103,7 +103,7 @@ void EditorApp::drawObjectNode(int id, std::unordered_set<int>& visited){
     }
     if(ImGui::IsItemHovered()){
         ImGui::SetTooltip(
-            "ID %d\nClass: %s\nWorld: %s",
+            Strings::getString("engineg.objects.tooltip").c_str(),
             id,
             object.className.c_str(),
             worldName(object.world)
@@ -176,8 +176,11 @@ void EditorApp::addObjectFromPreset(){
         world == World::ThreeD ? project.engine.world3D : project.engine.ui2D;
     if(project.findObject(worldRoot) == nullptr){
         scheduleMessage(
-            "Cannot Add Object",
-            std::string("The ") + worldName(world) + " root object is missing."
+            Strings::getString("engineg.objects.error.cannot_add_title"),
+            Strings::format(
+                "engineg.objects.error.root_missing",
+                worldName(world)
+            )
         );
         return;
     }
@@ -256,7 +259,7 @@ void EditorApp::addObjectFromPreset(){
         parent->children.push_back(added.id);
     }
     markStructureModified();
-    setStatus("Added " + added.className);
+    setStatus(Strings::format("engineg.status.added_object", added.className));
 }
 
 int EditorApp::duplicateSubtree(int sourceId, int parentId){
@@ -271,7 +274,7 @@ int EditorApp::duplicateSubtree(int sourceId, int parentId){
     copy.id = 0;
     copy.parent = parentId;
     copy.children.clear();
-    copy.name += " Copy";
+    copy.name += Strings::getString("engineg.objects.copy_suffix");
     copy.className = uniqueClassName(source.className + "Copy");
     if(copy.props.graphicPipeInput.has_value()){
         copy.props.graphicPipeInput->pipe = 0;
@@ -325,7 +328,7 @@ void EditorApp::duplicateSelectedObject(){
 
     selectedObjectId_ = newId;
     markStructureModified();
-    setStatus("Duplicated object");
+    setStatus(Strings::getString("engineg.status.duplicated_object"));
 }
 
 bool EditorApp::reparentObject(int sourceId, int newParentId){
@@ -373,7 +376,7 @@ bool EditorApp::reparentObject(int sourceId, int newParentId){
     newParent->children.push_back(sourceId);
     source->parent = newParentId;
     markStructureModified();
-    setStatus("Moved object under " + newParent->name);
+    setStatus(Strings::format("engineg.status.moved_object", newParent->name));
     return true;
 }
 
@@ -445,19 +448,23 @@ void EditorApp::performRename(){
         ? session_.project().findObject(renameCandidateId_)
         : nullptr;
     if(object == nullptr){
-        modalError_ = "The selected object no longer exists.";
+        modalError_ = Strings::getString(
+            "engineg.objects.error.object_missing"
+        );
         return;
     }
 
     const std::string name = trimCopy(renameBuffer_);
     if(name.empty()){
-        modalError_ = "Name must not be empty.";
+        modalError_ = Strings::getString(
+            "engineg.objects.error.name_empty"
+        );
         return;
     }
 
     object->name = name;
     markObjectModified(object->id);
-    setStatus("Renamed object");
+    setStatus(Strings::getString("engineg.status.renamed_object"));
     ImGui::CloseCurrentPopup();
 }
 
@@ -479,12 +486,16 @@ void EditorApp::performDelete(){
         ensureSelection();
     }
     markStructureModified();
-    setStatus("Deleted object and its descendants");
+    setStatus(Strings::getString("engineg.status.deleted_object"));
     ImGui::CloseCurrentPopup();
 }
 
 void EditorApp::drawObjectsPanel(){
-    ImGui::Begin("Objects", nullptr, ImGuiWindowFlags_NoCollapse);
+    ImGui::Begin(
+        uiTitle("engineg.panel.objects.title").c_str(),
+        nullptr,
+        ImGuiWindowFlags_NoCollapse
+    );
 
     if(!session_.isOpen()){
         ImGui::End();
@@ -499,23 +510,23 @@ void EditorApp::drawObjectsPanel(){
         selected != nullptr && !isRootObject(selected->id);
 
     ImGui::BeginDisabled(!canRename);
-    if(ImGui::Button("Rename")){
+    if(ImGui::Button(Strings::getString("engineg.common.rename").c_str())){
         requestRenameSelected();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!canDeleteOrDuplicate);
-    if(ImGui::Button("Duplicate")){
+    if(ImGui::Button(Strings::getString("engineg.common.duplicate").c_str())){
         duplicateSelectedObject();
     }
     ImGui::SameLine();
-    if(ImGui::Button("Delete")){
+    if(ImGui::Button(Strings::getString("engineg.common.delete").c_str())){
         requestDeleteSelected();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!canRename);
-    if(ImGui::Button("Deselect")){
+    if(ImGui::Button(Strings::getString("engineg.objects.deselect").c_str())){
         selectedObjectId_ = 0;
     }
     ImGui::EndDisabled();
@@ -524,18 +535,28 @@ void EditorApp::drawObjectsPanel(){
 
     std::unordered_set<int> visited;
 
-    ImGui::SeparatorText("3D");
+    ImGui::SeparatorText(
+        Strings::getString("engineg.common.world_3d").c_str()
+    );
     if(project.findObject(project.engine.world3D) != nullptr){
         drawObjectNode(project.engine.world3D, visited);
     }else{
-        ImGui::TextDisabled("3D root object is missing.");
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.objects.error.root3d_missing").c_str()
+        );
     }
 
-    ImGui::SeparatorText("2D");
+    ImGui::SeparatorText(
+        Strings::getString("engineg.common.world_2d").c_str()
+    );
     if(project.findObject(project.engine.ui2D) != nullptr){
         drawObjectNode(project.engine.ui2D, visited);
     }else{
-        ImGui::TextDisabled("2D root object is missing.");
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.objects.error.root2d_missing").c_str()
+        );
     }
 
     if(objectContextPending_){
@@ -551,40 +572,72 @@ void EditorApp::drawObjectsPanel(){
             const World targetWorld = target->world;
             ImGui::TextDisabled("%s", target->name.c_str());
             ImGui::Separator();
-            if(ImGui::BeginMenu("Add Child")){
+            if(ImGui::BeginMenu(
+                   Strings::getString(
+                       "engineg.objects.context.add_child"
+                   ).c_str()
+               )){
                 if(targetWorld == World::ThreeD){
-                    if(ImGui::MenuItem("Empty")){
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.objects.preset.empty"
+                           ).c_str()
+                       )){
                         newObjectPreset_ = PresetEmpty;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }
-                    if(ImGui::MenuItem("Mesh")){
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.property.mesh"
+                           ).c_str()
+                       )){
                         newObjectPreset_ = PresetMesh;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }
-                    if(ImGui::MenuItem("Camera")){
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.property.camera"
+                           ).c_str()
+                       )){
                         newObjectPreset_ = PresetCamera;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }
-                    if(ImGui::MenuItem("Light")){
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.property.light"
+                           ).c_str()
+                       )){
                         newObjectPreset_ = PresetLight;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }
                 }else{
-                    if(ImGui::MenuItem("Empty")){
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.objects.preset.empty"
+                           ).c_str()
+                       )){
                         newObjectPreset_ = PresetEmpty;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }
-                    if(ImGui::MenuItem("Rect")){
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.property.rect"
+                           ).c_str()
+                       )){
                         newObjectPreset_ = PresetRect;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }
-                    if(ImGui::MenuItem("Canvas")){
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.property.canvas"
+                           ).c_str()
+                       )){
                         newObjectPreset_ = PresetCanvas;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
@@ -593,12 +646,16 @@ void EditorApp::drawObjectsPanel(){
                 ImGui::EndMenu();
             }
             ImGui::Separator();
-            if(ImGui::MenuItem("Rename")){
+            if(ImGui::MenuItem(
+                   Strings::getString("engineg.common.rename").c_str()
+               )){
                 selectedObjectId_ = targetId;
                 requestRenameSelected();
             }
             if(ImGui::MenuItem(
-                   "Duplicate",
+                   Strings::getString(
+                       "engineg.common.duplicate"
+                   ).c_str(),
                    nullptr,
                    false,
                    !isRootObject(targetId)
@@ -607,7 +664,7 @@ void EditorApp::drawObjectsPanel(){
                 duplicateSelectedObject();
             }
             if(ImGui::MenuItem(
-                   "Delete",
+                   Strings::getString("engineg.common.delete").c_str(),
                    nullptr,
                    false,
                    !isRootObject(targetId)
@@ -621,17 +678,27 @@ void EditorApp::drawObjectsPanel(){
 
     ImGui::Separator();
     ImGui::TextDisabled(
-        "Objects: %zu  Pipes: %zu",
+        Strings::getString("engineg.project.objects_pipes").c_str(),
         project.objects.size(),
         project.engine.pipes.size() + project.engine.propertyPipes.size() +
             project.engine.pipelineLinks.size()
     );
-    ImGui::TextDisabled("F2: rename selected object.");
-    ImGui::TextDisabled("Drag an object onto another object to reparent it.");
     ImGui::TextDisabled(
-        "Right-click an object to add a world-compatible child."
+        "%s",
+        Strings::getString("engineg.objects.hint.rename_f2").c_str()
     );
-    ImGui::TextDisabled("Preview: LMB orbit, RMB look, MMB pan, Wheel zoom, WASD/QE move");
+    ImGui::TextDisabled(
+        "%s",
+        Strings::getString("engineg.objects.hint.reparent").c_str()
+    );
+    ImGui::TextDisabled(
+        "%s",
+        Strings::getString("engineg.objects.hint.context_child").c_str()
+    );
+    ImGui::TextDisabled(
+        "%s",
+        Strings::getString("engineg.objects.hint.preview_controls").c_str()
+    );
 
     if(ImGui::IsWindowFocused() &&
        ImGui::IsKeyPressed(ImGuiKey_F2, false)){

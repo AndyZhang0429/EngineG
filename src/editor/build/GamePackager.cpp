@@ -1,4 +1,5 @@
 #include "editor/build/GamePackager.hpp"
+#include "editor/Strings.hpp"
 
 #include <platform/EngineGPlatform.hpp>
 
@@ -120,9 +121,12 @@ bool copyRegularFile(
         filesystemError
     );
     if(filesystemError){
-        error = "Cannot copy " + source.generic_string() +
-            " to " + target.generic_string() + ": " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.package.error.cannot_copy",
+            source.generic_string(),
+            target.generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
     return true;
@@ -136,9 +140,11 @@ bool copyDirectoryContents(
     std::error_code filesystemError;
     fs::create_directories(destination, filesystemError);
     if(filesystemError){
-        error = "Cannot create directory " +
-            destination.generic_string() + ": " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.package.error.cannot_create_directory",
+            destination.generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
 
@@ -148,15 +154,21 @@ bool copyDirectoryContents(
     );
     const fs::recursive_directory_iterator end;
     if(filesystemError){
-        error = "Cannot read directory " + source.generic_string() +
-            ": " + filesystemError.message();
+        error = Strings::format(
+            "engineg.package.error.cannot_read_directory",
+            source.generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
 
     for(; iterator != end; iterator.increment(filesystemError)){
         if(filesystemError){
-            error = "Cannot read " + source.generic_string() +
-                ": " + filesystemError.message();
+            error = Strings::format(
+                "engineg.package.error.cannot_read",
+                source.generic_string(),
+                filesystemError.message()
+            );
             return false;
         }
 
@@ -167,23 +179,31 @@ bool copyDirectoryContents(
             filesystemError
         );
         if(filesystemError){
-            error = "Cannot resolve " + entry.path().generic_string() +
-                ": " + filesystemError.message();
+            error = Strings::format(
+                "engineg.package.error.cannot_resolve",
+                entry.path().generic_string(),
+                filesystemError.message()
+            );
             return false;
         }
         const fs::path target = destination / relative;
 
         if(entry.is_directory(filesystemError)){
             if(filesystemError){
-                error = "Cannot inspect " + entry.path().generic_string() +
-                    ": " + filesystemError.message();
+                error = Strings::format(
+                    "engineg.package.error.cannot_inspect",
+                    entry.path().generic_string(),
+                    filesystemError.message()
+                );
                 return false;
             }
             fs::create_directories(target, filesystemError);
             if(filesystemError){
-                error = "Cannot create directory " +
-                    target.generic_string() + ": " +
-                    filesystemError.message();
+                error = Strings::format(
+                    "engineg.package.error.cannot_create_directory",
+                    target.generic_string(),
+                    filesystemError.message()
+                );
                 return false;
             }
             continue;
@@ -191,8 +211,11 @@ bool copyDirectoryContents(
 
         if(!entry.is_regular_file(filesystemError)){
             if(filesystemError){
-                error = "Cannot inspect " + entry.path().generic_string() +
-                    ": " + filesystemError.message();
+                error = Strings::format(
+                    "engineg.package.error.cannot_inspect",
+                    entry.path().generic_string(),
+                    filesystemError.message()
+                );
                 return false;
             }
             continue;
@@ -200,9 +223,11 @@ bool copyDirectoryContents(
 
         fs::create_directories(target.parent_path(), filesystemError);
         if(filesystemError){
-            error = "Cannot create directory " +
-                target.parent_path().generic_string() + ": " +
-                filesystemError.message();
+            error = Strings::format(
+                "engineg.package.error.cannot_create_directory",
+                target.parent_path().generic_string(),
+                filesystemError.message()
+            );
             return false;
         }
         fs::copy_file(
@@ -212,9 +237,12 @@ bool copyDirectoryContents(
             filesystemError
         );
         if(filesystemError){
-            error = "Cannot copy " + entry.path().generic_string() +
-                " to " + target.generic_string() + ": " +
-                filesystemError.message();
+            error = Strings::format(
+                "engineg.package.error.cannot_copy",
+                entry.path().generic_string(),
+                target.generic_string(),
+                filesystemError.message()
+            );
             return false;
         }
     }
@@ -234,8 +262,10 @@ bool validateGamePackageDestination(
 
     if(!fs::is_directory(destination, filesystemError) ||
        filesystemError){
-        error = "Package destination does not exist or is not a folder: " +
-            destination.generic_string();
+        error = Strings::format(
+            "engineg.package.error.destination_missing",
+            destination.generic_string()
+        );
         return false;
     }
 
@@ -244,9 +274,11 @@ bool validateGamePackageDestination(
         filesystemError
     );
     if(filesystemError){
-        error = "Cannot resolve project folder " +
-            projectRoot.generic_string() + ": " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.package.error.resolve_project",
+            projectRoot.generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
     const fs::path normalizedDestination = fs::weakly_canonical(
@@ -254,31 +286,41 @@ bool validateGamePackageDestination(
         filesystemError
     );
     if(filesystemError){
-        error = "Cannot resolve package destination " +
-            destination.generic_string() + ": " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.package.error.resolve_destination",
+            destination.generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
 
     if(pathStartsWith(normalizedDestination, normalizedProject)){
-        error = "Package destination must be outside the project folder.";
+        error = Strings::getString(
+            "engineg.package.error.destination_inside_project"
+        );
         return false;
     }
 
     if(!fs::is_empty(normalizedDestination, filesystemError)){
         if(filesystemError){
-            error = "Cannot inspect package destination " +
-                destination.generic_string() + ": " +
-                filesystemError.message();
+            error = Strings::format(
+                "engineg.package.error.inspect_destination",
+                destination.generic_string(),
+                filesystemError.message()
+            );
         }else{
-            error = "Package destination must be empty.";
+            error = Strings::getString(
+                "engineg.package.error.destination_not_empty"
+            );
         }
         return false;
     }
     if(filesystemError){
-        error = "Cannot inspect package destination " +
-            destination.generic_string() + ": " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.package.error.inspect_destination",
+            destination.generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
 
@@ -309,16 +351,20 @@ bool packageGameBinary(
         engineg::platform::executableFileName(projectTarget);
     if(!fs::is_regular_file(sourceExecutable, filesystemError) ||
        filesystemError){
-        error = "Game executable was not produced: " +
-            sourceExecutable.generic_string();
+        error = Strings::format(
+            "engineg.package.error.executable_missing",
+            sourceExecutable.generic_string()
+        );
         return false;
     }
 
     const fs::path sourceAssets = projectRoot / "Assets";
     if(!fs::is_directory(sourceAssets, filesystemError) ||
        filesystemError){
-        error = "Project Assets folder does not exist: " +
-            sourceAssets.generic_string();
+        error = Strings::format(
+            "engineg.package.error.assets_missing",
+            sourceAssets.generic_string()
+        );
         return false;
     }
 
@@ -326,25 +372,31 @@ bool packageGameBinary(
     fs::directory_iterator binIterator(sourceBin, filesystemError);
     const fs::directory_iterator binEnd;
     if(filesystemError){
-        error = "Cannot read project Bin folder " +
-            sourceBin.generic_string() + ": " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.package.error.read_bin",
+            sourceBin.generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
     for(; binIterator != binEnd;
         binIterator.increment(filesystemError)){
         if(filesystemError){
-            error = "Cannot read project Bin folder " +
-                sourceBin.generic_string() + ": " +
-                filesystemError.message();
+            error = Strings::format(
+                "engineg.package.error.read_bin",
+                sourceBin.generic_string(),
+                filesystemError.message()
+            );
             return false;
         }
         if(!binIterator->is_regular_file(filesystemError) ||
            filesystemError){
             if(filesystemError){
-                error = "Cannot inspect " +
-                    binIterator->path().generic_string() + ": " +
-                    filesystemError.message();
+                error = Strings::format(
+                    "engineg.package.error.cannot_inspect",
+                    binIterator->path().generic_string(),
+                    filesystemError.message()
+                );
                 return false;
             }
             continue;

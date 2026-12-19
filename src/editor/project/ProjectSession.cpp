@@ -1,6 +1,7 @@
 #include "ProjectSession.hpp"
 
 #include "ProjectJson.hpp"
+#include "editor/Strings.hpp"
 
 #include <platform/EngineGPlatform.hpp>
 
@@ -37,14 +38,20 @@ bool readTextFile(
 ){
     std::ifstream stream(path, std::ios::binary);
     if(!stream){
-        error = "Cannot open " + pathText(path);
+        error = Strings::format(
+            "engineg.project_session.error.cannot_open_file",
+            pathText(path)
+        );
         return false;
     }
 
     std::ostringstream buffer;
     buffer << stream.rdbuf();
     if(stream.bad()){
-        error = "Cannot read " + pathText(path);
+        error = Strings::format(
+            "engineg.project_session.error.cannot_read_file",
+            pathText(path)
+        );
         return false;
     }
     text = buffer.str();
@@ -60,8 +67,11 @@ bool writeTextFileAtomic(
     if(!path.parent_path().empty()){
         std::filesystem::create_directories(path.parent_path(), filesystemError);
         if(filesystemError){
-            error = "Cannot create directory " + pathText(path.parent_path())
-                + ": " + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_create_directory",
+                pathText(path.parent_path()),
+                filesystemError.message()
+            );
             return false;
         }
     }
@@ -75,7 +85,10 @@ bool writeTextFileAtomic(
             std::ios::binary | std::ios::trunc
         );
         if(!stream){
-            error = "Cannot open " + pathText(temporary) + " for writing";
+            error = Strings::format(
+                "engineg.project_session.error.cannot_open_for_writing",
+                pathText(temporary)
+            );
             return false;
         }
 
@@ -84,7 +97,10 @@ bool writeTextFileAtomic(
         if(!stream.good()){
             stream.close();
             std::filesystem::remove(temporary, filesystemError);
-            error = "Cannot write " + pathText(temporary);
+            error = Strings::format(
+                "engineg.project_session.error.cannot_write_file",
+                pathText(temporary)
+            );
             return false;
         }
     }
@@ -165,8 +181,11 @@ bool createTemplateDirectories(
         std::error_code filesystemError;
         std::filesystem::create_directories(root / directory, filesystemError);
         if(filesystemError){
-            error = "Cannot create " + pathText(root / directory) + ": "
-                + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_create_path",
+                pathText(root / directory),
+                filesystemError.message()
+            );
             return false;
         }
     }
@@ -184,7 +203,10 @@ bool copyShaderTemplates(
 
     std::error_code filesystemError;
     if(!std::filesystem::is_directory(templateDir, filesystemError)){
-        error = "Shader template directory does not exist: " + pathText(templateDir);
+        error = Strings::format(
+            "engineg.project_session.error.shader_template_missing",
+            pathText(templateDir)
+        );
         return false;
     }
 
@@ -192,15 +214,21 @@ bool copyShaderTemplates(
     std::filesystem::directory_iterator iterator(templateDir, filesystemError);
     const std::filesystem::directory_iterator end;
     if(filesystemError){
-        error = "Cannot list shader templates in " + pathText(templateDir) + ": "
-            + filesystemError.message();
+        error = Strings::format(
+            "engineg.project_session.error.cannot_list_shader_templates",
+            pathText(templateDir),
+            filesystemError.message()
+        );
         return false;
     }
 
     for(; iterator != end; iterator.increment(filesystemError)){
         if(filesystemError){
-            error = "Cannot list shader templates in " + pathText(templateDir) + ": "
-                + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_list_shader_templates",
+                pathText(templateDir),
+                filesystemError.message()
+            );
             return false;
         }
         if(!iterator->is_regular_file(filesystemError)){
@@ -217,8 +245,11 @@ bool copyShaderTemplates(
             filesystemError
         );
         if(filesystemError){
-            error = "Cannot copy shader template " + pathText(iterator->path())
-                + ": " + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_copy_shader_template",
+                pathText(iterator->path()),
+                filesystemError.message()
+            );
             return false;
         }
     }
@@ -237,16 +268,22 @@ bool loadObjectDirectory(
     std::filesystem::directory_iterator iterator(objectsDir, filesystemError);
     const std::filesystem::directory_iterator end;
     if(filesystemError){
-        error = "Cannot list " + pathText(objectsDir) + ": "
-            + filesystemError.message();
+        error = Strings::format(
+            "engineg.project_session.error.cannot_list_directory",
+            pathText(objectsDir),
+            filesystemError.message()
+        );
         return false;
     }
 
     bool fatal = false;
     for(; iterator != end; iterator.increment(filesystemError)){
         if(filesystemError){
-            error = "Cannot list " + pathText(objectsDir) + ": "
-                + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_list_directory",
+                pathText(objectsDir),
+                filesystemError.message()
+            );
             return false;
         }
         if(!iterator->is_regular_file(filesystemError)){
@@ -266,7 +303,9 @@ bool loadObjectDirectory(
         if(!isNumericObjectFilename(filename, fileId)){
             issues.addError(
                 "Objects/" + filename,
-                "object file name must be <id>.json with a positive id"
+                Strings::getString(
+                    "engineg.project_session.error.object_file_name_invalid"
+                )
             );
             fatal = true;
             continue;
@@ -288,8 +327,11 @@ bool loadObjectDirectory(
         if(object.id != fileId){
             issues.addError(
                 location,
-                "id: field " + std::to_string(object.id)
-                    + " does not match file name " + filename
+                Strings::format(
+                    "engineg.project_session.error.object_id_mismatch",
+                    object.id,
+                    filename
+                )
             );
             fatal = true;
             continue;
@@ -297,7 +339,10 @@ bool loadObjectDirectory(
         if(project.objects.count(object.id) != 0){
             issues.addError(
                 location,
-                "id: duplicate object id " + std::to_string(object.id)
+                Strings::format(
+                    "engineg.project_session.error.duplicate_object_id",
+                    object.id
+                )
             );
             fatal = true;
             continue;
@@ -323,43 +368,63 @@ bool ProjectSession::create(
 
     const ValidationResult initialValidation = validateProject(newProject, normalized);
     if(initialValidation.hasErrors()){
-        error = "Project settings are invalid:\n" + initialValidation.summary();
+        error = Strings::format(
+            "engineg.project_session.error.project_settings_invalid",
+            initialValidation.summary()
+        );
         return false;
     }
 
     std::error_code filesystemError;
     if(!options.shaderTemplateDir.empty() &&
        !std::filesystem::is_directory(options.shaderTemplateDir, filesystemError)){
-        error = "Shader template directory does not exist: "
-            + pathText(options.shaderTemplateDir);
+        error = Strings::format(
+            "engineg.project_session.error.shader_template_missing",
+            pathText(options.shaderTemplateDir)
+        );
         return false;
     }
 
     if(std::filesystem::exists(normalized, filesystemError)){
         if(filesystemError){
-            error = "Cannot inspect " + pathText(normalized) + ": "
-                + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_inspect",
+                pathText(normalized),
+                filesystemError.message()
+            );
             return false;
         }
         if(!std::filesystem::is_directory(normalized, filesystemError)){
-            error = "Project path is not a directory: " + pathText(normalized);
+            error = Strings::format(
+                "engineg.project_session.error.project_path_not_directory",
+                pathText(normalized)
+            );
             return false;
         }
         const bool empty = std::filesystem::is_empty(normalized, filesystemError);
         if(filesystemError){
-            error = "Cannot inspect " + pathText(normalized) + ": "
-                + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_inspect",
+                pathText(normalized),
+                filesystemError.message()
+            );
             return false;
         }
         if(!empty){
-            error = "Project directory is not empty: " + pathText(normalized);
+            error = Strings::format(
+                "engineg.project_session.error.project_directory_not_empty",
+                pathText(normalized)
+            );
             return false;
         }
     }else{
         std::filesystem::create_directories(normalized, filesystemError);
         if(filesystemError){
-            error = "Cannot create " + pathText(normalized) + ": "
-                + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_create_path",
+                pathText(normalized),
+                filesystemError.message()
+            );
             return false;
         }
     }
@@ -430,11 +495,17 @@ bool ProjectSession::open(
     const std::filesystem::path enginePath = normalized / "Objects" / "engine.json";
 
     if(!std::filesystem::is_regular_file(dataPath, filesystemError)){
-        error = "Project is missing data.json: " + pathText(normalized);
+        error = Strings::format(
+            "engineg.project_session.error.missing_data_json",
+            pathText(normalized)
+        );
         return false;
     }
     if(!std::filesystem::is_regular_file(enginePath, filesystemError)){
-        error = "Project is missing Objects/engine.json: " + pathText(normalized);
+        error = Strings::format(
+            "engineg.project_session.error.missing_engine_json",
+            pathText(normalized)
+        );
         return false;
     }
 
@@ -466,7 +537,10 @@ bool ProjectSession::open(
     }
 
     if(fatal){
-        error = "Failed to load project:\n" + loadIssues.summary();
+        error = Strings::format(
+            "engineg.project_session.error.failed_to_load",
+            loadIssues.summary()
+        );
         return false;
     }
 
@@ -491,15 +565,19 @@ bool ProjectSession::open(
 bool ProjectSession::save(std::string& error){
     error.clear();
     if(!open_){
-        error = "No project is open";
+        error = Strings::getString(
+            "engineg.project_session.error.no_project_open"
+        );
         return false;
     }
 
     for(const auto& entry : project_.objects){
         if(entry.second.id != entry.first){
-            error = "Cannot save: object map key " + std::to_string(entry.first)
-                + " does not match object id "
-                + std::to_string(entry.second.id);
+            error = Strings::format(
+                "engineg.project_session.error.save_key_mismatch",
+                entry.first,
+                entry.second.id
+            );
             return false;
         }
     }
@@ -535,15 +613,21 @@ bool ProjectSession::save(std::string& error){
     std::filesystem::directory_iterator iterator(objectsDir, filesystemError);
     const std::filesystem::directory_iterator end;
     if(filesystemError){
-        error = "Cannot list " + pathText(objectsDir) + ": "
-            + filesystemError.message();
+        error = Strings::format(
+            "engineg.project_session.error.cannot_list_directory",
+            pathText(objectsDir),
+            filesystemError.message()
+        );
         return false;
     }
 
     for(; iterator != end; iterator.increment(filesystemError)){
         if(filesystemError){
-            error = "Cannot list " + pathText(objectsDir) + ": "
-                + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_list_directory",
+                pathText(objectsDir),
+                filesystemError.message()
+            );
             return false;
         }
         if(!iterator->is_regular_file(filesystemError)){
@@ -562,8 +646,11 @@ bool ProjectSession::save(std::string& error){
 
         std::filesystem::remove(iterator->path(), filesystemError);
         if(filesystemError){
-            error = "Cannot remove obsolete object file " + pathText(iterator->path())
-                + ": " + filesystemError.message();
+            error = Strings::format(
+                "engineg.project_session.error.cannot_remove_obsolete",
+                pathText(iterator->path()),
+                filesystemError.message()
+            );
             return false;
         }
     }

@@ -2,6 +2,7 @@
 
 #include "editor/pipeline/PipelineModel.hpp"
 #include "editor/project/ProjectValidation.hpp"
+#include "editor/Strings.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -705,8 +706,11 @@ bool writeText(const fs::path& path, const std::string& text, std::string& error
     std::error_code filesystemError;
     fs::create_directories(path.parent_path(), filesystemError);
     if(filesystemError){
-        error = "Cannot create " + path.parent_path().generic_string() + ": "
-            + filesystemError.message();
+        error = Strings::format(
+            "engineg.codegen.error.create_directory",
+            path.parent_path().generic_string(),
+            filesystemError.message()
+        );
         return false;
     }
 
@@ -725,12 +729,18 @@ bool writeText(const fs::path& path, const std::string& text, std::string& error
 
     std::ofstream stream(path, std::ios::binary | std::ios::trunc);
     if(!stream){
-        error = "Cannot open " + path.generic_string() + " for writing";
+        error = Strings::format(
+            "engineg.codegen.error.cannot_open_for_writing",
+            path.generic_string()
+        );
         return false;
     }
     stream.write(text.data(), static_cast<std::streamsize>(text.size()));
     if(!stream.good()){
-        error = "Cannot write " + path.generic_string();
+        error = Strings::format(
+            "engineg.codegen.error.cannot_write",
+            path.generic_string()
+        );
         return false;
     }
     return true;
@@ -754,8 +764,10 @@ bool collectGenerationContext(
 
     const ValidationResult validation = validateProject(project, projectRoot);
     if(validation.hasErrors()){
-        error = "Fix validation errors before generating code:\n" +
-            validation.summary();
+        error = Strings::format(
+            "engineg.codegen.error.validation_errors",
+            validation.summary()
+        );
         return false;
     }
 
@@ -770,7 +782,9 @@ bool collectGenerationContext(
         {}
     );
     if(context.ordered3D.empty() || context.ordered2D.empty()){
-        error = "Both the 3D and 2D root objects must exist before generating code.";
+        error = Strings::getString(
+            "engineg.codegen.error.roots_missing"
+        );
         return false;
     }
 
@@ -791,8 +805,10 @@ bool collectGenerationContext(
     }
     for(const auto& entry : project.objects){
         if(orderedIds.count(entry.first) == 0){
-            error = "Object " + std::to_string(entry.first)
-                + " is not reachable from the project roots.";
+            error = Strings::format(
+                "engineg.codegen.error.unreachable_root",
+                entry.first
+            );
             return false;
         }
     }
@@ -883,7 +899,10 @@ bool CodeGenerator::generate(
     std::error_code filesystemError;
     fs::create_directories(generatedDir / "Classes", filesystemError);
     if(filesystemError){
-        error = "Cannot create Generated/: " + filesystemError.message();
+        error = Strings::format(
+            "engineg.codegen.error.create_generated",
+            filesystemError.message()
+        );
         return false;
     }
 
@@ -911,9 +930,11 @@ bool CodeGenerator::generate(
             if(expectedFiles.count(relative) == 0){
                 fs::remove(entry.path(), filesystemError);
                 if(filesystemError){
-                    error = "Cannot remove stale generated file " +
-                        entry.path().generic_string() + ": " +
-                        filesystemError.message();
+                    error = Strings::format(
+                        "engineg.codegen.error.remove_stale",
+                        entry.path().generic_string(),
+                        filesystemError.message()
+                    );
                     return false;
                 }
             }
@@ -921,7 +942,10 @@ bool CodeGenerator::generate(
         iterator.increment(filesystemError);
     }
     if(filesystemError){
-        error = "Cannot scan Generated/: " + filesystemError.message();
+        error = Strings::format(
+            "engineg.codegen.error.scan_generated",
+            filesystemError.message()
+        );
         return false;
     }
 
@@ -952,7 +976,10 @@ bool CodeGenerator::generateObject(
 
     const ObjectData* object = project.findObject(objectId);
     if(object == nullptr){
-        error = "Object " + std::to_string(objectId) + " does not exist.";
+        error = Strings::format(
+            "engineg.codegen.error.object_missing",
+            objectId
+        );
         return false;
     }
     if(std::find(
@@ -960,8 +987,10 @@ bool CodeGenerator::generateObject(
            context.ordered.end(),
            object
        ) == context.ordered.end()){
-        error = "Object " + std::to_string(objectId)
-            + " is not reachable from the project roots.";
+        error = Strings::format(
+            "engineg.codegen.error.unreachable_root",
+            objectId
+        );
         return false;
     }
 
@@ -1000,7 +1029,10 @@ bool CodeGenerator::generateObject(
     std::error_code filesystemError;
     fs::create_directories(generatedDir / "Classes", filesystemError);
     if(filesystemError){
-        error = "Cannot create Generated/: " + filesystemError.message();
+        error = Strings::format(
+            "engineg.codegen.error.create_generated",
+            filesystemError.message()
+        );
         return false;
     }
     for(const auto& file : files){

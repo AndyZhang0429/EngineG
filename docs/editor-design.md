@@ -73,7 +73,8 @@ Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 | `CMakeLists.txt`、`.gitignore` | 编辑器一次性生成 | 可改 | 是 |
 | `Bin/**` | 构建 | — | 否（不导出） |
 
-编辑器布局/最近工程等本地状态放 `%APPDATA%/EngineG/editor.json`，不污染工程结构。
+编辑器布局/最近工程等本地状态放 `%APPDATA%/EngineG/editor.json`，不污染工程结构；界面语言也保存在这个文件的 `uiLanguage` 字段中。
+界面文案的 JSON 组织、`Strings` 接口和新增语言流程见[编辑器本地化](editor-localization.md)。
 
 ## 4. 编辑器架构
 

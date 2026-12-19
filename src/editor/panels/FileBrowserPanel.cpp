@@ -55,18 +55,18 @@ std::vector<FileEntry> listDirectory(const std::filesystem::path& path){
 
 std::string dropHintForPath(const std::string& relativePath){
     if(relativePath.rfind("Assets/Models/", 0) == 0){
-        return "Drop on a Mesh Source property.";
+        return Strings::getString("engineg.files.drop_hint.mesh");
     }
     if(relativePath.rfind("Assets/Shaders/", 0) == 0){
-        return "Drop on a Shader Config or Camera Raytracing shader property.";
+        return Strings::getString("engineg.files.drop_hint.shader");
     }
     if(relativePath.rfind("Assets/Images/", 0) == 0){
-        return "Drop on an Image source path.";
+        return Strings::getString("engineg.files.drop_hint.image");
     }
     if(relativePath.rfind("Scripts/", 0) == 0){
-        return "Drop on Behaviors to attach a script.";
+        return Strings::getString("engineg.files.drop_hint.script");
     }
-    return "No drag target for this file type.";
+    return Strings::getString("engineg.files.drop_hint.none");
 }
 
 void drawFileTreeNode(
@@ -155,7 +155,10 @@ void drawFileTreeRoot(
     const std::filesystem::path root = projectRoot / folderName;
     std::error_code error;
     if(!std::filesystem::is_directory(root, error)){
-        ImGui::TextDisabled("%s/ does not exist.", folderName);
+        ImGui::TextDisabled(
+            Strings::getString("engineg.files.missing_folder").c_str(),
+            folderName
+        );
         return;
     }
 
@@ -204,9 +207,16 @@ void EditorApp::requestRenameSelectedFile(){
 }
 
 void EditorApp::drawFileBrowserPanel(){
-    ImGui::Begin("Files", nullptr, ImGuiWindowFlags_NoCollapse);
+    ImGui::Begin(
+        uiTitle("engineg.panel.files.title").c_str(),
+        nullptr,
+        ImGuiWindowFlags_NoCollapse
+    );
     if(!session_.isOpen()){
-        ImGui::TextDisabled("Open a project to browse Assets and Scripts.");
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.files.open_project_hint").c_str()
+        );
         ImGui::End();
         return;
     }
@@ -214,8 +224,8 @@ void EditorApp::drawFileBrowserPanel(){
     ImGui::TextDisabled("%s", pathText(session_.root()).c_str());
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled(
-        "Drag files onto Mesh/Shader/Image path fields or onto Behaviors "
-        "to assign or attach them. F2 renames the selected file or folder."
+        "%s",
+        Strings::getString("engineg.files.instructions").c_str()
     );
     ImGui::PopTextWrapPos();
 

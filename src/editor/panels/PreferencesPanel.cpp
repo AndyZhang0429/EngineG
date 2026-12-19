@@ -1,11 +1,22 @@
 // Preferences window: panel-focus shortcuts and editor-wide settings.
 #include "Editor.hpp"
+#include "EditorShared.hpp"
 
 #include <imgui.h>
 
 #include <string>
 
 namespace editor {
+
+namespace {
+
+const char* languageNameKey(Strings::Language language){
+    return language == Strings::Language::Chinese
+        ? "engineg.language.chinese"
+        : "engineg.language.english";
+}
+
+} // namespace
 
 void EditorApp::drawPreferencesWindow(){
     if(!preferencesOpen_){
@@ -21,10 +32,10 @@ void EditorApp::drawPreferencesWindow(){
         ImGuiCond_FirstUseEver,
         ImVec2(0.5f, 0.5f)
     );
-    ImGui::SetNextWindowSize(ImVec2(560.0f, 430.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(560.0f, 500.0f), ImGuiCond_FirstUseEver);
 
     if(!ImGui::Begin(
-           "Preferences",
+           uiTitle("engineg.preferences.title").c_str(),
            &preferencesOpen_,
            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse
        )){
@@ -32,11 +43,54 @@ void EditorApp::drawPreferencesWindow(){
         return;
     }
 
-    ImGui::SeparatorText("Panel Focus Shortcuts");
-    ImGui::TextWrapped(
-        "Assign an action to each Ctrl+number key. Choose None to clear a "
-        "key. Shortcuts apply while a project is open."
+    ImGui::SeparatorText(
+        Strings::getString("engineg.preferences.language.title").c_str()
     );
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(
+        Strings::getString("engineg.preferences.language.label").c_str()
+    );
+    ImGui::SameLine(160.0f);
+    ImGui::SetNextItemWidth(240.0f);
+    const Strings::Language currentLanguage = Strings::getLanguage();
+    const std::string currentLanguageName =
+        Strings::getString(languageNameKey(currentLanguage));
+    if(ImGui::BeginCombo(
+           "##preferences-language",
+           currentLanguageName.c_str()
+       )){
+        for(const Strings::Language language : Strings::languages()){
+            const bool selected = language == currentLanguage;
+            const std::string name =
+                Strings::getString(languageNameKey(language));
+            if(ImGui::Selectable(name.c_str(), selected) && !selected){
+                Strings::setLanguage(language);
+                saveEditorState();
+                updateWindowTitle();
+            }
+            if(selected){
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled(
+        "%s",
+        Strings::getString("engineg.preferences.language.hint").c_str()
+    );
+
+    ImGui::Spacing();
+    ImGui::SeparatorText(
+        Strings::getString("engineg.preferences.key_bindings.title").c_str()
+    );
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextWrapped(
+        "%s",
+        Strings::getString(
+            "engineg.preferences.key_bindings.description"
+        ).c_str()
+    );
+    ImGui::PopTextWrapPos();
     ImGui::Spacing();
 
     for(std::size_t slot = 0; slot < panelShortcuts_.size(); ++slot){
@@ -86,19 +140,29 @@ void EditorApp::drawPreferencesWindow(){
 
     ImGui::Spacing();
     ImGui::Separator();
-    if(ImGui::Button("Restore Defaults")){
+    if(ImGui::Button(
+           Strings::getString(
+               "engineg.preferences.key_bindings.restore_defaults"
+           ).c_str()
+       )){
         resetPanelShortcuts();
         saveEditorState();
     }
     ImGui::SameLine();
-    if(ImGui::Button("Close")){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.close").c_str()
+       )){
         preferencesOpen_ = false;
     }
 
+    ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled(
-        "Function keys F1-F12 are not assigned to panel focus. "
-        "Changes are saved immediately."
+        "%s",
+        Strings::getString(
+            "engineg.preferences.key_bindings.footer"
+        ).c_str()
     );
+    ImGui::PopTextWrapPos();
 
     ImGui::End();
 }

@@ -17,41 +17,41 @@ void EditorApp::drawModals(){
     // Welcome or Objects panel) associates them with the wrong popup stack.
     if(buildPopupRequested_){
         buildPopupRequested_ = false;
-        ImGui::OpenPopup(kPopupBuilding);
+        ImGui::OpenPopup(uiTitle(kPopupBuilding).c_str());
     }
     drawBuildModal();
 
     if(newProjectPopupRequested_){
         newProjectPopupRequested_ = false;
-        ImGui::OpenPopup(kPopupNewProject);
+        ImGui::OpenPopup(uiTitle(kPopupNewProject).c_str());
     }
     if(openProjectPopupRequested_){
         openProjectPopupRequested_ = false;
-        ImGui::OpenPopup(kPopupOpenProject);
+        ImGui::OpenPopup(uiTitle(kPopupOpenProject).c_str());
     }
     if(renamePopupRequested_){
         renamePopupRequested_ = false;
-        ImGui::OpenPopup(kPopupRename);
+        ImGui::OpenPopup(uiTitle(kPopupRename).c_str());
     }
     if(fileRenamePopupRequested_){
         fileRenamePopupRequested_ = false;
-        ImGui::OpenPopup(kPopupRenameFile);
+        ImGui::OpenPopup(uiTitle(kPopupRenameFile).c_str());
     }
     if(deletePopupRequested_){
         deletePopupRequested_ = false;
-        ImGui::OpenPopup(kPopupDelete);
+        ImGui::OpenPopup(uiTitle(kPopupDelete).c_str());
     }
     if(deleteScriptPopupRequested_){
         deleteScriptPopupRequested_ = false;
-        ImGui::OpenPopup(kPopupDeleteScript);
+        ImGui::OpenPopup(uiTitle(kPopupDeleteScript).c_str());
     }
     if(discardPopupRequested_){
         discardPopupRequested_ = false;
-        ImGui::OpenPopup(kPopupDiscard);
+        ImGui::OpenPopup(uiTitle(kPopupDiscard).c_str());
     }
     if(messageRequested_ && !buildJob_){
         messageRequested_ = false;
-        ImGui::OpenPopup(kPopupMessage);
+        ImGui::OpenPopup(uiTitle(kPopupMessage).c_str());
     }
     drawNewProjectModal();
     drawOpenProjectModal();
@@ -73,7 +73,8 @@ void EditorApp::openFolderPicker(
     if(!engineg::platform::pickFolder(
            std::filesystem::path(trimCopy(startPath)),
            selected,
-           error
+           error,
+           Strings::getString("engineg.dialog.select_project_folder")
        )){
         if(!error.empty()){
             modalError_ = error;
@@ -90,33 +91,64 @@ void EditorApp::openFolderPicker(
 
 void EditorApp::drawNewProjectModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupNewProject,
+           uiTitle(kPopupNewProject).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
         return;
     }
 
-    ImGui::TextUnformatted("Create a new project in an empty folder.");
+    ImGui::TextUnformatted(
+        Strings::getString("engineg.modal.new_project.description").c_str()
+    );
     ImGui::Separator();
-    ImGui::InputText("Name", projectName_, sizeof(projectName_));
-    ImGui::InputText("Target", projectTarget_, sizeof(projectTarget_));
     ImGui::InputText(
-        "Window default title",
+        Strings::getString("engineg.common.name").c_str(),
+        projectName_,
+        sizeof(projectName_)
+    );
+    ImGui::InputText(
+        Strings::getString("engineg.common.target").c_str(),
+        projectTarget_,
+        sizeof(projectTarget_)
+    );
+    ImGui::InputText(
+        Strings::getString(
+            "engineg.common.window_default_title"
+        ).c_str(),
         projectWindowTitle_,
         sizeof(projectWindowTitle_)
     );
-    ImGui::DragInt("Window default width", &projectWindowWidth_, 1.0f, 64, 7680);
-    ImGui::DragInt("Window default height", &projectWindowHeight_, 1.0f, 64, 4320);
-    ImGui::InputText("Parent folder", projectParent_, sizeof(projectParent_));
+    ImGui::DragInt(
+        Strings::getString("engineg.common.window_default_width").c_str(),
+        &projectWindowWidth_,
+        1.0f,
+        64,
+        7680
+    );
+    ImGui::DragInt(
+        Strings::getString("engineg.common.window_default_height").c_str(),
+        &projectWindowHeight_,
+        1.0f,
+        64,
+        4320
+    );
+    ImGui::InputText(
+        Strings::getString("engineg.common.parent_folder").c_str(),
+        projectParent_,
+        sizeof(projectParent_)
+    );
     ImGui::SameLine();
-    if(ImGui::Button("Browse...")){
+    if(ImGui::Button(Strings::getString("engineg.common.browse").c_str())){
         openFolderPicker(false, projectParent_);
     }
 
     const std::filesystem::path targetRoot =
         std::filesystem::path(trimCopy(projectParent_)) / trimCopy(projectName_);
-    ImGui::TextDisabled("Project folder: %s", pathText(targetRoot).c_str());
+    ImGui::TextDisabled(
+        Strings::getString("engineg.modal.new_project.project_folder").c_str(),
+        pathText(targetRoot).c_str()
+    );
 
     if(!modalError_.empty()){
         ImGui::Spacing();
@@ -129,11 +161,17 @@ void EditorApp::drawNewProjectModal(){
     const bool enterPressed =
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    if(ImGui::Button("Create", ImVec2(120.0f, 0.0f)) || enterPressed){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.create").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) || enterPressed){
         createProjectFromForm();
     }
     ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||
+    if(ImGui::Button(
+           Strings::getString("engineg.common.cancel").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) ||
        ImGui::IsKeyPressed(ImGuiKey_Escape, false)){
         modalError_.clear();
         ImGui::CloseCurrentPopup();
@@ -143,23 +181,25 @@ void EditorApp::drawNewProjectModal(){
 
 void EditorApp::drawOpenProjectModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupOpenProject,
+           uiTitle(kPopupOpenProject).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
         return;
     }
 
-    ImGui::TextUnformatted("Open an existing EngineG project folder.");
+    ImGui::TextUnformatted(
+        Strings::getString("engineg.modal.open_project.description").c_str()
+    );
     ImGui::Separator();
     ImGui::SetNextItemWidth(560.0f);
     ImGui::InputText(
-        "Project folder",
+        Strings::getString("engineg.common.project_folder").c_str(),
         openProjectPath_,
         sizeof(openProjectPath_)
     );
     ImGui::SameLine();
-    if(ImGui::Button("Browse...")){
+    if(ImGui::Button(Strings::getString("engineg.common.browse").c_str())){
         openFolderPicker(true, openProjectPath_);
     }
 
@@ -174,11 +214,17 @@ void EditorApp::drawOpenProjectModal(){
     const bool enterPressed =
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    if(ImGui::Button("Open", ImVec2(120.0f, 0.0f)) || enterPressed){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.open").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) || enterPressed){
         openProjectFromForm();
     }
     ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||
+    if(ImGui::Button(
+           Strings::getString("engineg.common.cancel").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) ||
        ImGui::IsKeyPressed(ImGuiKey_Escape, false)){
         modalError_.clear();
         ImGui::CloseCurrentPopup();
@@ -188,21 +234,24 @@ void EditorApp::drawOpenProjectModal(){
 
 void EditorApp::drawRenameModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupRename,
+           uiTitle(kPopupRename).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
         return;
     }
 
-    ImGui::Text("Object ID %d", renameCandidateId_);
+    ImGui::Text(
+        Strings::getString("engineg.modal.rename.object_id").c_str(),
+        renameCandidateId_
+    );
     ImGui::SetNextItemWidth(320.0f);
     if(renameFocusInput_){
         ImGui::SetKeyboardFocusHere();
         renameFocusInput_ = false;
     }
     ImGui::InputText(
-        "Name",
+        Strings::getString("engineg.common.name").c_str(),
         renameBuffer_,
         sizeof(renameBuffer_),
         ImGuiInputTextFlags_AutoSelectAll
@@ -217,11 +266,17 @@ void EditorApp::drawRenameModal(){
     const bool enterPressed =
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    if(ImGui::Button("Rename", ImVec2(120.0f, 0.0f)) || enterPressed){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.rename").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) || enterPressed){
         performRename();
     }
     ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||
+    if(ImGui::Button(
+           Strings::getString("engineg.common.cancel").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) ||
        ImGui::IsKeyPressed(ImGuiKey_Escape, false)){
         modalError_.clear();
         ImGui::CloseCurrentPopup();
@@ -231,14 +286,16 @@ void EditorApp::drawRenameModal(){
 
 void EditorApp::drawRenameFileModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupRenameFile,
+           uiTitle(kPopupRenameFile).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
         return;
     }
 
-    ImGui::TextUnformatted("Rename file or folder");
+    ImGui::TextUnformatted(
+        Strings::getString("engineg.modal.rename_file.description").c_str()
+    );
     ImGui::TextDisabled("%s", fileRenameSourcePath_.c_str());
     ImGui::Separator();
     ImGui::SetNextItemWidth(420.0f);
@@ -247,13 +304,14 @@ void EditorApp::drawRenameFileModal(){
         renameFocusInput_ = false;
     }
     ImGui::InputText(
-        "Name",
+        Strings::getString("engineg.common.name").c_str(),
         fileRenameBuffer_,
         sizeof(fileRenameBuffer_),
         ImGuiInputTextFlags_AutoSelectAll
     );
     ImGui::TextDisabled(
-        "Project references, Behaviors, and script class names are updated."
+        "%s",
+        Strings::getString("engineg.modal.rename_file.note").c_str()
     );
     if(!modalError_.empty()){
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.45f, 1.0f));
@@ -265,7 +323,10 @@ void EditorApp::drawRenameFileModal(){
     const bool enterPressed =
         ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    if(ImGui::Button("Rename", ImVec2(120.0f, 0.0f)) || enterPressed){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.rename").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) || enterPressed){
         std::string newRelativePath;
         std::string error;
         if(renameFileEntry(
@@ -282,7 +343,10 @@ void EditorApp::drawRenameFileModal(){
         }
     }
     ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||
+    if(ImGui::Button(
+           Strings::getString("engineg.common.cancel").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) ||
        ImGui::IsKeyPressed(ImGuiKey_Escape, false)){
         modalError_.clear();
         ImGui::CloseCurrentPopup();
@@ -292,14 +356,14 @@ void EditorApp::drawRenameFileModal(){
 
 void EditorApp::drawDeleteModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupDelete,
+           uiTitle(kPopupDelete).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
         return;
     }
 
-    std::string name = "object";
+    std::string name = Strings::getString("engineg.common.object");
     int descendants = 0;
     if(session_.isOpen()){
         if(const ObjectData* object = session_.project().findObject(deleteCandidateId_)){
@@ -311,16 +375,26 @@ void EditorApp::drawDeleteModal(){
     }
 
     ImGui::TextWrapped(
-        "Delete \"%s\"%s? This cannot be undone.",
+        Strings::getString("engineg.modal.delete.confirm").c_str(),
         name.c_str(),
-        descendants > 0 ? " and all of its descendants" : ""
+        descendants > 0
+            ? Strings::getString(
+                  "engineg.modal.delete.descendants"
+              ).c_str()
+            : ""
     );
     ImGui::Spacing();
-    if(ImGui::Button("Delete", ImVec2(120.0f, 0.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.delete").c_str(),
+           ImVec2(120.0f, 0.0f)
+       )){
         performDelete();
     }
     ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.cancel").c_str(),
+           ImVec2(120.0f, 0.0f)
+       )){
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -328,7 +402,7 @@ void EditorApp::drawDeleteModal(){
 
 void EditorApp::drawDiscardModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupDiscard,
+           uiTitle(kPopupDiscard).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
@@ -336,10 +410,14 @@ void EditorApp::drawDiscardModal(){
     }
 
     ImGui::TextWrapped(
-        "The current project has unsaved changes."
+        "%s",
+        Strings::getString("engineg.modal.discard.body").c_str()
     );
     ImGui::Spacing();
-    if(ImGui::Button("Save & Continue", ImVec2(150.0f, 0.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.save_continue").c_str(),
+           ImVec2(150.0f, 0.0f)
+       )){
         const PendingAction action = discardAction_;
         discardAction_ = PendingAction::None;
         if(saveProject()){
@@ -350,13 +428,19 @@ void EditorApp::drawDiscardModal(){
         }
     }
     ImGui::SameLine();
-    if(ImGui::Button("Discard", ImVec2(120.0f, 0.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.discard").c_str(),
+           ImVec2(120.0f, 0.0f)
+       )){
         deferredAction_ = discardAction_;
         discardAction_ = PendingAction::None;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.cancel").c_str(),
+           ImVec2(120.0f, 0.0f)
+       )){
         discardAction_ = PendingAction::None;
         ImGui::CloseCurrentPopup();
     }
@@ -365,7 +449,7 @@ void EditorApp::drawDiscardModal(){
 
 void EditorApp::drawMessageModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupMessage,
+           uiTitle(kPopupMessage).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
@@ -380,7 +464,10 @@ void EditorApp::drawMessageModal(){
     ImGui::TextUnformatted(messageBody_.c_str());
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    if(ImGui::Button("OK", ImVec2(120.0f, 0.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.ok").c_str(),
+           ImVec2(120.0f, 0.0f)
+       )){
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

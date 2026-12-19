@@ -1,4 +1,5 @@
 #include "preview/GamePreviewWorld.hpp"
+#include "editor/Strings.hpp"
 
 #include <engine/objects/Canvas.hpp>
 #include <engine/objects/properties/AnimatorProp.hpp>
@@ -145,7 +146,11 @@ void copyMesh(const MeshPropData& data, const std::filesystem::path& projectRoot
     try{
         meshProp.mesh.loadModel(modelPath.string());
     }catch(const std::exception& exception){
-        errors += "Model " + data.source + ": " + exception.what() + "\n";
+        errors += Strings::format(
+            "engineg.preview.error.model",
+            data.source,
+            exception.what()
+        );
         meshProp.mesh = Mesh{};
     }
 }

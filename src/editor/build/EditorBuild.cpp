@@ -133,8 +133,10 @@ BuildProcessOutcome runProjectBuildProcess(
     std::error_code filesystemError;
     fs::create_directories(binDir, filesystemError);
     if(filesystemError){
-        outcome.error = "Cannot create project Bin folder: " +
-            filesystemError.message();
+        outcome.error = Strings::format(
+            "engineg.build.error.create_bin",
+            filesystemError.message()
+        );
         return outcome;
     }
 
@@ -173,8 +175,10 @@ BuildProcessOutcome runProjectBuildProcess(
         return outcome;
     }
     if(exitCode != 0){
-        outcome.error = "CMake configure failed (exit code " +
-            std::to_string(exitCode) + ").";
+        outcome.error = Strings::format(
+            "engineg.build.error.configure_failed",
+            exitCode
+        );
         outcome.log = readBuildLog(logPath);
         return outcome;
     }
@@ -206,8 +210,10 @@ BuildProcessOutcome runProjectBuildProcess(
     }
     outcome.log = readBuildLog(logPath);
     if(exitCode != 0){
-        outcome.error = "Build command failed (exit code " +
-            std::to_string(exitCode) + ").";
+        outcome.error = Strings::format(
+            "engineg.build.error.build_command_failed",
+            exitCode
+        );
         return outcome;
     }
 
@@ -216,8 +222,10 @@ BuildProcessOutcome runProjectBuildProcess(
             binDir /
             engineg::platform::executableFileName(projectTarget);
         if(!fs::is_regular_file(executable)){
-            outcome.error = "Build finished but " +
-                pathText(executable) + " was not produced.";
+            outcome.error = Strings::format(
+                "engineg.build.error.output_missing",
+                pathText(executable)
+            );
             return outcome;
         }
     }
@@ -260,7 +268,9 @@ void runBuildJob(
             }
             if(!job->codegenSuccess){
                 job->error = codegenError.empty()
-                    ? "Code generation failed."
+                    ? Strings::getString(
+                          "engineg.build.error.codegen_failed"
+                      )
                     : codegenError;
                 job->success = false;
                 job->done.store(true, std::memory_order_release);
@@ -274,8 +284,11 @@ void runBuildJob(
                 projectRoot / "Bin" / "build";
             std::filesystem::remove_all(buildDir, cleanError);
             if(cleanError){
-                job->error = "Cannot clean " +
-                    buildDir.generic_string() + ": " + cleanError.message();
+                job->error = Strings::format(
+                    "engineg.build.error.cannot_clean",
+                    buildDir.generic_string(),
+                    cleanError.message()
+                );
                 job->success = false;
                 job->done.store(true, std::memory_order_release);
                 return;
@@ -317,10 +330,15 @@ void runBuildJob(
             }
         }
     }catch(const std::exception& exception){
-        job->error = std::string("Build job failed: ") + exception.what();
+        job->error = Strings::format(
+            "engineg.build.error.job_failed",
+            exception.what()
+        );
         job->success = false;
     }catch(...){
-        job->error = "Build job failed.";
+        job->error = Strings::getString(
+            "engineg.build.error.job_failed_generic"
+        );
         job->success = false;
     }
     job->done.store(true, std::memory_order_release);
@@ -331,7 +349,7 @@ void runBuildJob(
 
 void EditorApp::buildProject(){
     if(hasValidationErrors()){
-        setStatus("Build blocked: fix validation errors first.");
+        setStatus(Strings::getString("engineg.build.status.blocked"));
         return;
     }
     if(!session_.isOpen() || buildJob_){
@@ -346,7 +364,7 @@ void EditorApp::buildProject(){
 
 void EditorApp::rebuildProject(){
     if(hasValidationErrors()){
-        setStatus("Rebuild blocked: fix validation errors first.");
+        setStatus(Strings::getString("engineg.build.status.rebuild_blocked"));
         return;
     }
     if(!session_.isOpen() || buildJob_){
@@ -364,7 +382,7 @@ void EditorApp::packageGameTo(){
         return;
     }
     if(hasValidationErrors()){
-        setStatus("Package blocked: fix validation errors first.");
+        setStatus(Strings::getString("engineg.build.status.package_blocked"));
         return;
     }
 
@@ -374,10 +392,13 @@ void EditorApp::packageGameTo(){
            session_.root().parent_path(),
            destination,
            error,
-           "Select Package Destination"
+           Strings::getString("engineg.dialog.select_package_destination")
        )){
         if(!error.empty()){
-            scheduleMessage("Package Game", error);
+            scheduleMessage(
+                Strings::getString("engineg.package.title"),
+                error
+            );
         }
         return;
     }
@@ -388,7 +409,10 @@ void EditorApp::packageGameTo(){
            destination,
            destinationError
        )){
-        scheduleMessage("Package Game", destinationError);
+        scheduleMessage(
+            Strings::getString("engineg.package.title"),
+            destinationError
+        );
         return;
     }
 
@@ -408,7 +432,7 @@ void EditorApp::beginBuild(
         return;
     }
     if(hasValidationErrors()){
-        setStatus("Build blocked: fix validation errors first.");
+        setStatus(Strings::getString("engineg.build.status.blocked"));
         return;
     }
     if(buildThread_.joinable()){
@@ -502,25 +526,45 @@ void EditorApp::pollBuildJob(){
 
     if(job->package){
         if(job->success){
-            setStatus("Packaged " + pathText(job->packageRoot));
+            setStatus(Strings::format(
+                "engineg.build.status.packaged",
+                pathText(job->packageRoot)
+            ));
             scheduleMessage(
-                "Package Complete",
-                "Game packaged to:\n" + pathText(job->packageRoot)
+                Strings::getString(
+                    "engineg.build.message.package_complete"
+                ),
+                Strings::format(
+                    "engineg.build.message.packaged_to",
+                    pathText(job->packageRoot)
+                )
             );
         }else if(job->packageAttempted){
             std::string body = job->packageError;
             if(body.empty()){
                 body = job->error.empty()
-                    ? "Game packaging failed."
+                    ? Strings::getString(
+                          "engineg.build.error.packaging_failed"
+                      )
                     : job->error;
             }
-            setStatus("Package failed");
-            scheduleMessage("Package Failed", body);
+            setStatus(
+                Strings::getString("engineg.build.status.package_failed")
+            );
+            scheduleMessage(
+                Strings::getString(
+                    "engineg.build.message.package_failed"
+                ),
+                body
+            );
         }else{
             std::string body = job->error;
             appendBuildLog(body);
-            setStatus("Build failed");
-            scheduleMessage("Build Failed", body);
+            setStatus(Strings::getString("engineg.build.status.build_failed"));
+            scheduleMessage(
+                Strings::getString("engineg.build.message.build_failed"),
+                body
+            );
         }
         return;
     }
@@ -530,9 +574,13 @@ void EditorApp::pollBuildJob(){
             std::string activationError;
             if(!activateGameRuntime(activationError)){
                 gameRunning_ = false;
-                setStatus("Failed to start game runtime");
+                setStatus(Strings::getString(
+                    "engineg.build.status.game_start_failed"
+                ));
                 scheduleMessage(
-                    "Game Start Failed",
+                    Strings::getString(
+                        "engineg.build.message.game_start_failed"
+                    ),
                     activationError
                 );
             }
@@ -540,29 +588,39 @@ void EditorApp::pollBuildJob(){
             gameRunning_ = false;
             std::string body = job->error;
             appendBuildLog(body);
-            setStatus("Game build failed");
-            scheduleMessage("Game Start Failed", body);
+            setStatus(Strings::getString(
+                "engineg.build.status.game_build_failed"
+            ));
+            scheduleMessage(
+                Strings::getString(
+                    "engineg.build.message.game_start_failed"
+                ),
+                body
+            );
         }
     }else{
         if(job->success){
-            setStatus(
-                "Built Bin/" +
+            setStatus(Strings::format(
+                "engineg.build.status.built",
                 engineg::platform::executableFileName(
                     job->projectTarget
                 )
-            );
+            ));
         }else{
             std::string body = job->error;
             appendBuildLog(body);
-            setStatus("Build failed");
-            scheduleMessage("Build Failed", body);
+            setStatus(Strings::getString("engineg.build.status.build_failed"));
+            scheduleMessage(
+                Strings::getString("engineg.build.message.build_failed"),
+                body
+            );
         }
     }
 }
 
 void EditorApp::drawBuildModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupBuilding,
+           uiTitle(kPopupBuilding).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
@@ -580,20 +638,24 @@ void EditorApp::drawBuildModal(){
     );
     const bool compiling = stage == BuildJob::Compiling;
     const bool packaging = stage == BuildJob::Packaging;
-    const char* stageText = packaging
-        ? "Packaging game"
+    const std::string stageText = packaging
+        ? Strings::getString("engineg.build.stage.packaging")
         : (compiling
-            ? "Compiling project"
-            : "Generating project code");
+            ? Strings::getString("engineg.build.stage.compiling")
+            : Strings::getString("engineg.build.stage.generating"));
 
-    ImGui::TextUnformatted(stageText);
+    ImGui::TextUnformatted(stageText.c_str());
 
     if(packaging){
         ImGui::TextDisabled(
-            "Copying the game executable, runtime libraries, and Assets."
+            "%s",
+            Strings::getString("engineg.build.packaging_hint").c_str()
         );
     }else if(compiling && session_.isOpen()){
-        ImGui::TextDisabled("Build log");
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.build.log_label").c_str()
+        );
         const std::filesystem::path logPath =
             session_.root() / "Bin" / "build.log";
         const std::string log = readBuildLog(logPath);
@@ -603,7 +665,12 @@ void EditorApp::drawBuildModal(){
             true
         );
         if(log.empty()){
-            ImGui::TextDisabled("Waiting for compiler output...");
+            ImGui::TextDisabled(
+                "%s",
+                Strings::getString(
+                    "engineg.build.waiting_for_compiler"
+                ).c_str()
+            );
         }else{
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextUnformatted(
@@ -614,7 +681,8 @@ void EditorApp::drawBuildModal(){
         ImGui::EndChild();
     }else{
         ImGui::TextDisabled(
-            "The editor stays responsive while this runs."
+            "%s",
+            Strings::getString("engineg.build.responsive_hint").c_str()
         );
     }
 

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -41,9 +42,76 @@ std::filesystem::path editorShaderTemplateDir(){
 
 std::string windowTitleFor(const Project& project){
     if(trimCopy(project.data.name).empty()){
-        return "EngineG Editor - Untitled";
+        return Strings::getString("engineg.editor.window_title_untitled");
     }
-    return "EngineG Editor - " + project.data.name;
+    return Strings::format(
+        "engineg.editor.window_title_project",
+        project.data.name
+    );
+}
+
+std::string editorWindowTitle(){
+    Strings::initialize();
+    return Strings::getString("engineg.editor.window_title");
+}
+
+// The default Dear ImGui font only covers Latin glyphs. Merge a system CJK font
+// into the default font when one is available so localized Chinese strings
+// render correctly, including after switching language at runtime.
+void configureEditorFonts(ImGuiIO& io){
+    io.Fonts->AddFontDefault();
+
+    std::vector<std::filesystem::path> candidates;
+    if(const char* configured = std::getenv("ENGINEG_CJK_FONT");
+       configured != nullptr && *configured != '\0'){
+        candidates.emplace_back(configured);
+    }
+#if defined(_WIN32)
+    if(const char* windowsDirectory = std::getenv("WINDIR");
+       windowsDirectory != nullptr && *windowsDirectory != '\0'){
+        const std::filesystem::path fonts =
+            std::filesystem::path(windowsDirectory) / "Fonts";
+        candidates.push_back(fonts / "msyh.ttc");
+        candidates.push_back(fonts / "msyh.ttf");
+        candidates.push_back(fonts / "simhei.ttf");
+        candidates.push_back(fonts / "simsun.ttc");
+    }
+    candidates.emplace_back("C:/Windows/Fonts/msyh.ttc");
+#elif defined(__APPLE__)
+    candidates.emplace_back("/System/Library/Fonts/PingFang.ttc");
+    candidates.emplace_back("/System/Library/Fonts/STHeiti Medium.ttc");
+#else
+    candidates.emplace_back("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");
+    candidates.emplace_back("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc");
+    candidates.emplace_back("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc");
+    candidates.emplace_back("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf");
+#endif
+
+    static const ImWchar cjkRanges[] = {
+        0x0020, 0x00FF,
+        0x2000, 0x206F,
+        0x3000, 0x30FF,
+        0x4E00, 0x9FFF,
+        0xFF00, 0xFFEF,
+        0
+    };
+    for(const std::filesystem::path& candidate : candidates){
+        std::error_code error;
+        if(!std::filesystem::is_regular_file(candidate, error) || error){
+            continue;
+        }
+        ImFontConfig mergeConfig;
+        mergeConfig.MergeMode = true;
+        const std::string path = candidate.u8string();
+        if(io.Fonts->AddFontFromFileTTF(
+               path.c_str(),
+               13.0f,
+               &mergeConfig,
+               cjkRanges
+           ) != nullptr){
+            break;
+        }
+    }
 }
 
 const char* panelShortcutId(PanelShortcut action){
@@ -93,8 +161,9 @@ EditorApp::EditorApp(const std::filesystem::path& initialProject)
           scenePreview_.root2D(),
           1600,
           900,
-          "EngineG Editor"
+          editorWindowTitle().c_str()
       ){
+    Strings::initialize();
     loadEditorState();
     prepareNewProjectForm();
     openProjectPath_[0] = '\0';
@@ -131,7 +200,10 @@ EditorApp::EditorApp(const std::filesystem::path& initialProject)
         if(session_.open(initialProject, error)){
             onProjectLoaded();
         }else{
-            scheduleMessage("Open Project Failed", error);
+            scheduleMessage(
+                Strings::getString("engineg.message.open_failed"),
+                error
+            );
         }
     }
 }
@@ -210,6 +282,7 @@ void EditorApp::saveEditorState(){
     nlohmann::ordered_json state;
     state["format"] = "engineg.editor";
     state["version"] = 1;
+    state["uiLanguage"] = Strings::languageCode(Strings::getLanguage());
     state["recentProjects"] = recentProjects_;
     state["panelShortcuts"] = nlohmann::ordered_json::array();
     for(const PanelShortcut action : panelShortcuts_){
@@ -267,20 +340,55 @@ void EditorApp::resetPanelShortcuts(){
 
 std::string EditorApp::panelShortcutLabel(PanelShortcut action) const{
     switch(action){
-        case PanelShortcut::None: return "None";
-        case PanelShortcut::Scene: return "Scene";
-        case PanelShortcut::Game: return "Game";
-        case PanelShortcut::Layout2D: return "2D Layout";
-        case PanelShortcut::Pipeline: return "Pipeline";
-        case PanelShortcut::Scripts: return "Scripts";
-        case PanelShortcut::Files: return "Files";
-        case PanelShortcut::Objects: return "Objects";
-        case PanelShortcut::Inspector: return "Inspector";
-        case PanelShortcut::Project: return "Project";
-        case PanelShortcut::ResetLayout: return "Reset Layout";
+        case PanelShortcut::None:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.none"
+            );
+        case PanelShortcut::Scene:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.scene"
+            );
+        case PanelShortcut::Game:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.game"
+            );
+        case PanelShortcut::Layout2D:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.layout2d"
+            );
+        case PanelShortcut::Pipeline:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.pipeline"
+            );
+        case PanelShortcut::Scripts:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.scripts"
+            );
+        case PanelShortcut::Files:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.files"
+            );
+        case PanelShortcut::Objects:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.objects"
+            );
+        case PanelShortcut::Inspector:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.inspector"
+            );
+        case PanelShortcut::Project:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.project"
+            );
+        case PanelShortcut::ResetLayout:
+            return Strings::getString(
+                "engineg.preferences.key_bindings.action.reset_layout"
+            );
         case PanelShortcut::Count: break;
     }
-    return "None";
+    return Strings::getString(
+        "engineg.preferences.key_bindings.action.none"
+    );
 }
 
 std::string EditorApp::panelShortcutKey(PanelShortcut action) const{
@@ -324,6 +432,7 @@ void EditorApp::initImGui(){
     io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
     io.IniFilename = nullptr;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
+    configureEditorFonts(io);
 
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
@@ -603,32 +712,54 @@ void EditorApp::drawMenuBar(){
 
     const bool projectOpen = session_.isOpen();
 
-    if(ImGui::BeginMenu("File")){
-        if(ImGui::MenuItem("New Project...", "Ctrl+N")){
+    if(ImGui::BeginMenu(Strings::getString("engineg.menu.file").c_str())){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.new_project").c_str(),
+               "Ctrl+N"
+           )){
             requestAction(PendingAction::NewProject);
         }
-        if(ImGui::MenuItem("Open Project...", "Ctrl+O")){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.open_project").c_str(),
+               "Ctrl+O"
+           )){
             requestAction(PendingAction::OpenProject);
         }
         ImGui::Separator();
-        if(ImGui::MenuItem("Save", "Ctrl+S", false, projectOpen)){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.save").c_str(),
+               "Ctrl+S",
+               false,
+               projectOpen
+           )){
             saveProject();
         }
-        if(ImGui::MenuItem("Close Project", nullptr, false, projectOpen)){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.close_project").c_str(),
+               nullptr,
+               false,
+               projectOpen
+           )){
             requestAction(PendingAction::CloseProject);
         }
         ImGui::Separator();
-        if(ImGui::MenuItem("Preferences...", "Ctrl+,")){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.preferences").c_str(),
+               "Ctrl+,"
+           )){
             preferencesOpen_ = true;
         }
         ImGui::Separator();
-        if(ImGui::MenuItem("Exit", "Alt+F4")){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.exit").c_str(),
+               "Alt+F4"
+           )){
             requestAction(PendingAction::Quit);
         }
         ImGui::EndMenu();
     }
 
-    if(ImGui::BeginMenu("View")){
+    if(ImGui::BeginMenu(Strings::getString("engineg.menu.view").c_str())){
         const auto focusItem = [&](
             const char* label,
             PanelShortcut action
@@ -643,27 +774,37 @@ void EditorApp::drawMenuBar(){
                 triggerPanelShortcut(action);
             }
         };
-        focusItem("Reset Layout", PanelShortcut::ResetLayout);
+        focusItem(
+            Strings::getString("engineg.menu.reset_layout").c_str(),
+            PanelShortcut::ResetLayout
+        );
         ImGui::Separator();
-        focusItem("Scene", PanelShortcut::Scene);
-        focusItem("Game", PanelShortcut::Game);
-        focusItem("2D Layout", PanelShortcut::Layout2D);
-        focusItem("Pipeline", PanelShortcut::Pipeline);
-        focusItem("Scripts", PanelShortcut::Scripts);
-        focusItem("Files", PanelShortcut::Files);
+        const auto focusTitle = [&](const char* key, PanelShortcut action){
+            const std::string label = Strings::getString(key);
+            focusItem(label.c_str(), action);
+        };
+        focusTitle("engineg.panel.scene.title", PanelShortcut::Scene);
+        focusTitle("engineg.panel.game.title", PanelShortcut::Game);
+        focusTitle("engineg.panel.layout2d.title", PanelShortcut::Layout2D);
+        focusTitle("engineg.panel.pipeline.title", PanelShortcut::Pipeline);
+        focusTitle("engineg.panel.scripts.title", PanelShortcut::Scripts);
+        focusTitle("engineg.panel.files.title", PanelShortcut::Files);
         ImGui::Separator();
-        focusItem("Objects", PanelShortcut::Objects);
-        focusItem("Inspector", PanelShortcut::Inspector);
-        focusItem("Project", PanelShortcut::Project);
+        focusTitle("engineg.panel.objects.title", PanelShortcut::Objects);
+        focusTitle("engineg.panel.inspector.title", PanelShortcut::Inspector);
+        focusTitle("engineg.panel.project.title", PanelShortcut::Project);
         ImGui::EndMenu();
     }
 
-    if(ImGui::BeginMenu("Project", projectOpen)){
+    if(ImGui::BeginMenu(
+           Strings::getString("engineg.menu.project").c_str(),
+           projectOpen
+       )){
         const bool buildBlocked =
             session_.isOpen() && hasValidationErrors();
         const bool buildBusy = buildJob_ != nullptr;
         if(ImGui::MenuItem(
-               "Build Project",
+               Strings::getString("engineg.menu.build_project").c_str(),
                "Ctrl+B",
                false,
                !buildBlocked && !buildBusy
@@ -671,7 +812,7 @@ void EditorApp::drawMenuBar(){
             buildProject();
         }
         if(ImGui::MenuItem(
-               "Rebuild Project (full)",
+               Strings::getString("engineg.menu.rebuild_project").c_str(),
                "Ctrl+Shift+B",
                false,
                !buildBlocked && !buildBusy
@@ -680,7 +821,7 @@ void EditorApp::drawMenuBar(){
         }
         ImGui::Separator();
         if(ImGui::MenuItem(
-               "Package Game (To...)",
+               Strings::getString("engineg.menu.package_game").c_str(),
                nullptr,
                false,
                !buildBlocked && !buildBusy
@@ -690,13 +831,13 @@ void EditorApp::drawMenuBar(){
         ImGui::EndMenu();
     }
 
-    if(ImGui::BeginMenu("Help")){
-        if(ImGui::MenuItem("About EngineG Editor")){
+    if(ImGui::BeginMenu(Strings::getString("engineg.menu.help").c_str())){
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.about").c_str()
+           )){
             scheduleMessage(
-                "EngineG Editor",
-                "Code-generation editor for EngineG.\n"
-                "Scene preview uses the editor camera. Game Start builds and "
-                "runs the project's generated classes and scripts in-process."
+                Strings::getString("engineg.about.title"),
+                Strings::getString("engineg.about.body")
             );
         }
         ImGui::EndMenu();
@@ -720,29 +861,52 @@ void EditorApp::drawWelcome(){
         ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoDocking;
 
-    ImGui::Begin("Welcome to EngineG", nullptr, flags);
+    ImGui::Begin(
+        uiTitle("engineg.welcome.title").c_str(),
+        nullptr,
+        flags
+    );
     ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextUnformatted("EngineG Editor");
+    ImGui::TextUnformatted(
+        Strings::getString("engineg.welcome.heading").c_str()
+    );
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextDisabled("Code-generated 3D and 2D projects for the EngineG runtime.");
+    ImGui::TextDisabled(
+        "%s",
+        Strings::getString("engineg.welcome.subtitle").c_str()
+    );
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
-    if(ImGui::Button("New Project...", ImVec2(220.0f, 36.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.menu.new_project").c_str(),
+           ImVec2(220.0f, 36.0f)
+       )){
         requestAction(PendingAction::NewProject);
     }
-    if(ImGui::Button("Open Project...", ImVec2(220.0f, 36.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.menu.open_project").c_str(),
+           ImVec2(220.0f, 36.0f)
+       )){
         requestAction(PendingAction::OpenProject);
     }
-    if(ImGui::Button("Exit", ImVec2(220.0f, 36.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.menu.exit").c_str(),
+           ImVec2(220.0f, 36.0f)
+       )){
         requestAction(PendingAction::Quit);
     }
 
     ImGui::Spacing();
-    ImGui::SeparatorText("Recent Projects");
+    ImGui::SeparatorText(
+        Strings::getString("engineg.welcome.recent_projects").c_str()
+    );
     if(recentProjects_.empty()){
-        ImGui::TextDisabled("No recent projects.");
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.welcome.no_recent").c_str()
+        );
     }else{
         for(const std::string& path : recentProjects_){
             if(ImGui::Selectable(path.c_str())){
@@ -751,14 +915,20 @@ void EditorApp::drawWelcome(){
                     onProjectLoaded();
                     break;
                 }
-                scheduleMessage("Open Project Failed", error);
+                scheduleMessage(
+                    Strings::getString("engineg.message.open_failed"),
+                    error
+                );
             }
         }
     }
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextDisabled("Project files live under Objects/, with runtime assets under Assets/.");
+    ImGui::TextDisabled(
+        "%s",
+        Strings::getString("engineg.welcome.footer").c_str()
+    );
     ImGui::End();
 }
 
@@ -792,15 +962,42 @@ void EditorApp::drawDockSpaceAndPanels(){
         ImGui::DockBuilderSplitNode(remaining, ImGuiDir_Right, 0.36f, &right, &remaining);
         ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.48f, &inspector, &project);
 
-        ImGui::DockBuilderDockWindow("Objects", left);
-        ImGui::DockBuilderDockWindow("Scripts", left);
-        ImGui::DockBuilderDockWindow("Files", left);
-        ImGui::DockBuilderDockWindow("Inspector", inspector);
-        ImGui::DockBuilderDockWindow("Project", project);
-        ImGui::DockBuilderDockWindow("Game", remaining);
-        ImGui::DockBuilderDockWindow("Scene", remaining);
-        ImGui::DockBuilderDockWindow("2D Layout", remaining);
-        ImGui::DockBuilderDockWindow("Pipeline", remaining);
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.objects.title").c_str(),
+            left
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.scripts.title").c_str(),
+            left
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.files.title").c_str(),
+            left
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.inspector.title").c_str(),
+            inspector
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.project.title").c_str(),
+            project
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.game.title").c_str(),
+            remaining
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.scene.title").c_str(),
+            remaining
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.layout2d.title").c_str(),
+            remaining
+        );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.pipeline.title").c_str(),
+            remaining
+        );
         ImGui::DockBuilderFinish(dockspaceId);
         focusScenePending_ = true;
         layoutPending_ = false;
@@ -828,39 +1025,43 @@ void EditorApp::drawDockSpaceAndPanels(){
         }
     );
     if(focusScenePending_){
-        ImGui::SetWindowFocus("Scene");
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.scene.title").c_str());
         focusScenePending_ = false;
     }
     if(focusGamePending_){
-        ImGui::SetWindowFocus("Game");
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.game.title").c_str());
         focusGamePending_ = false;
     }
     if(focusLayout2DPending_){
-        ImGui::SetWindowFocus("2D Layout");
+        ImGui::SetWindowFocus(
+            uiTitle("engineg.panel.layout2d.title").c_str()
+        );
         focusLayout2DPending_ = false;
     }
     if(focusPipelinePending_){
-        ImGui::SetWindowFocus("Pipeline");
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.pipeline.title").c_str());
         focusPipelinePending_ = false;
     }
     if(focusScriptsPending_){
-        ImGui::SetWindowFocus("Scripts");
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.scripts.title").c_str());
         focusScriptsPending_ = false;
     }
     if(focusFileBrowserPending_){
-        ImGui::SetWindowFocus("Files");
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.files.title").c_str());
         focusFileBrowserPending_ = false;
     }
     if(focusObjectsPending_){
-        ImGui::SetWindowFocus("Objects");
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.objects.title").c_str());
         focusObjectsPending_ = false;
     }
     if(focusInspectorPending_){
-        ImGui::SetWindowFocus("Inspector");
+        ImGui::SetWindowFocus(
+            uiTitle("engineg.panel.inspector.title").c_str()
+        );
         focusInspectorPending_ = false;
     }
     if(focusProjectPending_){
-        ImGui::SetWindowFocus("Project");
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.project.title").c_str());
         focusProjectPending_ = false;
     }
 }
@@ -979,7 +1180,9 @@ void EditorApp::createProjectFromForm(){
     const std::string parentText = trimCopy(projectParent_);
     const std::string name = trimCopy(projectName_);
     if(parentText.empty() || name.empty()){
-        modalError_ = "Project name and parent folder are required.";
+        modalError_ = Strings::getString(
+            "engineg.editor.error.project_name_parent_required"
+        );
         return;
     }
 
@@ -1012,7 +1215,9 @@ void EditorApp::openProjectFromForm(){
     }
     const std::string path = trimCopy(openProjectPath_);
     if(path.empty()){
-        modalError_ = "Project folder is required.";
+        modalError_ = Strings::getString(
+            "engineg.editor.error.project_folder_required"
+        );
         return;
     }
 
@@ -1070,7 +1275,10 @@ void EditorApp::onProjectLoaded(){
         pathText(session_.root()).c_str()
     );
     rememberProject(session_.root());
-    setStatus("Opened " + session_.project().data.name);
+    setStatus(Strings::format(
+        "engineg.editor.status.opened",
+        session_.project().data.name
+    ));
     updateWindowTitle();
 }
 
@@ -1081,14 +1289,20 @@ bool EditorApp::saveProject(){
 
     std::string error;
     if(!session_.save(error)){
-        scheduleMessage("Save Failed", error);
+        scheduleMessage(
+            Strings::getString("engineg.message.save_failed"),
+            error
+        );
         return false;
     }
 
     modified_ = false;
     validation_ = session_.validation();
     validationDirty_ = false;
-    setStatus("Saved " + pathText(session_.root()));
+    setStatus(Strings::format(
+        "engineg.editor.status.saved",
+        pathText(session_.root())
+    ));
     return true;
 }
 
@@ -1132,7 +1346,10 @@ void EditorApp::updateWindowTitle(){
         if(session_.isOpen()){
             glfwSetWindowTitle(window, windowTitleFor(session_.project()).c_str());
         }else{
-            glfwSetWindowTitle(window, "EngineG Editor");
+            glfwSetWindowTitle(
+                window,
+                Strings::getString("engineg.editor.window_title").c_str()
+            );
         }
     }
 }

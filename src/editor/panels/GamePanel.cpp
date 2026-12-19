@@ -9,7 +9,7 @@ namespace editor {
 void EditorApp::drawGamePanel(){
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     const bool open = ImGui::Begin(
-        "Game",
+        uiTitle("engineg.panel.game.title").c_str(),
         nullptr,
         ImGuiWindowFlags_NoCollapse |
             ImGuiWindowFlags_NoBackground |
@@ -40,7 +40,10 @@ void EditorApp::drawGamePanel(){
             ImGui::PushStyleColor(ImGuiCol_Button, startColor);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, startHover);
         }
-        if(ImGui::Button("Start", ImVec2(66.0f, 0.0f)) && canStart){
+        if(ImGui::Button(
+               Strings::getString("engineg.game.start").c_str(),
+               ImVec2(66.0f, 0.0f)
+           ) && canStart){
             beginBuild(true);
         }
         if(canStart){
@@ -53,7 +56,10 @@ void EditorApp::drawGamePanel(){
             ImGui::PushStyleColor(ImGuiCol_Button, stopColor);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, stopHover);
         }
-        if(ImGui::Button("Stop", ImVec2(66.0f, 0.0f)) && canStop){
+        if(ImGui::Button(
+               Strings::getString("engineg.game.stop").c_str(),
+               ImVec2(66.0f, 0.0f)
+           ) && canStop){
             gameRunning_ = false;
             gameStopRequested_ = true;
             gameSignature_ = "<stale>";
@@ -65,13 +71,27 @@ void EditorApp::drawGamePanel(){
         ImGui::SameLine();
         if(building){
             ImGui::TextDisabled(
+                "%s",
                 buildJob_->stage.load(std::memory_order_relaxed) ==
                     BuildJob::Compiling
-                    ? "Compiling..."
-                    : "Generating..."
+                    ? Strings::getString(
+                          "engineg.game.status.compiling"
+                      ).c_str()
+                    : Strings::getString(
+                          "engineg.game.status.generating"
+                      ).c_str()
             );
         }else{
-            ImGui::TextDisabled(gameRunning_ ? "Running" : "Stopped");
+            ImGui::TextDisabled(
+                "%s",
+                gameRunning_
+                    ? Strings::getString(
+                          "engineg.game.status.running"
+                      ).c_str()
+                    : Strings::getString(
+                          "engineg.game.status.stopped"
+                      ).c_str()
+            );
         }
 
         const ImVec2 contentPosition = ImGui::GetCursorScreenPos();
@@ -105,11 +125,19 @@ void EditorApp::drawGamePanel(){
             building
                 ? (buildJob_->stage.load(std::memory_order_relaxed) ==
                        BuildJob::Compiling
-                       ? "Game  |  compiling project..."
-                       : "Game  |  generating project code...")
+                       ? Strings::getString(
+                             "engineg.game.overlay.compiling"
+                         ).c_str()
+                       : Strings::getString(
+                             "engineg.game.overlay.generating"
+                         ).c_str())
                 : (gameRunning_
-                       ? "Game  |  running generated project runtime"
-                       : "Game  |  stopped - click Start to run")
+                       ? Strings::getString(
+                             "engineg.game.overlay.running"
+                         ).c_str()
+                       : Strings::getString(
+                             "engineg.game.overlay.stopped"
+                         ).c_str())
         );
     }
 

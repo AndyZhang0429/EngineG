@@ -1,4 +1,5 @@
 #include "preview/PreviewWorld.hpp"
+#include "editor/Strings.hpp"
 
 #include <engine/objects/properties/AnimatorProp.hpp>
 #include <engine/objects/properties/Light.hpp>
@@ -469,8 +470,11 @@ void PreviewWorld::rebuild(const Project& project, const std::filesystem::path& 
                     try{
                         meshProp->mesh.loadModel(modelPath.string());
                     }catch(const std::exception& exception){
-                        errors_ += "Model " + data->props.mesh->source + ": "
-                            + exception.what() + "\n";
+                        errors_ += Strings::format(
+                            "engineg.preview.error.model",
+                            data->props.mesh->source,
+                            exception.what()
+                        );
                         meshProp->mesh = Mesh{};
                     }
                 }

@@ -1,4 +1,5 @@
 #include "ProjectJson.hpp"
+#include "editor/Strings.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -57,7 +58,10 @@ void rejectUnknownFields(
         );
 
         if(!known){
-            ctx.error(joinField(prefix, key), "unknown field");
+            ctx.error(
+                joinField(prefix, key),
+                Strings::getString("engineg.json.error.unknown_field")
+            );
         }
     }
 }
@@ -70,12 +74,20 @@ bool readString(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_string()){
-        ctx.error(path, "must be a string");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_string")
+        );
         return false;
     }
 
@@ -91,12 +103,20 @@ bool readBool(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_boolean()){
-        ctx.error(path, "must be a boolean");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_boolean")
+        );
         return false;
     }
 
@@ -133,16 +153,29 @@ bool readInt(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_number_integer()){
-        ctx.error(path, "must be an integer");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_integer")
+        );
         return false;
     }
     if(!intFromJson(*it, out)){
-        ctx.error(path, "is outside the supported integer range");
+        ctx.error(
+            path,
+            Strings::getString(
+                "engineg.json.error.integer_out_of_range"
+            )
+        );
         return false;
     }
 
@@ -170,16 +203,29 @@ bool readNumber(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_number()){
-        ctx.error(path, "must be a number");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_number")
+        );
         return false;
     }
     if(!numberFromJson(*it, out)){
-        ctx.error(path, "must be a finite number");
+        ctx.error(
+            path,
+            Strings::getString(
+                "engineg.json.error.must_be_finite_number"
+            )
+        );
         return false;
     }
 
@@ -195,20 +241,36 @@ bool readFloat(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_number()){
-        ctx.error(path, "must be a number");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_number")
+        );
         return false;
     }
     if(!numberFromJson(*it, number)){
-        ctx.error(path, "must be a finite number");
+        ctx.error(
+            path,
+            Strings::getString(
+                "engineg.json.error.must_be_finite_number"
+            )
+        );
         return false;
     }
     if(std::fabs(number) > static_cast<double>(std::numeric_limits<float>::max())){
-        ctx.error(path, "is outside the supported float range");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.float_out_of_range")
+        );
         return false;
     }
 
@@ -225,16 +287,30 @@ bool readNumberArray(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_array()){
-        ctx.error(path, "must be an array");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_array")
+        );
         return false;
     }
     if(it->size() != N){
-        ctx.error(path, "must contain exactly " + std::to_string(N) + " numbers");
+        ctx.error(
+            path,
+            Strings::format(
+                "engineg.json.error.must_contain_numbers",
+                N
+            )
+        );
         return false;
     }
 
@@ -242,7 +318,12 @@ bool readNumberArray(const ordered_json& object, const char* key,
     for(std::size_t index = 0; index < N; ++index){
         double number = 0.0;
         if(!numberFromJson((*it)[index], number)){
-            ctx.error(indexPath(path, index), "must be a finite number");
+            ctx.error(
+                indexPath(path, index),
+                Strings::getString(
+                    "engineg.json.error.must_be_finite_number"
+                )
+            );
             return false;
         }
         values[index] = number;
@@ -260,12 +341,20 @@ bool readIntArray(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_array()){
-        ctx.error(path, "must be an array");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_array")
+        );
         return false;
     }
 
@@ -276,7 +365,10 @@ bool readIntArray(const ordered_json& object, const char* key,
         const ordered_json& element = (*it)[index];
         int number = 0;
         if(!element.is_number_integer() || !intFromJson(element, number)){
-            ctx.error(indexPath(path, index), "must be an integer");
+            ctx.error(
+                indexPath(path, index),
+                Strings::getString("engineg.json.error.must_be_integer")
+            );
             ok = false;
             continue;
         }
@@ -295,12 +387,20 @@ bool readStringArray(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_array()){
-        ctx.error(path, "must be an array");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_array")
+        );
         return false;
     }
 
@@ -310,7 +410,10 @@ bool readStringArray(const ordered_json& object, const char* key,
     for(std::size_t index = 0; index < it->size(); ++index){
         const ordered_json& element = (*it)[index];
         if(!element.is_string()){
-            ctx.error(indexPath(path, index), "must be a string");
+            ctx.error(
+                indexPath(path, index),
+                Strings::getString("engineg.json.error.must_be_string")
+            );
             ok = false;
             continue;
         }
@@ -330,12 +433,20 @@ bool readObjectField(const ordered_json& object, const char* key,
 
     if(it == object.end()){
         if(required){
-            ctx.error(path, "missing required field");
+            ctx.error(
+                path,
+                Strings::getString(
+                    "engineg.json.error.missing_required_field"
+                )
+            );
         }
         return !required;
     }
     if(!it->is_object()){
-        ctx.error(path, "must be an object");
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.must_be_object")
+        );
         return false;
     }
 
@@ -352,12 +463,18 @@ bool parseJsonText(
     try{
         out = ordered_json::parse(text);
     }catch(const nlohmann::json::exception& exception){
-        issues.addError(location, std::string("invalid JSON: ") + exception.what());
+        issues.addError(
+            location,
+            Strings::format("engineg.json.error.invalid_json", exception.what())
+        );
         return false;
     }
 
     if(!out.is_object()){
-        issues.addError(location, "root must be a JSON object");
+        issues.addError(
+            location,
+            Strings::getString("engineg.json.error.root_must_be_object")
+        );
         return false;
     }
     return true;
@@ -449,7 +566,9 @@ bool parseCameraProp(const ordered_json& object, CameraPropData& camera,
            !parseSkyboxMode(modeName, camera.skyboxMode)){
             ctx.error(
                 prefix + ".skyboxMode",
-                "must be \"solidColor\", \"cubemap\", or \"shader\""
+                Strings::getString(
+                    "engineg.json.error.skybox_mode_invalid"
+                )
             );
             ok = false;
         }
@@ -559,7 +678,10 @@ bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx)
 
         const auto requireObject = [&]() -> bool {
             if(!value.is_object()){
-                ctx.error(prefix, "must be an object");
+                ctx.error(
+                    prefix,
+                    Strings::getString("engineg.json.error.must_be_object")
+                );
                 return false;
             }
             return true;
@@ -630,7 +752,10 @@ bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx)
                 ok = false;
             }
         }else{
-            ctx.error(prefix, "unknown property");
+            ctx.error(
+                prefix,
+                Strings::getString("engineg.json.error.unknown_property")
+            );
             ok = false;
         }
     }
@@ -717,7 +842,10 @@ bool parsePipelineTool(
     std::string kind;
     ok = readString(object, "kind", prefix, true, kind, ctx) && ok;
     if(!kind.empty() && !parsePipelineToolKind(kind, tool.kind)){
-        ctx.error(prefix + ".kind", "unknown pipeline tool kind");
+        ctx.error(
+            prefix + ".kind",
+            Strings::getString("engineg.json.error.unknown_tool_kind")
+        );
         ok = false;
     }
     ok = readFloat(object, "factor", prefix, false, tool.factor, ctx) && ok;
@@ -753,7 +881,10 @@ bool parsePipelineLink(
         }else if(kind == "int"){
             link.image = false;
         }else{
-            ctx.error(prefix + ".kind", "must be \"image\" or \"int\"");
+            ctx.error(
+                prefix + ".kind",
+                Strings::getString("engineg.json.error.link_kind_invalid")
+            );
             ok = false;
         }
     }
@@ -1009,14 +1140,23 @@ bool parseProjectData(
     }
 
     if(parsed.format != kProjectDataFormat){
-        ctx.error("format", std::string("expected \"") + kProjectDataFormat + "\"");
+        ctx.error(
+            "format",
+            Strings::format(
+                "engineg.json.error.expected_format",
+                kProjectDataFormat
+            )
+        );
         ok = false;
     }
     if(parsed.version != kProjectFormatVersion){
         ctx.error(
             "version",
-            "unsupported version " + std::to_string(parsed.version)
-                + " (expected " + std::to_string(kProjectFormatVersion) + ")"
+            Strings::format(
+                "engineg.json.error.unsupported_version",
+                parsed.version,
+                kProjectFormatVersion
+            )
         );
         ok = false;
     }
@@ -1063,17 +1203,26 @@ bool parseEngineState(
 
     const auto pipesIt = root.find("pipes");
     if(pipesIt == root.end()){
-        ctx.error("pipes", "missing required field");
+        ctx.error(
+            "pipes",
+            Strings::getString("engineg.json.error.missing_required_field")
+        );
         ok = false;
     }else if(!pipesIt->is_array()){
-        ctx.error("pipes", "must be an array");
+        ctx.error(
+            "pipes",
+            Strings::getString("engineg.json.error.must_be_array")
+        );
         ok = false;
     }else{
         for(std::size_t index = 0; index < pipesIt->size(); ++index){
             const ordered_json& entry = (*pipesIt)[index];
             const std::string prefix = "pipes[" + std::to_string(index) + "]";
             if(!entry.is_object()){
-                ctx.error(prefix, "must be an object");
+                ctx.error(
+                    prefix,
+                    Strings::getString("engineg.json.error.must_be_object")
+                );
                 ok = false;
                 continue;
             }
@@ -1087,7 +1236,10 @@ bool parseEngineState(
     const auto propertyPipesIt = root.find("propertyPipes");
     if(propertyPipesIt != root.end()){
         if(!propertyPipesIt->is_array()){
-            ctx.error("propertyPipes", "must be an array");
+            ctx.error(
+                "propertyPipes",
+                Strings::getString("engineg.json.error.must_be_array")
+            );
             ok = false;
         }else{
             for(std::size_t index = 0; index < propertyPipesIt->size(); ++index){
@@ -1095,7 +1247,12 @@ bool parseEngineState(
                 const std::string prefix =
                     "propertyPipes[" + std::to_string(index) + "]";
                 if(!entry.is_object()){
-                    ctx.error(prefix, "must be an object");
+                    ctx.error(
+                        prefix,
+                        Strings::getString(
+                            "engineg.json.error.must_be_object"
+                        )
+                    );
                     ok = false;
                     continue;
                 }
@@ -1110,7 +1267,10 @@ bool parseEngineState(
     const auto pipelineToolsIt = root.find("pipelineTools");
     if(pipelineToolsIt != root.end()){
         if(!pipelineToolsIt->is_array()){
-            ctx.error("pipelineTools", "must be an array");
+            ctx.error(
+                "pipelineTools",
+                Strings::getString("engineg.json.error.must_be_array")
+            );
             ok = false;
         }else{
             for(std::size_t index = 0; index < pipelineToolsIt->size(); ++index){
@@ -1118,7 +1278,12 @@ bool parseEngineState(
                 const std::string prefix =
                     "pipelineTools[" + std::to_string(index) + "]";
                 if(!entry.is_object()){
-                    ctx.error(prefix, "must be an object");
+                    ctx.error(
+                        prefix,
+                        Strings::getString(
+                            "engineg.json.error.must_be_object"
+                        )
+                    );
                     ok = false;
                     continue;
                 }
@@ -1133,7 +1298,10 @@ bool parseEngineState(
     const auto pipelineLinksIt = root.find("pipelineLinks");
     if(pipelineLinksIt != root.end()){
         if(!pipelineLinksIt->is_array()){
-            ctx.error("pipelineLinks", "must be an array");
+            ctx.error(
+                "pipelineLinks",
+                Strings::getString("engineg.json.error.must_be_array")
+            );
             ok = false;
         }else{
             for(std::size_t index = 0; index < pipelineLinksIt->size(); ++index){
@@ -1141,7 +1309,12 @@ bool parseEngineState(
                 const std::string prefix =
                     "pipelineLinks[" + std::to_string(index) + "]";
                 if(!entry.is_object()){
-                    ctx.error(prefix, "must be an object");
+                    ctx.error(
+                        prefix,
+                        Strings::getString(
+                            "engineg.json.error.must_be_object"
+                        )
+                    );
                     ok = false;
                     continue;
                 }
@@ -1154,14 +1327,23 @@ bool parseEngineState(
     }
 
     if(parsed.format != kEngineStateFormat){
-        ctx.error("format", std::string("expected \"") + kEngineStateFormat + "\"");
+        ctx.error(
+            "format",
+            Strings::format(
+                "engineg.json.error.expected_format",
+                kEngineStateFormat
+            )
+        );
         ok = false;
     }
     if(parsed.version != kProjectFormatVersion){
         ctx.error(
             "version",
-            "unsupported version " + std::to_string(parsed.version)
-                + " (expected " + std::to_string(kProjectFormatVersion) + ")"
+            Strings::format(
+                "engineg.json.error.unsupported_version",
+                parsed.version,
+                kProjectFormatVersion
+            )
         );
         ok = false;
     }
@@ -1205,7 +1387,10 @@ bool parseObject(
     }else if(world == "2d"){
         parsed.world = World::TwoD;
     }else if(!world.empty()){
-        ctx.error("world", "must be \"3d\" or \"2d\"");
+        ctx.error(
+            "world",
+            Strings::getString("engineg.json.error.world_invalid")
+        );
         ok = false;
     }
 

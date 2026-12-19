@@ -2,6 +2,8 @@
 // is independent from the runtime window.
 #include "panels/Layout2DPanel.hpp"
 
+#include "EditorShared.hpp"
+
 #include <imgui.h>
 
 #include <algorithm>
@@ -16,19 +18,19 @@ namespace editor {
 namespace {
 
 struct AspectOption {
-    const char* label;
+    const char* labelKey;
     float aspect;
 };
 
 constexpr AspectOption kAspectOptions[] = {
-    {"1:1 (square)", 1.0f},
-    {"4:3", 4.0f / 3.0f},
-    {"3:2", 3.0f / 2.0f},
-    {"16:10", 16.0f / 10.0f},
-    {"16:9", 16.0f / 9.0f},
-    {"3:4", 3.0f / 4.0f},
-    {"2:3", 2.0f / 3.0f},
-    {"9:16", 9.0f / 16.0f}
+    {"engineg.layout2d.aspect.square", 1.0f},
+    {"engineg.layout2d.aspect.4_3", 4.0f / 3.0f},
+    {"engineg.layout2d.aspect.3_2", 3.0f / 2.0f},
+    {"engineg.layout2d.aspect.16_10", 16.0f / 10.0f},
+    {"engineg.layout2d.aspect.16_9", 16.0f / 9.0f},
+    {"engineg.layout2d.aspect.3_4", 3.0f / 4.0f},
+    {"engineg.layout2d.aspect.2_3", 2.0f / 3.0f},
+    {"engineg.layout2d.aspect.9_16", 9.0f / 16.0f}
 };
 
 ImU32 toColor(const std::array<double, 4>& source){
@@ -78,7 +80,7 @@ void Layout2DPanel::draw(
     const ModifiedCallback& onObjectModified
 ){
     const bool open = ImGui::Begin(
-        "2D Layout",
+        uiTitle("engineg.panel.layout2d.title").c_str(),
         nullptr,
         ImGuiWindowFlags_NoCollapse |
             ImGuiWindowFlags_NoScrollbar |
@@ -86,19 +88,27 @@ void Layout2DPanel::draw(
     );
     if(open){
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Edit frame");
+        ImGui::TextUnformatted(
+            Strings::getString("engineg.layout2d.edit_frame").c_str()
+        );
         ImGui::SameLine();
         ImGui::SetNextItemWidth(150.0f);
+        const std::string selectedAspectLabel = Strings::getString(
+            kAspectOptions[aspectIndex_].labelKey
+        );
         if(ImGui::BeginCombo(
                "##layout2dAspect",
-               kAspectOptions[aspectIndex_].label
+               selectedAspectLabel.c_str()
            )){
             for(int index = 0;
                 index < IM_ARRAYSIZE(kAspectOptions);
                 ++index){
                 const bool selected = index == aspectIndex_;
+                const std::string aspectLabel = Strings::getString(
+                    kAspectOptions[index].labelKey
+                );
                 if(ImGui::Selectable(
-                       kAspectOptions[index].label,
+                       aspectLabel.c_str(),
                        selected
                    )){
                     aspectIndex_ = index;
@@ -111,17 +121,18 @@ void Layout2DPanel::draw(
         }
         if(ImGui::IsItemHovered()){
             ImGui::SetTooltip(
-                "The edit frame only changes this 2D view.\n"
-                "2D layout coordinates are normalized (0-1); the runtime window "
-                "can have any size or aspect."
+                "%s",
+                Strings::getString("engineg.layout2d.edit_frame_tooltip").c_str()
             );
         }
         ImGui::SameLine();
         ImGui::TextDisabled(
-            "Editor-only shape; runtime window aspect is independent."
+            "%s",
+            Strings::getString("engineg.layout2d.edit_frame_note").c_str()
         );
         ImGui::TextDisabled(
-            "LMB drag: move  |  8 handles: resize  |  Esc: deselect"
+            "%s",
+            Strings::getString("engineg.layout2d.controls_hint").c_str()
         );
 
         const ImVec2 contentPosition = ImGui::GetCursorScreenPos();
@@ -733,7 +744,9 @@ void Layout2DPanel::draw(
                 drawList->AddText(
                     ImVec2(screenMin.x + 10.0f, screenMin.y + 10.0f),
                     IM_COL32(255, 120, 120, 220),
-                    "The 2D root object is missing."
+                    Strings::getString(
+                        "engineg.layout2d.root_missing"
+                    ).c_str()
                 );
             }
 

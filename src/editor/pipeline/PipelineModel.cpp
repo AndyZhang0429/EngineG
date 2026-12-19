@@ -1,4 +1,5 @@
 #include "editor/pipeline/PipelineModel.hpp"
+#include "editor/Strings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,17 +21,24 @@ std::string nodeLocation(int nodeId){
     return nodeId < 0 ? "Objects/engine.json" : objectLocation(nodeId);
 }
 
-const char* toolLabel(PipelineToolKind kind){
+std::string toolLabel(PipelineToolKind kind){
     switch(kind){
-        case PipelineToolKind::Invert: return "Invert";
-        case PipelineToolKind::Blend: return "Blend";
-        case PipelineToolKind::Split: return "Split";
-        case PipelineToolKind::Copy: return "Copy";
-        case PipelineToolKind::Color: return "Color";
-        case PipelineToolKind::Value: return "Value";
-        case PipelineToolKind::Image: return "Image";
+        case PipelineToolKind::Invert:
+            return Strings::getString("engineg.pipeline.name.invert");
+        case PipelineToolKind::Blend:
+            return Strings::getString("engineg.pipeline.name.blend");
+        case PipelineToolKind::Split:
+            return Strings::getString("engineg.pipeline.name.split");
+        case PipelineToolKind::Copy:
+            return Strings::getString("engineg.pipeline.name.copy");
+        case PipelineToolKind::Color:
+            return Strings::getString("engineg.pipeline.name.color");
+        case PipelineToolKind::Value:
+            return Strings::getString("engineg.pipeline.name.value");
+        case PipelineToolKind::Image:
+            return Strings::getString("engineg.pipeline.name.image");
     }
-    return "Tool";
+    return Strings::getString("engineg.pipeline.name.tool");
 }
 
 std::string formatNumber(double value){
@@ -118,7 +126,7 @@ void addLink(
     if(source == nullptr || target == nullptr){
         graph.issues.addError(
             "Objects/engine.json",
-            "pipeline: connection references a non-pipeline node"
+            Strings::getString("engineg.pipeline.issue.non_pipeline_node")
         );
         return;
     }
@@ -128,7 +136,7 @@ void addLink(
     if(output == nullptr || input == nullptr){
         graph.issues.addError(
             nodeLocation(target->objectId),
-            "pipeline: connection uses an unknown port"
+            Strings::getString("engineg.pipeline.issue.unknown_port")
         );
         return;
     }
@@ -137,7 +145,10 @@ void addLink(
        output->dynamic != link.dynamic || input->dynamic != link.dynamic){
         graph.issues.addError(
             nodeLocation(target->objectId),
-            "pipeline: port type mismatch on \"" + input->label + "\""
+            Strings::format(
+                "engineg.pipeline.issue.port_type_mismatch",
+                input->label
+            )
         );
         return;
     }
@@ -145,14 +156,20 @@ void addLink(
     if(output->connected){
         graph.issues.addError(
             nodeLocation(source->objectId),
-            "pipeline: output \"" + output->label + "\" is connected more than once"
+            Strings::format(
+                "engineg.pipeline.issue.output_connected_twice",
+                output->label
+            )
         );
         return;
     }
     if(input->connected){
         graph.issues.addError(
             nodeLocation(target->objectId),
-            "pipeline: input \"" + input->label + "\" is connected more than once"
+            Strings::format(
+                "engineg.pipeline.issue.input_connected_twice",
+                input->label
+            )
         );
         return;
     }
@@ -197,51 +214,73 @@ PipelineGraph buildPipelineGraph(
             node.world = object.world;
             node.inputs.push_back(makePort(
                 "targetWidth",
-                "Target Width",
+                Strings::getString("engineg.pipeline.property.target_width"),
                 PipelinePortKind::Integer,
                 false,
                 true
             ));
             node.inputs.push_back(makePort(
                 "targetHeight",
-                "Target Height",
+                Strings::getString("engineg.pipeline.property.target_height"),
                 PipelinePortKind::Integer,
                 false,
                 true
             ));
             node.outputs.push_back(makePort(
                 "image",
-                "Image",
+                Strings::getString("engineg.pipeline.name.image"),
                 PipelinePortKind::Image,
                 true
             ));
 
             if(object.props.camera.has_value()){
                 const CameraPropData& camera = *object.props.camera;
-                node.properties.push_back({"FOV", formatNumber(camera.fov) + " rad"});
-                node.properties.push_back({"Near", formatNumber(camera.nearPlane)});
-                node.properties.push_back({"Far", formatNumber(camera.farPlane)});
                 node.properties.push_back({
-                    "Ray tracing",
-                    camera.rayTracing ? "on" : "off"
+                    Strings::getString("engineg.pipeline.property.fov"),
+                    formatNumber(camera.fov) + " rad"
                 });
                 node.properties.push_back({
-                    "Supersampling",
+                    Strings::getString("engineg.pipeline.property.near"),
+                    formatNumber(camera.nearPlane)
+                });
+                node.properties.push_back({
+                    Strings::getString("engineg.pipeline.property.far"),
+                    formatNumber(camera.farPlane)
+                });
+                node.properties.push_back({
+                    Strings::getString("engineg.pipeline.property.ray_tracing"),
+                    camera.rayTracing
+                        ? Strings::getString("engineg.pipeline.value.on")
+                        : Strings::getString("engineg.pipeline.value.off")
+                });
+                node.properties.push_back({
+                    Strings::getString(
+                        "engineg.pipeline.property.supersampling"
+                    ),
                     std::to_string(camera.rayTracingSupersampling) + "x"
                 });
                 node.properties.push_back({
-                    "RT shader",
+                    Strings::getString("engineg.pipeline.property.rt_shader"),
                     camera.raytracingShader.empty()
-                        ? "built-in rt.comp"
+                        ? Strings::getString(
+                              "engineg.pipeline.value.builtin_rt"
+                          )
                         : camera.raytracingShader
                 });
             }else{
-                node.properties.push_back({"Camera", "missing camera prop"});
+                node.properties.push_back({
+                    Strings::getString("engineg.pipeline.property.camera"),
+                    Strings::getString(
+                        "engineg.pipeline.value.missing_camera_prop"
+                    )
+                });
             }
             const int pipeId = object.props.graphicPipeInput->pipe;
             node.properties.push_back({
-                "Pipe",
-                pipeId > 0 ? std::to_string(pipeId) : "unbound"
+                Strings::getString("engineg.pipeline.property.pipe"),
+                pipeId > 0
+                    ? std::to_string(pipeId)
+                    : Strings::getString("engineg.pipeline.value.unbound")
             });
             graph.nodes.push_back(std::move(node));
             if(pipeId > 0){
@@ -257,20 +296,20 @@ PipelineGraph buildPipelineGraph(
             node.world = object.world;
             node.inputs.push_back(makePort(
                 "image",
-                "Image",
+                Strings::getString("engineg.pipeline.name.image"),
                 PipelinePortKind::Image,
                 true,
                 true
             ));
             PipelinePort actualWidth = makePort(
                 "actualWidth",
-                "Actual Width",
+                Strings::getString("engineg.pipeline.property.actual_width"),
                 PipelinePortKind::Integer,
                 false
             );
             PipelinePort actualHeight = makePort(
                 "actualHeight",
-                "Actual Height",
+                Strings::getString("engineg.pipeline.property.actual_height"),
                 PipelinePortKind::Integer,
                 false
             );
@@ -285,24 +324,32 @@ PipelineGraph buildPipelineGraph(
                 actualWidth.value = std::to_string(node.canvasPixelWidth) + " px";
                 actualHeight.value = std::to_string(node.canvasPixelHeight) + " px";
                 node.properties.push_back({
-                    "Rect",
+                    Strings::getString("engineg.pipeline.property.rect"),
                     formatNumber(transform.width) + " x " +
-                        formatNumber(transform.height) + " normalized"
+                        formatNumber(transform.height) + " " +
+                        Strings::getString(
+                            "engineg.pipeline.value.normalized"
+                        )
                 });
                 node.properties.push_back({
-                    "Z",
+                    Strings::getString("engineg.pipeline.property.z"),
                     formatNumber(transform.position[2])
                 });
             }else{
-                actualWidth.value = "unknown";
-                actualHeight.value = "unknown";
+                const std::string unknown = Strings::getString(
+                    "engineg.pipeline.value.unknown"
+                );
+                actualWidth.value = unknown;
+                actualHeight.value = unknown;
             }
             node.outputs.push_back(std::move(actualWidth));
             node.outputs.push_back(std::move(actualHeight));
             const int pipeId = object.props.canvas->pipe;
             node.properties.push_back({
-                "Pipe",
-                pipeId > 0 ? std::to_string(pipeId) : "unbound"
+                Strings::getString("engineg.pipeline.property.pipe"),
+                pipeId > 0
+                    ? std::to_string(pipeId)
+                    : Strings::getString("engineg.pipeline.value.unbound")
             });
             graph.nodes.push_back(std::move(node));
             if(pipeId > 0){
@@ -315,12 +362,16 @@ PipelineGraph buildPipelineGraph(
         PipelineNode node;
         node.objectId = tool.id;
         node.name = toolLabel(tool.kind);
-        node.className = std::string(toolLabel(tool.kind)) +
+        node.className = toolLabel(tool.kind) +
             (tool.kind == PipelineToolKind::Color ||
              tool.kind == PipelineToolKind::Value ||
              tool.kind == PipelineToolKind::Image
-                ? " Source"
-                : " Tool");
+                ? " " + Strings::getString(
+                      "engineg.pipeline.value.class_source"
+                  )
+                : " " + Strings::getString(
+                      "engineg.pipeline.value.class_tool"
+                  ));
         node.toolKind = tool.kind;
         node.toolFactor = tool.factor;
         node.toolColor = tool.color;
@@ -356,33 +407,63 @@ PipelineGraph buildPipelineGraph(
 
         switch(tool.kind){
             case PipelineToolKind::Invert:
-                addImageInput("image", "Image");
-                addImageOutput("image", "Image");
+                addImageInput(
+                    "image",
+                    Strings::getString("engineg.pipeline.name.image")
+                );
+                addImageOutput(
+                    "image",
+                    Strings::getString("engineg.pipeline.name.image")
+                );
                 break;
             case PipelineToolKind::Blend:
-                addImageInput("imageA", "Image A");
-                addImageInput("imageB", "Image B");
-                addImageOutput("image", "Image");
+                addImageInput(
+                    "imageA",
+                    Strings::getString("engineg.pipeline.port.image_a")
+                );
+                addImageInput(
+                    "imageB",
+                    Strings::getString("engineg.pipeline.port.image_b")
+                );
+                addImageOutput(
+                    "image",
+                    Strings::getString("engineg.pipeline.name.image")
+                );
                 node.properties.push_back({
-                    "Factor",
+                    Strings::getString("engineg.pipeline.property.factor"),
                     formatNumber(static_cast<double>(tool.factor))
                 });
                 break;
             case PipelineToolKind::Split:
-                addImageInput("image", "Image");
+                addImageInput(
+                    "image",
+                    Strings::getString("engineg.pipeline.name.image")
+                );
                 addImageOutput("r", "R");
                 addImageOutput("g", "G");
                 addImageOutput("b", "B");
                 break;
             case PipelineToolKind::Copy:
-                addImageInput("image", "Image");
-                addImageOutput("image1", "Image 1");
-                addImageOutput("image2", "Image 2");
+                addImageInput(
+                    "image",
+                    Strings::getString("engineg.pipeline.name.image")
+                );
+                addImageOutput(
+                    "image1",
+                    Strings::getString("engineg.pipeline.link.image_1")
+                );
+                addImageOutput(
+                    "image2",
+                    Strings::getString("engineg.pipeline.link.image_2")
+                );
                 break;
             case PipelineToolKind::Color:
-                addImageOutput("image", "Image");
+                addImageOutput(
+                    "image",
+                    Strings::getString("engineg.pipeline.name.image")
+                );
                 node.properties.push_back({
-                    "Color",
+                    Strings::getString("engineg.pipeline.property.color"),
                     formatNumber(tool.color[0]) + ", " +
                         formatNumber(tool.color[1]) + ", " +
                         formatNumber(tool.color[2]) + ", " +
@@ -392,21 +473,26 @@ PipelineGraph buildPipelineGraph(
             case PipelineToolKind::Value:
                 node.outputs.push_back(makePort(
                     "value",
-                    "Value",
+                    Strings::getString("engineg.pipeline.property.value"),
                     PipelinePortKind::Integer,
                     false
                 ));
                 node.properties.push_back({
-                    "Value",
+                    Strings::getString("engineg.pipeline.property.value"),
                     std::to_string(tool.value)
                 });
                 break;
             case PipelineToolKind::Image:
-                addImageOutput("image", "Image");
+                addImageOutput(
+                    "image",
+                    Strings::getString("engineg.pipeline.name.image")
+                );
                 node.properties.push_back({
-                    "Image",
+                    Strings::getString("engineg.pipeline.property.image"),
                     tool.image.empty()
-                        ? "unassigned"
+                        ? Strings::getString(
+                              "engineg.pipeline.value.unassigned"
+                          )
                         : "Assets/Images/" + tool.image
                 });
                 break;
@@ -432,17 +518,21 @@ PipelineGraph buildPipelineGraph(
         if(hasCamera && cameraIt->second.size() > 1){
             graph.issues.addError(
                 "Objects/engine.json",
-                "pipeline: GraphicPipe " + std::to_string(pipe.id) +
-                    " has multiple camera outputs: " +
+                Strings::format(
+                    "engineg.pipeline.issue.multiple_camera_outputs",
+                    pipe.id,
                     joinObjectIds(cameraIt->second, project)
+                )
             );
         }
         if(hasCanvas && canvasIt->second.size() > 1){
             graph.issues.addError(
                 "Objects/engine.json",
-                "pipeline: GraphicPipe " + std::to_string(pipe.id) +
-                    " has multiple canvas inputs: " +
+                Strings::format(
+                    "engineg.pipeline.issue.multiple_canvas_inputs",
+                    pipe.id,
                     joinObjectIds(canvasIt->second, project)
+                )
             );
         }
         if(hasCamera && hasCanvas &&
@@ -497,9 +587,11 @@ PipelineGraph buildPipelineGraph(
             if(input.required && !input.connected){
                 graph.issues.addError(
                     nodeLocation(node.objectId),
-                    "pipeline: required input \"" + input.label +
-                        "\" (" + pipelinePortKindName(input.kind) +
-                        ") is not connected"
+                    Strings::format(
+                        "engineg.pipeline.issue.required_input_unconnected",
+                        input.label,
+                        pipelinePortKindName(input.kind)
+                    )
                 );
             }
         }
@@ -524,7 +616,11 @@ PipelineGraph buildPipelineGraph(
         PipelinePort* source = findPort(canvas->outputs, link.fromPort);
         PipelinePort* target = findPort(camera->inputs, link.toPort);
         if(source != nullptr && target != nullptr){
-            target->value = source->value + " from " + canvas->name;
+            target->value = Strings::format(
+                "engineg.pipeline.value.from",
+                source->value,
+                canvas->name
+            );
         }
     }
 
@@ -576,8 +672,10 @@ PipelineGraph buildPipelineGraph(
         }
         graph.issues.addError(
             "Objects/engine.json",
-            "pipeline: cycle detected in dynamic connections: " +
+            Strings::format(
+                "engineg.pipeline.issue.cycle",
                 joinObjectIds(cycleNodes, project)
+            )
         );
     }
 

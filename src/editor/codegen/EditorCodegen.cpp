@@ -155,7 +155,7 @@ void EditorApp::serviceIncrementalCodegen(){
     }else{
         codegenFailed_ = true;
         codegenError_ = error;
-        setStatus("Code generation failed - see Validation");
+        setStatus(Strings::getString("engineg.codegen.status.failed"));
     }
 }
 

@@ -75,14 +75,18 @@ void EditorApp::requestDeleteScript(const std::string& relativePath){
 void EditorApp::performDeleteScript(){
     scriptDeleteError_.clear();
     if(!session_.isOpen()){
-        scriptDeleteError_ = "No project is open.";
+        scriptDeleteError_ = Strings::getString(
+            "engineg.error.no_project_open"
+        );
         return;
     }
 
     const std::filesystem::path relative =
         std::filesystem::u8path(deleteScriptPath_);
     if(!validDeletePath(relative)){
-        scriptDeleteError_ = "Invalid script path.";
+        scriptDeleteError_ = Strings::getString(
+            "engineg.scripts.error.invalid_path"
+        );
         return;
     }
 
@@ -116,8 +120,11 @@ void EditorApp::performDeleteScript(){
     if(std::filesystem::is_regular_file(header, error)){
         std::filesystem::remove(header, error);
         if(error){
-            scriptDeleteError_ = "Cannot delete " + pathText(header) +
-                ": " + error.message();
+            scriptDeleteError_ = Strings::format(
+                "engineg.scripts.error.cannot_delete_file",
+                pathText(header),
+                error.message()
+            );
             return;
         }
         removedAny = true;
@@ -126,28 +133,39 @@ void EditorApp::performDeleteScript(){
     if(std::filesystem::is_regular_file(source, error)){
         std::filesystem::remove(source, error);
         if(error){
-            scriptDeleteError_ = "Cannot delete " + pathText(source) +
-                ": " + error.message();
+            scriptDeleteError_ = Strings::format(
+                "engineg.scripts.error.cannot_delete_file",
+                pathText(source),
+                error.message()
+            );
             return;
         }
         removedAny = true;
     }
     if(!removedAny){
-        scriptDeleteError_ = "Script files could not be found.";
+        scriptDeleteError_ = Strings::getString(
+            "engineg.scripts.error.files_not_found"
+        );
         return;
     }
 
     markStructureModified();
-    scriptsPanelMessage_ = "Deleted " + deleteScriptPath_ +
-        (detached > 0
-            ? " (detached from " + std::to_string(detached) + " object(s))"
-            : "");
+    scriptsPanelMessage_ = detached > 0
+        ? Strings::format(
+              "engineg.status.deleted_script_detached",
+              deleteScriptPath_,
+              detached
+          )
+        : Strings::format(
+              "engineg.status.deleted_script",
+              deleteScriptPath_
+          );
     setStatus(scriptsPanelMessage_);
 }
 
 void EditorApp::drawDeleteScriptModal(){
     if(!ImGui::BeginPopupModal(
-           kPopupDeleteScript,
+           uiTitle(kPopupDeleteScript).c_str(),
            nullptr,
            ImGuiWindowFlags_AlwaysAutoResize
        )){
@@ -161,15 +179,17 @@ void EditorApp::drawDeleteScriptModal(){
         attached = attachedObjectCount(session_.project(), script);
     }
 
-    ImGui::TextWrapped(
-        "Delete \"%s\"? This cannot be undone.",
-        deleteScriptPath_.c_str()
+    const std::string confirmText = Strings::format(
+        "engineg.modal.delete_script.confirm",
+        deleteScriptPath_
     );
+    ImGui::TextWrapped("%s", confirmText.c_str());
     if(attached > 0){
-        ImGui::TextWrapped(
-            "It is attached to %d object(s); those attachments will be removed.",
+        const std::string attachedText = Strings::format(
+            "engineg.modal.delete_script.attached",
             attached
         );
+        ImGui::TextWrapped("%s", attachedText.c_str());
     }
     if(!scriptDeleteError_.empty()){
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.45f, 1.0f));
@@ -178,14 +198,20 @@ void EditorApp::drawDeleteScriptModal(){
     }
 
     ImGui::Spacing();
-    if(ImGui::Button("Delete", ImVec2(120.0f, 0.0f))){
+    if(ImGui::Button(
+           Strings::getString("engineg.common.delete").c_str(),
+           ImVec2(120.0f, 0.0f)
+       )){
         performDeleteScript();
         if(scriptDeleteError_.empty()){
             ImGui::CloseCurrentPopup();
         }
     }
     ImGui::SameLine();
-    if(ImGui::Button("Cancel", ImVec2(120.0f, 0.0f)) ||
+    if(ImGui::Button(
+           Strings::getString("engineg.common.cancel").c_str(),
+           ImVec2(120.0f, 0.0f)
+       ) ||
        ImGui::IsKeyPressed(ImGuiKey_Escape, false)){
         scriptDeleteError_.clear();
         ImGui::CloseCurrentPopup();
@@ -194,10 +220,17 @@ void EditorApp::drawDeleteScriptModal(){
 }
 
 void EditorApp::drawScriptsPanel(){
-    ImGui::Begin("Scripts", nullptr, ImGuiWindowFlags_NoCollapse);
+    ImGui::Begin(
+        uiTitle("engineg.panel.scripts.title").c_str(),
+        nullptr,
+        ImGuiWindowFlags_NoCollapse
+    );
 
     if(!session_.isOpen()){
-        ImGui::TextDisabled("Open a project to manage scripts.");
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.scripts.open_project_hint").c_str()
+        );
         ImGui::End();
         return;
     }
@@ -207,39 +240,56 @@ void EditorApp::drawScriptsPanel(){
     const std::vector<ScriptInfo> scripts = collectProjectScripts(root);
     ObjectData* selected = selectedObject();
 
-    ImGui::SeparatorText("New Script");
+    ImGui::SeparatorText(
+        Strings::getString("engineg.scripts.new_script").c_str()
+    );
     ImGui::SetNextItemWidth(175.0f);
     ImGui::InputTextWithHint(
         "##NewScriptName",
-        "Class name",
+        Strings::getString("engineg.scripts.class_name_hint").c_str(),
         newScriptName_,
         sizeof(newScriptName_)
     );
     ImGui::SameLine();
-    static const char* const worldNames[] = {"3D", "2D"};
+    const std::string world3DLabel =
+        Strings::getString("engineg.common.world_3d");
+    const std::string world2DLabel =
+        Strings::getString("engineg.common.world_2d");
+    const char* const worldNames[] = {
+        world3DLabel.c_str(),
+        world2DLabel.c_str()
+    };
     ImGui::SetNextItemWidth(64.0f);
     ImGui::Combo("##NewScriptWorld", &newScriptWorld_, worldNames, 2);
     ImGui::SameLine();
-    if(ImGui::Button("Create")){
+    if(ImGui::Button(Strings::getString("engineg.common.create").c_str())){
         const std::string name = trimCopy(newScriptName_);
         std::string error;
         std::error_code filesystemError;
         if(!isValidScriptClassName(name)){
-            error = "Name must be a valid C++ class identifier.";
+            error = Strings::getString(
+                "engineg.scripts.error.invalid_class_name"
+            );
         }else if(name == "MonoBehavior" || name == "MonoBehavior2D"){
-            error = "That name is reserved by the engine.";
+            error = Strings::getString(
+                "engineg.scripts.error.reserved_class_name"
+            );
         }else{
             const std::string lowerName = scriptLower(name);
             for(const ScriptInfo& script : scripts){
                 if(scriptLower(script.className) == lowerName){
-                    error = "A script with this class name already exists.";
+                    error = Strings::getString(
+                        "engineg.scripts.error.class_exists"
+                    );
                     break;
                 }
             }
             for(const auto& entry : project.objects){
                 if(error.empty() &&
-                   scriptLower(entry.second.className) == lowerName){
-                    error = "An object already uses this class name.";
+                    scriptLower(entry.second.className) == lowerName){
+                    error = Strings::getString(
+                        "engineg.scripts.error.object_uses_class"
+                    );
                 }
             }
         }
@@ -250,15 +300,19 @@ void EditorApp::drawScriptsPanel(){
         const std::filesystem::path source =
             scriptDir / (name + ".cpp");
         if(error.empty() &&
-           (std::filesystem::exists(header, filesystemError) ||
+            (std::filesystem::exists(header, filesystemError) ||
             std::filesystem::exists(source, filesystemError))){
-            error = "The script file already exists.";
+            error = Strings::getString(
+                "engineg.scripts.error.file_exists"
+            );
         }
         if(error.empty()){
             std::filesystem::create_directories(scriptDir, filesystemError);
             if(filesystemError){
-                error = "Cannot create Scripts directory: " +
-                    filesystemError.message();
+                error = Strings::format(
+                    "engineg.scripts.error.create_directory",
+                    filesystemError.message()
+                );
             }
         }
         if(error.empty()){
@@ -278,13 +332,19 @@ void EditorApp::drawScriptsPanel(){
                 "}\n";
             std::ofstream headerFile(header, std::ios::binary);
             if(!headerFile){
-                error = "Cannot write " + pathText(header);
+                error = Strings::format(
+                    "engineg.scripts.error.cannot_write",
+                    pathText(header)
+                );
             }else{
                 headerFile << headerText;
                 headerFile.close();
                 std::ofstream sourceFile(source, std::ios::binary);
                 if(!sourceFile){
-                    error = "Cannot write " + pathText(source);
+                    error = Strings::format(
+                        "engineg.scripts.error.cannot_write",
+                        pathText(source)
+                    );
                     std::filesystem::remove(header, filesystemError);
                 }else{
                     sourceFile << sourceText;
@@ -295,7 +355,10 @@ void EditorApp::drawScriptsPanel(){
 
         if(error.empty()){
             newScriptName_[0] = '\0';
-            scriptsPanelMessage_ = "Created Scripts/" + name + ".hpp and .cpp";
+            scriptsPanelMessage_ = Strings::format(
+                "engineg.status.created_script",
+                name
+            );
             setStatus(scriptsPanelMessage_);
             markStructureModified();
         }else{
@@ -309,14 +372,19 @@ void EditorApp::drawScriptsPanel(){
         ImGui::PopTextWrapPos();
     }
 
-    ImGui::SeparatorText("Scripts");
+    ImGui::SeparatorText(
+        Strings::getString("engineg.panel.scripts.title").c_str()
+    );
     ImGui::BeginChild(
         "##ScriptList",
         ImVec2(0.0f, 0.0f),
         ImGuiChildFlags_Borders
     );
     if(scripts.empty()){
-        ImGui::TextDisabled("No .hpp scripts found under Scripts/.");
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.scripts.empty_list").c_str()
+        );
     }
 
     for(const ScriptInfo& script : scripts){
@@ -325,23 +393,39 @@ void EditorApp::drawScriptsPanel(){
         ImGui::TextUnformatted(script.className.c_str());
         ImGui::SameLine();
         if(!script.worldKnown){
-            ImGui::TextDisabled("[unknown world]");
+            ImGui::TextDisabled(
+                "%s",
+                Strings::getString("engineg.scripts.tag.unknown_world").c_str()
+            );
         }else if(script.world == World::TwoD){
-            ImGui::TextDisabled("[2D]");
+            ImGui::TextDisabled(
+                "%s",
+                Strings::getString("engineg.scripts.tag.world_2d").c_str()
+            );
         }else{
-            ImGui::TextDisabled("[3D]");
+            ImGui::TextDisabled(
+                "%s",
+                Strings::getString("engineg.scripts.tag.world_3d").c_str()
+            );
         }
         if(!script.hasSourceFile){
             ImGui::SameLine();
+            const std::string missingLabel = Strings::getString(
+                "engineg.scripts.tag.missing_cpp"
+            );
             ImGui::TextColored(
                 ImVec4(1.0f, 0.58f, 0.35f, 1.0f),
-                "[missing .cpp]"
+                "%s",
+                missingLabel.c_str()
             );
         }
         const int attached = attachedObjectCount(project, script);
         if(attached > 0){
             ImGui::SameLine();
-            ImGui::TextDisabled("used by %d", attached);
+            ImGui::TextDisabled(
+                Strings::getString("engineg.scripts.used_by").c_str(),
+                attached
+            );
         }
 
         const bool canAttach =
@@ -351,14 +435,21 @@ void EditorApp::drawScriptsPanel(){
             script.hasSourceFile &&
             attached == 0;
         ImGui::BeginDisabled(!canAttach);
-        if(ImGui::Button("Attach to Selected") && canAttach){
+        if(ImGui::Button(
+               Strings::getString("engineg.scripts.attach").c_str()
+           ) && canAttach){
             selected->behaviors.push_back(script.relativePath);
             markStructureModified();
-            setStatus("Attached " + script.className);
+            setStatus(Strings::format(
+                "engineg.status.attached",
+                script.className
+            ));
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if(ImGui::Button("Delete")){
+        if(ImGui::Button(
+               Strings::getString("engineg.common.delete").c_str()
+           )){
             requestDeleteScript(script.relativePath);
         }
         ImGui::Separator();

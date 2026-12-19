@@ -1,4 +1,5 @@
 #include "ProjectValidation.hpp"
+#include "editor/Strings.hpp"
 
 #include "editor/pipeline/PipelineModel.hpp"
 
@@ -62,7 +63,9 @@ std::size_t ValidationResult::warningCount() const{
 std::string ValidationResult::summary() const{
     std::string text;
     for(const ValidationIssue& issue : issues){
-        text += issue.severity == Severity::Error ? "error: " : "warning: ";
+        text += issue.severity == Severity::Error
+            ? Strings::getString("engineg.validation.severity.error")
+            : Strings::getString("engineg.validation.severity.warning");
         if(!issue.location.empty()){
             text += issue.location;
             text += ": ";
@@ -249,24 +252,34 @@ bool readRayTracingShaderConfig(
     error.clear();
     std::ifstream file(path, std::ios::binary);
     if(!file){
-        error = "shader config " + path.generic_string() + " cannot be read";
+        error = Strings::format(
+            "engineg.validation.rt_config.unreadable",
+            path.generic_string()
+        );
         return false;
     }
     nlohmann::json document = nlohmann::json::parse(file, nullptr, false);
     if(document.is_discarded() || !document.is_object()){
-        error = "shader config " + path.generic_string() + " is not valid JSON";
+        error = Strings::format(
+            "engineg.validation.rt_config.invalid_json",
+            path.generic_string()
+        );
         return false;
     }
     const auto shader = document.find("shader");
     if(shader == document.end() || !shader->is_string()){
-        error = "shader config " + path.generic_string() +
-            " does not declare a 'shader' compute shader";
+        error = Strings::format(
+            "engineg.validation.rt_config.missing_shader",
+            path.generic_string()
+        );
         return false;
     }
     shaderFile = shader->get<std::string>();
     if(shaderFile.empty()){
-        error = "shader config " + path.generic_string() +
-            " has an empty 'shader' value";
+        error = Strings::format(
+            "engineg.validation.rt_config.empty_shader",
+            path.generic_string()
+        );
         return false;
     }
     return true;
@@ -307,8 +320,10 @@ void validateSkyboxAsset(
     if(!file){
         result.addWarning(
             location,
-            "props.camera.skybox: skybox JSON " +
-                skyboxJsonPath.generic_string() + " cannot be read"
+            Strings::format(
+                "engineg.validation.skybox.unreadable",
+                skyboxJsonPath.generic_string()
+            )
         );
         return;
     }
@@ -318,9 +333,10 @@ void validateSkyboxAsset(
     if(document.is_discarded() || !document.is_object()){
         result.addWarning(
             location,
-            "props.camera.skybox: " +
-                skyboxJsonPath.generic_string() +
-                " is not valid JSON"
+            Strings::format(
+                "engineg.validation.skybox.invalid_json",
+                skyboxJsonPath.generic_string()
+            )
         );
         return;
     }
@@ -333,8 +349,10 @@ void validateSkyboxAsset(
        format->get<std::string>() != expectedFormat){
         result.addWarning(
             location,
-            "props.camera.skybox: expected format \"" +
-                expectedFormat + "\""
+            Strings::format(
+                "engineg.validation.skybox.expected_format",
+                expectedFormat
+            )
         );
         return;
     }
@@ -344,7 +362,9 @@ void validateSkyboxAsset(
         version->get<long long>() != 1)){
         result.addWarning(
             location,
-            "props.camera.skybox: expected version 1"
+            Strings::getString(
+                "engineg.validation.skybox.expected_version"
+            )
         );
         return;
     }
@@ -362,8 +382,10 @@ void validateSkyboxAsset(
             if(!valid){
                 result.addWarning(
                     location,
-                    std::string("props.camera.skybox: ") + label +
-                        " must be a relative path under Assets/Skyboxes"
+                    Strings::format(
+                        "engineg.validation.skybox.relative_reference",
+                        label
+                    )
                 );
                 return;
             }
@@ -373,16 +395,21 @@ void validateSkyboxAsset(
                *relativeToRoot.begin() == ".."){
                 result.addWarning(
                     location,
-                    std::string("props.camera.skybox: ") + label +
-                        " escapes Assets/Skyboxes"
+                    Strings::format(
+                        "engineg.validation.skybox.escapes",
+                        label
+                    )
                 );
                 return;
             }
             if(!isRegularFile(resolved)){
                 result.addWarning(
                     location,
-                    std::string("props.camera.skybox: ") + label +
-                        " file " + raw + " was not found"
+                    Strings::format(
+                        "engineg.validation.skybox.reference_missing",
+                        label,
+                        raw
+                    )
                 );
             }
         };
@@ -392,7 +419,9 @@ void validateSkyboxAsset(
         if(faces == document.end() || !faces->is_object()){
             result.addWarning(
                 location,
-                "props.camera.skybox: cubemap JSON requires a faces object"
+                Strings::getString(
+                    "engineg.validation.skybox.faces_required"
+                )
             );
             return;
         }
@@ -408,8 +437,10 @@ void validateSkyboxAsset(
             if(!face->is_string()){
                 result.addWarning(
                     location,
-                    std::string("props.camera.skybox: faces.") + faceName +
-                        " must be a string or null"
+                    Strings::format(
+                        "engineg.validation.skybox.face_type",
+                        faceName
+                    )
                 );
                 continue;
             }
@@ -426,7 +457,9 @@ void validateSkyboxAsset(
        fragment->get<std::string>().empty()){
         result.addWarning(
             location,
-            "props.camera.skybox: shader JSON requires a fragment shader"
+            Strings::getString(
+                "engineg.validation.skybox.fragment_required"
+            )
         );
         return;
     }
@@ -436,7 +469,9 @@ void validateSkyboxAsset(
         if(!vertex->is_string()){
             result.addWarning(
                 location,
-                "props.camera.skybox: vertex must be a string or null"
+                Strings::getString(
+                    "engineg.validation.skybox.vertex_type"
+                )
             );
         }else{
             validateReference(vertex->get<std::string>(), "vertex");
@@ -459,29 +494,48 @@ void validateProjectHeader(const ProjectData& data, ValidationResult& result){
     if(data.format != kProjectDataFormat){
         result.addError(
             "data.json",
-            std::string("format: expected \"") + kProjectDataFormat + "\""
+            Strings::format(
+                "engineg.validation.project.format",
+                kProjectDataFormat
+            )
         );
     }
     if(data.version != kProjectFormatVersion){
         result.addError(
             "data.json",
-            "version: unsupported version " + std::to_string(data.version)
+            Strings::format(
+                "engineg.validation.project.version",
+                data.version
+            )
         );
     }
     if(trimCopy(data.name).empty()){
-        result.addError("data.json", "name: must not be empty");
+        result.addError(
+            "data.json",
+            Strings::getString("engineg.validation.project.name_empty")
+        );
     }
     if(!isIdentifier(data.target)){
         result.addError(
             "data.json",
-            "target: must match [A-Za-z_][A-Za-z0-9_]*"
+            Strings::getString("engineg.validation.project.target_invalid")
         );
     }
     if(data.window.width <= 0){
-        result.addError("data.json", "window.width: must be greater than zero");
+        result.addError(
+            "data.json",
+            Strings::getString(
+                "engineg.validation.project.window_width"
+            )
+        );
     }
     if(data.window.height <= 0){
-        result.addError("data.json", "window.height: must be greater than zero");
+        result.addError(
+            "data.json",
+            Strings::getString(
+                "engineg.validation.project.window_height"
+            )
+        );
     }
 }
 
@@ -491,20 +545,32 @@ void validateEngineHeader(const EngineStateData& engine, ValidationResult& resul
     if(engine.format != kEngineStateFormat){
         result.addError(
             location,
-            std::string("format: expected \"") + kEngineStateFormat + "\""
+            Strings::format(
+                "engineg.validation.engine.format",
+                kEngineStateFormat
+            )
         );
     }
     if(engine.version != kProjectFormatVersion){
         result.addError(
             location,
-            "version: unsupported version " + std::to_string(engine.version)
+            Strings::format(
+                "engineg.validation.engine.version",
+                engine.version
+            )
         );
     }
     if(engine.world3D <= 0){
-        result.addError(location, "roots.world3D: must reference an object id");
+        result.addError(
+            location,
+            Strings::getString("engineg.validation.engine.world3d_root")
+        );
     }
     if(engine.ui2D <= 0){
-        result.addError(location, "roots.ui2D: must reference an object id");
+        result.addError(
+            location,
+            Strings::getString("engineg.validation.engine.ui2d_root")
+        );
     }
 
     std::unordered_set<int> pipeIds;
@@ -513,11 +579,19 @@ void validateEngineHeader(const EngineStateData& engine, ValidationResult& resul
         const std::string prefix = "pipes[" + std::to_string(index) + "]";
 
         if(pipe.id <= 0){
-            result.addError(location, prefix + ".id: must be a positive integer");
+            result.addError(
+                location,
+                prefix + ".id: " + Strings::getString(
+                    "engineg.validation.field.id_positive"
+                )
+            );
         }else if(!pipeIds.insert(pipe.id).second){
             result.addError(
                 location,
-                prefix + ".id: duplicate GraphicPipe id " + std::to_string(pipe.id)
+                prefix + ".id: " + Strings::format(
+                    "engineg.validation.field.duplicate_pipe_id",
+                    pipe.id
+                )
             );
         }
     }
@@ -527,31 +601,52 @@ void validateEngineHeader(const EngineStateData& engine, ValidationResult& resul
             "propertyPipes[" + std::to_string(index) + "]";
 
         if(pipe.id <= 0){
-            result.addError(location, prefix + ".id: must be a positive integer");
+            result.addError(
+                location,
+                prefix + ".id: " + Strings::getString(
+                    "engineg.validation.field.id_positive"
+                )
+            );
         }else if(!pipeIds.insert(pipe.id).second){
             result.addError(
                 location,
-                prefix + ".id: pipe id " + std::to_string(pipe.id) +
-                    " is already used by another pipe"
+                prefix + ".id: " + Strings::format(
+                    "engineg.validation.field.pipe_id_used",
+                    pipe.id
+                )
             );
         }
         if(pipe.sourceObject <= 0){
             result.addError(
                 location,
-                prefix + ".sourceObject: must reference an object"
+                prefix + ".sourceObject: " + Strings::getString(
+                    "engineg.validation.field.must_reference_object"
+                )
             );
         }
         if(pipe.sourcePort.empty()){
-            result.addError(location, prefix + ".sourcePort: must not be empty");
+            result.addError(
+                location,
+                prefix + ".sourcePort: " + Strings::getString(
+                    "engineg.validation.field.must_not_be_empty"
+                )
+            );
         }
         if(pipe.targetObject <= 0){
             result.addError(
                 location,
-                prefix + ".targetObject: must reference an object"
+                prefix + ".targetObject: " + Strings::getString(
+                    "engineg.validation.field.must_reference_object"
+                )
             );
         }
         if(pipe.targetPort.empty()){
-            result.addError(location, prefix + ".targetPort: must not be empty");
+            result.addError(
+                location,
+                prefix + ".targetPort: " + Strings::getString(
+                    "engineg.validation.field.must_not_be_empty"
+                )
+            );
         }
     }
 
@@ -562,30 +657,49 @@ void validateEngineHeader(const EngineStateData& engine, ValidationResult& resul
             "pipelineTools[" + std::to_string(index) + "]";
 
         if(tool.id >= 0){
-            result.addError(location, prefix + ".id: must be a negative node id");
+            result.addError(
+                location,
+                prefix + ".id: " + Strings::getString(
+                    "engineg.validation.tool.id_negative"
+                )
+            );
         }else if(!toolIds.insert(tool.id).second){
             result.addError(
                 location,
-                prefix + ".id: duplicate pipeline tool id " +
-                    std::to_string(tool.id)
+                prefix + ".id: " + Strings::format(
+                    "engineg.validation.tool.duplicate_id",
+                    tool.id
+                )
             );
         }
         if(!std::isfinite(tool.factor) ||
            tool.factor < 0.0f || tool.factor > 1.0f){
-            result.addError(location, prefix + ".factor: must be in [0, 1]");
+            result.addError(
+                location,
+                prefix + ".factor: " + Strings::getString(
+                    "engineg.validation.tool.factor_range"
+                )
+            );
         }
         for(const double component : tool.color){
             if(!std::isfinite(component) ||
                component < 0.0 || component > 1.0){
                 result.addError(
                     location,
-                    prefix + ".color: components must be in [0, 1]"
+                    prefix + ".color: " + Strings::getString(
+                        "engineg.validation.tool.color_components"
+                    )
                 );
                 break;
             }
         }
         if(tool.kind == PipelineToolKind::Image && tool.image.empty()){
-            result.addError(location, prefix + ".image: must not be empty");
+            result.addError(
+                location,
+                prefix + ".image: " + Strings::getString(
+                    "engineg.validation.tool.image_empty"
+                )
+            );
         }
     }
 
@@ -595,25 +709,52 @@ void validateEngineHeader(const EngineStateData& engine, ValidationResult& resul
             "pipelineLinks[" + std::to_string(index) + "]";
 
         if(link.id <= 0){
-            result.addError(location, prefix + ".id: must be a positive integer");
+            result.addError(
+                location,
+                prefix + ".id: " + Strings::getString(
+                    "engineg.validation.field.id_positive"
+                )
+            );
         }else if(!pipeIds.insert(link.id).second){
             result.addError(
                 location,
-                prefix + ".id: pipe id " + std::to_string(link.id) +
-                    " is already used by another pipe"
+                prefix + ".id: " + Strings::format(
+                    "engineg.validation.field.pipe_id_used",
+                    link.id
+                )
             );
         }
         if(link.sourceNode == 0){
-            result.addError(location, prefix + ".source: must reference a node");
+            result.addError(
+                location,
+                prefix + ".source: " + Strings::getString(
+                    "engineg.validation.link.source_ref"
+                )
+            );
         }
         if(link.sourcePort.empty()){
-            result.addError(location, prefix + ".sourcePort: must not be empty");
+            result.addError(
+                location,
+                prefix + ".sourcePort: " + Strings::getString(
+                    "engineg.validation.field.must_not_be_empty"
+                )
+            );
         }
         if(link.targetNode == 0){
-            result.addError(location, prefix + ".target: must reference a node");
+            result.addError(
+                location,
+                prefix + ".target: " + Strings::getString(
+                    "engineg.validation.link.target_ref"
+                )
+            );
         }
         if(link.targetPort.empty()){
-            result.addError(location, prefix + ".targetPort: must not be empty");
+            result.addError(
+                location,
+                prefix + ".targetPort: " + Strings::getString(
+                    "engineg.validation.field.must_not_be_empty"
+                )
+            );
         }
     }
 }
@@ -630,8 +771,10 @@ void validateBehaviorList(
         if(!normalizeBehaviorPath(raw, normalized)){
             result.addError(
                 location,
-                "behavior: \"" + raw + "\" must be a script header path under "
-                    "Scripts/ whose file name is a valid class name"
+                Strings::format(
+                    "engineg.validation.behavior.invalid",
+                    raw
+                )
             );
             continue;
         }
@@ -639,7 +782,10 @@ void validateBehaviorList(
         if(!seen.insert(lowerAscii(normalized)).second){
             result.addError(
                 location,
-                "behavior: duplicate script \"" + normalized + "\""
+                Strings::format(
+                    "engineg.validation.behavior.duplicate",
+                    normalized
+                )
             );
             continue;
         }
@@ -656,13 +802,19 @@ void validateBehaviorList(
         if(!isRegularFile(header)){
             result.addError(
                 location,
-                "behavior: script header " + normalized + ".hpp was not found"
+                Strings::format(
+                    "engineg.validation.behavior.header_missing",
+                    normalized
+                )
             );
         }
         if(!isRegularFile(source)){
             result.addError(
                 location,
-                "behavior: script source " + normalized + ".cpp was not found"
+                Strings::format(
+                    "engineg.validation.behavior.source_missing",
+                    normalized
+                )
             );
         }
     }
@@ -679,22 +831,32 @@ void validateHierarchy(const Project& project, ValidationResult& result){
         if(it == project.objects.end()){
             result.addError(
                 engineLocation,
-                std::string("roots.") + key + ": object " + std::to_string(rootId)
-                    + " does not exist"
+                Strings::format(
+                    "engineg.validation.hierarchy.root_missing",
+                    key,
+                    rootId
+                )
             );
             return;
         }
         if(it->second.world != expected){
             result.addError(
                 engineLocation,
-                std::string("roots.") + key + ": object " + std::to_string(rootId)
-                    + " is not in the " + worldName(expected) + " world"
+                Strings::format(
+                    "engineg.validation.hierarchy.root_wrong_world",
+                    key,
+                    rootId,
+                    worldName(expected)
+                )
             );
         }
         if(it->second.parent != 0){
             result.addError(
                 objectLocation(rootId),
-                std::string("root object in roots.") + key + " must have parent 0"
+                Strings::format(
+                    "engineg.validation.hierarchy.root_parent",
+                    key
+                )
             );
         }
     };
@@ -708,7 +870,12 @@ void validateHierarchy(const Project& project, ValidationResult& result){
         const std::string location = objectLocation(id);
 
         if(object.parent < 0){
-            result.addError(location, "parent: must not be negative");
+            result.addError(
+                location,
+                Strings::getString(
+                    "engineg.validation.hierarchy.parent_negative"
+                )
+            );
         }
 
         if(object.parent > 0){
@@ -716,28 +883,34 @@ void validateHierarchy(const Project& project, ValidationResult& result){
             if(parentIt == project.objects.end()){
                 result.addError(
                     location,
-                    "parent: object " + std::to_string(object.parent)
-                        + " does not exist"
+                    Strings::format(
+                        "engineg.validation.hierarchy.parent_missing",
+                        object.parent
+                    )
                 );
             }else{
                 const ObjectData& parent = parentIt->second;
                 if(parent.world != object.world){
                     result.addError(
                         location,
-                        "parent: object " + std::to_string(object.parent)
-                            + " belongs to a different world"
+                        Strings::format(
+                            "engineg.validation.hierarchy.parent_other_world",
+                            object.parent
+                        )
                     );
                 }
                 if(std::find(
                        parent.children.begin(),
                        parent.children.end(),
                        id
-                   ) == parent.children.end()){
+                ) == parent.children.end()){
                     result.addError(
                         location,
-                        "parent: object " + std::to_string(object.parent)
-                            + " does not list object " + std::to_string(id)
-                            + " in children"
+                        Strings::format(
+                            "engineg.validation.hierarchy.parent_not_listed",
+                            object.parent,
+                            id
+                        )
                     );
                 }
             }
@@ -749,9 +922,11 @@ void validateHierarchy(const Project& project, ValidationResult& result){
             if(id != expectedRoot){
                 result.addError(
                     location,
-                    std::string("object has parent 0 but is not the ")
-                        + worldName(object.world) + " root (root is "
-                        + std::to_string(expectedRoot) + ")"
+                    Strings::format(
+                        "engineg.validation.hierarchy.parent_zero_not_root",
+                        worldName(object.world),
+                        expectedRoot
+                    )
                 );
             }
         }
@@ -761,14 +936,20 @@ void validateHierarchy(const Project& project, ValidationResult& result){
             if(childId <= 0){
                 result.addError(
                     location,
-                    "children: contains invalid object id " + std::to_string(childId)
+                    Strings::format(
+                        "engineg.validation.hierarchy.child_invalid",
+                        childId
+                    )
                 );
                 continue;
             }
             if(!seenChildren.insert(childId).second){
                 result.addError(
                     location,
-                    "children: contains duplicate object id " + std::to_string(childId)
+                    Strings::format(
+                        "engineg.validation.hierarchy.child_duplicate",
+                        childId
+                    )
                 );
                 continue;
             }
@@ -777,7 +958,10 @@ void validateHierarchy(const Project& project, ValidationResult& result){
             if(childIt == project.objects.end()){
                 result.addError(
                     location,
-                    "children: object " + std::to_string(childId) + " does not exist"
+                    Strings::format(
+                        "engineg.validation.hierarchy.child_missing",
+                        childId
+                    )
                 );
                 continue;
             }
@@ -786,16 +970,21 @@ void validateHierarchy(const Project& project, ValidationResult& result){
             if(child.world != object.world){
                 result.addError(
                     location,
-                    "children: object " + std::to_string(childId)
-                        + " belongs to a different world"
+                    Strings::format(
+                        "engineg.validation.hierarchy.child_other_world",
+                        childId
+                    )
                 );
             }
             if(child.parent != id){
                 result.addError(
                     location,
-                    "children: object " + std::to_string(childId)
-                        + " has parent " + std::to_string(child.parent)
-                        + ", expected " + std::to_string(id)
+                    Strings::format(
+                        "engineg.validation.hierarchy.child_parent_mismatch",
+                        childId,
+                        child.parent,
+                        id
+                    )
                 );
             }
         }
@@ -828,7 +1017,9 @@ void validateHierarchy(const Project& project, ValidationResult& result){
         if(cycle){
             result.addError(
                 objectLocation(chain.back()),
-                "parent chain contains a cycle"
+                Strings::getString(
+                    "engineg.validation.hierarchy.parent_cycle"
+                )
             );
         }
         for(const int node : chain){
@@ -848,7 +1039,9 @@ void validateHierarchy(const Project& project, ValidationResult& result){
         if(!visited.insert(id).second){
             result.addError(
                 objectLocation(id),
-                "hierarchy contains a cycle or a child reachable through two parents"
+                Strings::getString(
+                    "engineg.validation.hierarchy.hierarchy_cycle"
+                )
             );
             return;
         }
@@ -870,7 +1063,9 @@ void validateHierarchy(const Project& project, ValidationResult& result){
         if(visited.count(entry.first) == 0){
             result.addError(
                 objectLocation(entry.first),
-                "object is not reachable from either root"
+                Strings::getString(
+                    "engineg.validation.hierarchy.unreachable"
+                )
             );
         }
     }
@@ -902,7 +1097,7 @@ ValidationResult validateProject(
            tool.image.find("..") != std::string::npos){
             result.addError(
                 location,
-                "must be a relative path under Assets/Images"
+                Strings::getString("engineg.validation.image.relative")
             );
         }else if(!projectRoot.empty() &&
                  !std::filesystem::is_regular_file(
@@ -910,7 +1105,7 @@ ValidationResult validateProject(
                  )){
             result.addError(
                 location,
-                "image file not found under Assets/Images"
+                Strings::getString("engineg.validation.image.not_found")
             );
         }
     }
@@ -948,27 +1143,41 @@ ValidationResult validateProject(
         const bool is3D = object.world == World::ThreeD;
 
         if(id <= 0){
-            result.addError(location, "id: must be a positive integer");
+            result.addError(
+                location,
+                Strings::getString("engineg.validation.object.id_positive")
+            );
         }
         if(object.id != id){
             result.addError(
                 location,
-                "id: field " + std::to_string(object.id)
-                    + " does not match the file name"
+                Strings::format(
+                    "engineg.validation.object.id_mismatch",
+                    object.id
+                )
             );
         }
         if(trimCopy(object.name).empty()){
-            result.addError(location, "name: must not be empty");
+            result.addError(
+                location,
+                Strings::getString("engineg.validation.object.name_empty")
+            );
         }
         if(!isIdentifier(object.className)){
             result.addError(
                 location,
-                "class: \"" + object.className + "\" is not a valid identifier"
+                Strings::format(
+                    "engineg.validation.object.class_invalid",
+                    object.className
+                )
             );
         }else if(isReservedTypeName(object.className)){
             result.addError(
                 location,
-                "class: \"" + object.className + "\" is a reserved name"
+                Strings::format(
+                    "engineg.validation.object.class_reserved",
+                    object.className
+                )
             );
         }else{
             const std::string lower = lowerAscii(object.className);
@@ -976,89 +1185,151 @@ ValidationResult validateProject(
             if(!inserted.second){
                 result.addError(
                     location,
-                    "class: \"" + object.className + "\" is already used by object "
-                        + std::to_string(inserted.first->second)
+                    Strings::format(
+                        "engineg.validation.object.class_used",
+                        object.className,
+                        inserted.first->second
+                    )
                 );
             }
         }
 
         if(is3D){
             if(!object.transform.has_value()){
-                result.addError(location, "transform: 3D object is missing transform");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.transform.missing_3d"
+                    )
+                );
             }else{
                 const TransformData& transform = *object.transform;
                 if(!allFinite(transform.translate) ||
                    !allFinite(transform.rotate) ||
                    !allFinite(transform.scale)){
-                    result.addError(location, "transform: values must be finite");
+                    result.addError(
+                        location,
+                        Strings::getString(
+                            "engineg.validation.transform.values_finite"
+                        )
+                    );
                 }
             }
             if(object.transform2D.has_value()){
                 result.addError(
                     location,
-                    "transform2D: 3D object must not have transform2D"
+                    Strings::getString(
+                        "engineg.validation.transform2d.forbidden_on_3d"
+                    )
                 );
             }
             if(object.props.rect.has_value()){
-                result.addError(location, "props.rect: only allowed on 2D objects");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.props.rect_only_2d"
+                    )
+                );
             }
             if(object.props.canvas.has_value()){
-                result.addError(location, "props.canvas: only allowed on 2D objects");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.props.canvas_only_2d"
+                    )
+                );
             }
         }else{
             if(!object.transform2D.has_value()){
                 result.addError(
                     location,
-                    "transform2D: 2D object is missing transform2D"
+                    Strings::getString(
+                        "engineg.validation.transform2d.missing_2d"
+                    )
                 );
             }else{
                 const Transform2DData& transform = *object.transform2D;
                 if(!allFinite(transform.position) ||
                    !std::isfinite(transform.width) ||
                    !std::isfinite(transform.height)){
-                    result.addError(location, "transform2D: values must be finite");
+                    result.addError(
+                        location,
+                        Strings::getString(
+                            "engineg.validation.transform2d.values_finite"
+                        )
+                    );
                 }
                 if(transform.width <= 0.0){
                     result.addError(
                         location,
-                        "transform2D.width: must be greater than zero"
+                        Strings::getString(
+                            "engineg.validation.transform2d.width_positive"
+                        )
                     );
                 }
                 if(transform.height <= 0.0){
                     result.addError(
                         location,
-                        "transform2D.height: must be greater than zero"
+                        Strings::getString(
+                            "engineg.validation.transform2d.height_positive"
+                        )
                     );
                 }
             }
             if(object.transform.has_value()){
                 result.addError(
                     location,
-                    "transform: 2D object must not have transform"
+                    Strings::getString(
+                        "engineg.validation.transform.forbidden_on_2d"
+                    )
                 );
             }
             if(object.props.mesh.has_value()){
-                result.addError(location, "props.mesh: only allowed on 3D objects");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.props.mesh_only_3d"
+                    )
+                );
             }
             if(object.props.shader.has_value()){
-                result.addError(location, "props.shader: only allowed on 3D objects");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.props.shader_only_3d"
+                    )
+                );
             }
             if(object.props.camera.has_value()){
-                result.addError(location, "props.camera: only allowed on 3D objects");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.props.camera_only_3d"
+                    )
+                );
             }
             if(object.props.light.has_value()){
-                result.addError(location, "props.light: only allowed on 3D objects");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.props.light_only_3d"
+                    )
+                );
             }
             if(object.props.graphicPipeInput.has_value()){
                 result.addError(
                     location,
-                    "props.graphicPipeInput: only allowed on 3D objects"
+                    Strings::getString(
+                        "engineg.validation.props.graphic_pipe_only_3d"
+                    )
                 );
             }
             if(object.props.animator.has_value()){
                 result.addError(
                     location,
-                    "props.animator: only allowed on 3D objects"
+                    Strings::getString(
+                        "engineg.validation.props.animator_only_3d"
+                    )
                 );
             }
         }
@@ -1067,11 +1338,18 @@ ValidationResult validateProject(
             const MeshPropData& mesh = *object.props.mesh;
             std::string normalized;
             if(mesh.source.empty()){
-                result.addError(location, "props.mesh.source: must not be empty");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.mesh.source_empty"
+                    )
+                );
             }else if(!normalizeRelativePath(mesh.source, normalized)){
                 result.addError(
                     location,
-                    "props.mesh.source: must be a relative path under Assets/Models"
+                    Strings::getString(
+                        "engineg.validation.mesh.source_relative"
+                    )
                 );
             }else if(!projectRoot.empty() &&
                      !isRegularFile(
@@ -1079,17 +1357,26 @@ ValidationResult validateProject(
                      )){
                 result.addWarning(
                     location,
-                    "props.mesh.source: model " + mesh.source
-                        + " was not found under Assets/Models"
+                    Strings::format(
+                        "engineg.validation.mesh.source_missing",
+                        mesh.source
+                    )
                 );
             }
             if(!allFinite(mesh.color)){
-                result.addError(location, "props.mesh.color: values must be finite");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.mesh.color_finite"
+                    )
+                );
             }
             if(!object.props.shader.has_value()){
                 result.addWarning(
                     location,
-                    "props.mesh: object has a mesh but no shader; the engine will not render it"
+                    Strings::getString(
+                        "engineg.validation.mesh.no_shader"
+                    )
                 );
             }
         }
@@ -1098,11 +1385,18 @@ ValidationResult validateProject(
             const ShaderPropData& shader = *object.props.shader;
             std::string normalized;
             if(shader.config.empty()){
-                result.addError(location, "props.shader.config: must not be empty");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.shader.config_empty"
+                    )
+                );
             }else if(!normalizeRelativePath(shader.config, normalized)){
                 result.addError(
                     location,
-                    "props.shader.config: must be a relative path under Assets/Shaders"
+                    Strings::getString(
+                        "engineg.validation.shader.config_relative"
+                    )
                 );
             }else if(!projectRoot.empty() &&
                      !isRegularFile(
@@ -1111,8 +1405,10 @@ ValidationResult validateProject(
                      )){
                 result.addWarning(
                     location,
-                    "props.shader.config: shader config " + shader.config
-                        + " was not found under Assets/Shaders"
+                    Strings::format(
+                        "engineg.validation.shader.config_missing",
+                        shader.config
+                    )
                 );
             }
         }
@@ -1124,26 +1420,34 @@ ValidationResult validateProject(
                camera.fov >= kPi){
                 result.addError(
                     location,
-                    "props.camera.fov: must be in the range (0, pi) radians"
+                    Strings::getString(
+                        "engineg.validation.camera.fov_range"
+                    )
                 );
             }
             if(!std::isfinite(camera.nearPlane) || camera.nearPlane <= 0.0){
                 result.addError(
                     location,
-                    "props.camera.near: must be greater than zero"
+                    Strings::getString(
+                        "engineg.validation.camera.near_positive"
+                    )
                 );
             }
             if(!std::isfinite(camera.farPlane) ||
                camera.farPlane <= camera.nearPlane){
                 result.addError(
                     location,
-                    "props.camera.far: must be greater than near"
+                    Strings::getString(
+                        "engineg.validation.camera.far_gt_near"
+                    )
                 );
             }
             if(camera.rayTracingSupersampling < 1){
                 result.addError(
                     location,
-                    "props.camera.rayTracingSupersampling: must be an integer >= 1"
+                    Strings::getString(
+                        "engineg.validation.camera.supersampling"
+                    )
                 );
             }
 
@@ -1155,7 +1459,9 @@ ValidationResult validateProject(
                    )){
                     result.addError(
                         location,
-                        "props.camera.raytracingShader: must be a relative path under Assets/Shaders"
+                        Strings::getString(
+                            "engineg.validation.camera.rt_shader_relative"
+                        )
                     );
                 }else if(!projectRoot.empty()){
                     const std::filesystem::path configPath =
@@ -1164,9 +1470,10 @@ ValidationResult validateProject(
                     if(!isRegularFile(configPath)){
                         result.addWarning(
                             location,
-                            "props.camera.raytracingShader: shader config " +
-                                camera.raytracingShader +
-                                " was not found under Assets/Shaders"
+                            Strings::format(
+                                "engineg.validation.camera.rt_shader_missing",
+                                camera.raytracingShader
+                            )
                         );
                     }else{
                         std::string computeFile;
@@ -1178,8 +1485,10 @@ ValidationResult validateProject(
                            )){
                             result.addWarning(
                                 location,
-                                "props.camera.raytracingShader: " +
+                                Strings::format(
+                                    "engineg.validation.camera.rt_shader_error",
                                     configError
+                                )
                             );
                         }else{
                             std::filesystem::path computePath(computeFile);
@@ -1191,9 +1500,10 @@ ValidationResult validateProject(
                             if(!isRegularFile(computePath)){
                                 result.addWarning(
                                     location,
-                                    "props.camera.raytracingShader: compute shader " +
-                                        computeFile +
-                                        " was not found"
+                                    Strings::format(
+                                        "engineg.validation.camera.rt_compute_missing",
+                                        computeFile
+                                    )
                                 );
                             }
                         }
@@ -1204,7 +1514,9 @@ ValidationResult validateProject(
             if(!allFinite(camera.clearColor)){
                 result.addError(
                     location,
-                    "props.camera.clearColor: values must be finite"
+                    Strings::getString(
+                        "engineg.validation.camera.clear_color_finite"
+                    )
                 );
             }
             if(std::isfinite(camera.clearColor[3]) &&
@@ -1212,14 +1524,18 @@ ValidationResult validateProject(
                 camera.clearColor[3] > 1.0)){
                 result.addError(
                     location,
-                    "props.camera.clearColor: alpha must be in the range [0, 1]"
+                    Strings::getString(
+                        "engineg.validation.camera.clear_alpha_range"
+                    )
                 );
             }
             if(camera.skyboxMode != SkyboxMode::SolidColor){
                 if(camera.skybox.empty()){
                     result.addWarning(
                         location,
-                        "props.camera.skybox: skybox mode has no JSON path; using clearColor"
+                        Strings::getString(
+                            "engineg.validation.camera.skybox_unset"
+                        )
                     );
                 }else{
                     std::string normalizedSkybox;
@@ -1229,14 +1545,18 @@ ValidationResult validateProject(
                        )){
                         result.addError(
                             location,
-                            "props.camera.skybox: must be a relative path under Assets/Skyboxes"
+                            Strings::getString(
+                                "engineg.validation.camera.skybox_relative"
+                            )
                         );
                     }else if(!projectRoot.empty()){
                         if(std::filesystem::path(normalizedSkybox)
                                .extension() != ".json"){
                             result.addWarning(
                                 location,
-                                "props.camera.skybox: skybox asset must be a .json file"
+                                Strings::getString(
+                                    "engineg.validation.camera.skybox_json_ext"
+                                )
                             );
                         }else{
                             const std::filesystem::path skyboxJsonPath =
@@ -1245,9 +1565,10 @@ ValidationResult validateProject(
                             if(!isRegularFile(skyboxJsonPath)){
                                 result.addWarning(
                                     location,
-                                    "props.camera.skybox: skybox JSON " +
-                                        camera.skybox +
-                                        " was not found under Assets/Skyboxes"
+                                    Strings::format(
+                                        "engineg.validation.camera.skybox_missing",
+                                        camera.skybox
+                                    )
                                 );
                             }else{
                                 validateSkyboxAsset(
@@ -1268,7 +1589,9 @@ ValidationResult validateProject(
             if(!object.props.graphicPipeInput.has_value()){
                 result.addWarning(
                     location,
-                    "props.camera: camera has no graphicPipeInput; it is not bound to a pipe"
+                    Strings::getString(
+                        "engineg.validation.camera.no_pipe_input"
+                    )
                 );
             }
         }
@@ -1277,7 +1600,9 @@ ValidationResult validateProject(
             if(!object.props.camera.has_value()){
                 result.addWarning(
                     location,
-                    "props.graphicPipeInput: object has no camera prop"
+                    Strings::getString(
+                        "engineg.validation.camera.graphic_pipe_no_camera"
+                    )
                 );
             }
 
@@ -1286,7 +1611,9 @@ ValidationResult validateProject(
                 if(pipelineImageSources.count(id) == 0){
                     result.addWarning(
                         location,
-                        "props.graphicPipeInput.pipe: pipe is empty (unbound)"
+                        Strings::getString(
+                            "engineg.validation.camera.pipe_unbound"
+                        )
                     );
                 }
             }else{
@@ -1294,8 +1621,10 @@ ValidationResult validateProject(
                 if(pipeIds.count(pipeId) == 0){
                     result.addError(
                         location,
-                        "props.graphicPipeInput.pipe: GraphicPipe "
-                            + std::to_string(pipeId) + " does not exist"
+                        Strings::format(
+                            "engineg.validation.camera.pipe_missing",
+                            pipeId
+                        )
                     );
                 }
             }
@@ -1307,22 +1636,33 @@ ValidationResult validateProject(
             if(light.type != "directional" && light.type != "point"){
                 result.addError(
                     location,
-                    "props.light.type: must be \"directional\" or \"point\""
+                    Strings::getString(
+                        "engineg.validation.light.type_invalid"
+                    )
                 );
             }
             if(!allFinite(light.color)){
-                result.addError(location, "props.light.color: values must be finite");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.light.color_finite"
+                    )
+                );
             }
             if(!std::isfinite(light.intensity) || light.intensity < 0.0){
                 result.addError(
                     location,
-                    "props.light.intensity: must be a finite, non-negative number"
+                    Strings::getString(
+                        "engineg.validation.light.intensity_nonneg"
+                    )
                 );
             }
             if(!std::isfinite(light.range) || light.range < 0.0){
                 result.addError(
                     location,
-                    "props.light.range: must be a finite, non-negative number"
+                    Strings::getString(
+                        "engineg.validation.light.range_nonneg"
+                    )
                 );
             }
         }
@@ -1330,12 +1670,19 @@ ValidationResult validateProject(
         if(is3D && object.props.animator.has_value()){
             const AnimatorPropData& animator = *object.props.animator;
             if(!std::isfinite(animator.speed)){
-                result.addError(location, "props.animator.speed: must be finite");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.animator.speed_finite"
+                    )
+                );
             }
             if(!object.props.mesh.has_value()){
                 result.addWarning(
                     location,
-                    "props.animator: object has no mesh; the animator will be skipped"
+                    Strings::getString(
+                        "engineg.validation.animator.no_mesh"
+                    )
                 );
             }else{
                 std::string extension =
@@ -1343,7 +1690,9 @@ ValidationResult validateProject(
                 if(lowerAscii(extension) == ".egm"){
                     result.addWarning(
                         location,
-                        "props.animator: .egm models have no skeleton/animation data yet"
+                        Strings::getString(
+                            "engineg.validation.animator.egm_unsupported"
+                        )
                     );
                 }
             }
@@ -1351,7 +1700,12 @@ ValidationResult validateProject(
 
         if(!is3D && object.props.rect.has_value()){
             if(!allFinite(object.props.rect->color)){
-                result.addError(location, "props.rect.color: values must be finite");
+                result.addError(
+                    location,
+                    Strings::getString(
+                        "engineg.validation.rect.color_finite"
+                    )
+                );
             }
             if(object.transform2D.has_value()){
                 rectZ[object.transform2D->position[2]].push_back(id);
@@ -1364,7 +1718,9 @@ ValidationResult validateProject(
                 if(pipelineImageTargets.count(id) == 0){
                     result.addWarning(
                         location,
-                        "props.canvas.pipe: pipe is empty (unbound)"
+                        Strings::getString(
+                            "engineg.validation.canvas.pipe_unbound"
+                        )
                     );
                 }
             }else{
@@ -1372,8 +1728,10 @@ ValidationResult validateProject(
                 if(pipeIds.count(pipeId) == 0){
                     result.addError(
                         location,
-                        "props.canvas.pipe: GraphicPipe " + std::to_string(pipeId)
-                            + " does not exist"
+                        Strings::format(
+                            "engineg.validation.canvas.pipe_missing",
+                            pipeId
+                        )
                     );
                 }
             }
@@ -1397,23 +1755,28 @@ ValidationResult validateProject(
             if(canvasIt == canvasRefs.end() || canvasIt->second.empty()){
                 result.addWarning(
                     "Objects/engine.json",
-                    "GraphicPipe " + std::to_string(pipe.id)
-                        + " is not referenced by any camera or canvas"
+                    Strings::format(
+                        "engineg.validation.pipe.unreferenced",
+                        pipe.id
+                    )
                 );
             }else{
                 result.addWarning(
                     "Objects/engine.json",
-                    "GraphicPipe " + std::to_string(pipe.id)
-                        + " has no camera input (props.graphicPipeInput.pipe)"
+                    Strings::format(
+                        "engineg.validation.pipe.no_camera",
+                        pipe.id
+                    )
                 );
             }
         }else if(cameraIt->second.size() > 1){
             result.addError(
                 objectLocation(cameraIt->second[1]),
-                "props.graphicPipeInput.pipe: GraphicPipe "
-                    + std::to_string(pipe.id)
-                    + " is referenced as camera input by objects "
-                    + joinIds(cameraIt->second)
+                Strings::format(
+                    "engineg.validation.pipe.camera_multiple",
+                    pipe.id,
+                    joinIds(cameraIt->second)
+                )
             );
         }
 
@@ -1424,16 +1787,20 @@ ValidationResult validateProject(
                !cameraItForOutput->second.empty()){
                 result.addWarning(
                     "Objects/engine.json",
-                    "GraphicPipe " + std::to_string(pipe.id)
-                        + " has no canvas output (props.canvas.pipe)"
+                    Strings::format(
+                        "engineg.validation.pipe.no_canvas",
+                        pipe.id
+                    )
                 );
             }
         }else if(canvasIt->second.size() > 1){
             result.addError(
                 objectLocation(canvasIt->second[1]),
-                "props.canvas.pipe: GraphicPipe " + std::to_string(pipe.id)
-                    + " is referenced as canvas output by objects "
-                    + joinIds(canvasIt->second)
+                Strings::format(
+                    "engineg.validation.pipe.canvas_multiple",
+                    pipe.id,
+                    joinIds(canvasIt->second)
+                )
             );
         }
     }
@@ -1441,35 +1808,47 @@ ValidationResult validateProject(
     if(cameras.empty()){
         result.addWarning(
             "Objects/engine.json",
-            "project has no 3D camera; the engine will use its default camera"
+            Strings::getString("engineg.validation.project.no_camera")
         );
     }
 
     if(lightCount > 8){
         result.addWarning(
             "Objects/engine.json",
-            "project has " + std::to_string(lightCount)
-                + " lights; the engine renderer supports at most 8"
+            Strings::format(
+                "engineg.validation.project.too_many_lights",
+                lightCount
+            )
         );
     }
 
-    const auto validateZDuplicates = [&](const std::map<double, std::vector<int>>& groups,
-                                         const char* propName){
+    const auto validateZDuplicates = [&](
+        const std::map<double, std::vector<int>>& groups,
+        const std::string& propName
+    ){
         for(const auto& group : groups){
             if(group.second.size() <= 1){
                 continue;
             }
             result.addWarning(
                 objectLocation(group.second.front()),
-                std::string("transform2D.position[2]: z=")
-                    + std::to_string(group.first) + " is duplicated by "
-                    + propName + " objects " + joinIds(group.second)
-                    + " (draw order is undefined)"
+                Strings::format(
+                    "engineg.validation.project.z_duplicate",
+                    group.first,
+                    propName,
+                    joinIds(group.second)
+                )
             );
         }
     };
-    validateZDuplicates(rectZ, "rect");
-    validateZDuplicates(canvasZ, "canvas");
+    validateZDuplicates(
+        rectZ,
+        Strings::getString("engineg.validation.zprop.rect")
+    );
+    validateZDuplicates(
+        canvasZ,
+        Strings::getString("engineg.validation.zprop.canvas")
+    );
 
     validateHierarchy(project, result);
 

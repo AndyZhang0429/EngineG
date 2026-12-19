@@ -1,6 +1,7 @@
 // Unity-style project file/folder rename with path-reference updates.
 #include "Editor.hpp"
 #include "EditorShared.hpp"
+#include "editor/Strings.hpp"
 #include "scripts/ScriptCatalog.hpp"
 
 #include <nlohmann/json.hpp>
@@ -194,8 +195,11 @@ bool renamePathOnDisk(
             }
             fs::rename(oldPath, temporary, filesystemError);
             if(filesystemError){
-                error = "Cannot rename " + oldPath.generic_u8string() +
-                    ": " + filesystemError.message();
+                error = Strings::format(
+                    "engineg.rename.error.cannot_rename",
+                    oldPath.generic_u8string(),
+                    filesystemError.message()
+                );
                 return false;
             }
             fs::rename(temporary, newPath, filesystemError);
@@ -203,22 +207,31 @@ bool renamePathOnDisk(
                 const std::string reason = filesystemError.message();
                 std::error_code restoreError;
                 fs::rename(temporary, oldPath, restoreError);
-                error = "Cannot rename " + oldPath.generic_u8string() +
-                    " to " + newPath.generic_u8string() + ": " + reason;
+                error = Strings::format(
+                    "engineg.rename.error.cannot_rename_to",
+                    oldPath.generic_u8string(),
+                    newPath.generic_u8string(),
+                    reason
+                );
                 return false;
             }
             return true;
         }
-        error = "Cannot create a temporary path for renaming " +
-            oldPath.generic_u8string();
+        error = Strings::format(
+            "engineg.rename.error.temp_path",
+            oldPath.generic_u8string()
+        );
         return false;
     }
 
     fs::rename(oldPath, newPath, filesystemError);
     if(filesystemError){
-        error = "Cannot rename " + oldPath.generic_u8string() +
-            " to " + newPath.generic_u8string() + ": " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.rename.error.cannot_rename_to",
+            oldPath.generic_u8string(),
+            newPath.generic_u8string(),
+            filesystemError.message()
+        );
         return false;
     }
     return true;
@@ -429,13 +442,17 @@ void updateShaderConfigReferences(
                         std::ios::binary | std::ios::trunc
                     );
                     if(!output){
-                        warnings += " Could not update " +
-                            jsonPath.generic_u8string() + ".";
+                        warnings += Strings::format(
+                            "engineg.rename.warning.could_not_update",
+                            jsonPath.generic_u8string()
+                        );
                     }else{
                         output << document.dump(4, ' ', false) << '\n';
                         if(!output.good()){
-                            warnings += " Could not update " +
-                                jsonPath.generic_u8string() + ".";
+                            warnings += Strings::format(
+                                "engineg.rename.warning.could_not_update",
+                                jsonPath.generic_u8string()
+                            );
                         }
                     }
                 }
@@ -553,13 +570,17 @@ void updateSkyboxJsonReferences(
                         std::ios::binary | std::ios::trunc
                     );
                     if(!output){
-                        warnings += " Could not update " +
-                            jsonPath.generic_u8string() + ".";
+                        warnings += Strings::format(
+                            "engineg.rename.warning.could_not_update",
+                            jsonPath.generic_u8string()
+                        );
                     }else{
                         output << document.dump(4, ' ', false) << '\n';
                         if(!output.good()){
-                            warnings += " Could not update " +
-                                jsonPath.generic_u8string() + ".";
+                            warnings += Strings::format(
+                                "engineg.rename.warning.could_not_update",
+                                jsonPath.generic_u8string()
+                            );
                         }
                     }
                 }
@@ -584,18 +605,24 @@ bool renameScriptSource(
         lowerAscii(newRelative.extension().u8string());
     if(oldExtension != newExtension ||
        (oldExtension != ".hpp" && oldExtension != ".cpp")){
-        error = "Script files must keep their .hpp or .cpp extension.";
+        error = Strings::getString(
+            "engineg.rename.error.script_extension"
+        );
         return false;
     }
 
     const std::string oldStem = oldRelative.stem().u8string();
     const std::string newStem = newRelative.stem().u8string();
     if(!isValidScriptClassName(newStem)){
-        error = "Script class names must be valid C++ identifiers.";
+        error = Strings::getString(
+            "engineg.rename.error.script_identifier"
+        );
         return false;
     }
     if(newStem == "MonoBehavior" || newStem == "MonoBehavior2D"){
-        error = "That class name is reserved by the engine.";
+        error = Strings::getString(
+            "engineg.rename.error.script_reserved"
+        );
         return false;
     }
 
@@ -627,14 +654,19 @@ bool renameScriptSource(
             normalizeBehaviorPath(script.relativePath)
         );
         if(scriptKey != oldBehaviorKey){
-            error = "A script class named " + newStem +
-                " already exists.";
+            error = Strings::format(
+                "engineg.rename.error.script_class_exists",
+                newStem
+            );
             return false;
         }
     }
     for(const auto& entry : project.objects){
         if(lowerAscii(entry.second.className) == lowerAscii(newStem)){
-            error = "An object already uses the class name " + newStem + ".";
+            error = Strings::format(
+                "engineg.rename.error.object_class_exists",
+                newStem
+            );
             return false;
         }
     }
@@ -644,7 +676,9 @@ bool renameScriptSource(
     filesystemError.clear();
     const bool hasOldCpp = fs::is_regular_file(oldCpp, filesystemError);
     if(!hasOldHpp && !hasOldCpp){
-        error = "The script source files could not be found.";
+        error = Strings::getString(
+            "engineg.rename.error.script_sources_missing"
+        );
         return false;
     }
 
@@ -667,18 +701,26 @@ bool renameScriptSource(
         return true;
     };
     if(targetCollides(newHpp, oldHpp) || targetCollides(newCpp, oldCpp)){
-        error = "A file with the target name already exists.";
+        error = Strings::getString(
+            "engineg.rename.error.target_exists"
+        );
         return false;
     }
 
     std::string oldHppContent;
     std::string oldCppContent;
     if(hasOldHpp && !readTextFile(oldHpp, oldHppContent)){
-        error = "Cannot read " + oldHpp.generic_u8string() + ".";
+        error = Strings::format(
+            "engineg.rename.error.cannot_read",
+            oldHpp.generic_u8string()
+        );
         return false;
     }
     if(hasOldCpp && !readTextFile(oldCpp, oldCppContent)){
-        error = "Cannot read " + oldCpp.generic_u8string() + ".";
+        error = Strings::format(
+            "engineg.rename.error.cannot_read",
+            oldCpp.generic_u8string()
+        );
         return false;
     }
     const std::string newHppContent =
@@ -706,11 +748,17 @@ bool renameScriptSource(
     }
 
     if(renamedHpp && !writeTextFile(newHpp, newHppContent)){
-        error = "Cannot write " + newHpp.generic_u8string() + ".";
+        error = Strings::format(
+            "engineg.rename.error.cannot_write",
+            newHpp.generic_u8string()
+        );
         return false;
     }
     if(renamedCpp && !writeTextFile(newCpp, newCppContent)){
-        error = "Cannot write " + newCpp.generic_u8string() + ".";
+        error = Strings::format(
+            "engineg.rename.error.cannot_write",
+            newCpp.generic_u8string()
+        );
         return false;
     }
 
@@ -745,27 +793,29 @@ bool EditorApp::renameFileEntry(
     error.clear();
 
     if(!session_.isOpen()){
-        error = "No project is open.";
+        error = Strings::getString("engineg.rename.error.no_project");
         return false;
     }
     if(oldRelativePath.empty()){
-        error = "No file or folder is selected.";
+        error = Strings::getString("engineg.rename.error.no_selection");
         return false;
     }
     if(!isValidEntryName(newName)){
-        error = "Enter a valid file or folder name.";
+        error = Strings::getString("engineg.rename.error.invalid_name");
         return false;
     }
 
     const fs::path projectRoot = session_.root();
     fs::path oldRelative = fs::u8path(oldRelativePath).lexically_normal();
     if(oldRelative.empty() || oldRelative.has_root_path()){
-        error = "The selected path is invalid.";
+        error = Strings::getString("engineg.rename.error.invalid_path");
         return false;
     }
     for(const fs::path& component : oldRelative){
         if(component == ".."){
-            error = "The selected path is outside the project.";
+            error = Strings::getString(
+                "engineg.rename.error.outside_project"
+            );
             return false;
         }
     }
@@ -773,20 +823,26 @@ bool EditorApp::renameFileEntry(
     const bool underAssets = startsWithCaseInsensitive(oldGeneric, "Assets/");
     const bool underScripts = startsWithCaseInsensitive(oldGeneric, "Scripts/");
     if(!underAssets && !underScripts){
-        error = "Only files and folders under Assets/ or Scripts/ can be renamed.";
+        error = Strings::getString(
+            "engineg.rename.error.only_assets_scripts"
+        );
         return false;
     }
 
     const fs::path oldAbsolute = (projectRoot / oldRelative).lexically_normal();
     std::error_code filesystemError;
     if(!fs::exists(oldAbsolute, filesystemError) || filesystemError){
-        error = "The selected file or folder no longer exists.";
+        error = Strings::getString(
+            "engineg.rename.error.no_longer_exists"
+        );
         return false;
     }
     const bool oldIsDirectory = fs::is_directory(oldAbsolute, filesystemError);
     if(filesystemError){
-        error = "Cannot inspect the selected path: " +
-            filesystemError.message();
+        error = Strings::format(
+            "engineg.rename.error.cannot_inspect_path",
+            filesystemError.message()
+        );
         return false;
     }
 
@@ -798,7 +854,9 @@ bool EditorApp::renameFileEntry(
            key == "assets/skyboxes" ||
            key == "assets" ||
            key == "scripts"){
-            error = "This project folder is required by the editor and cannot be renamed.";
+            error = Strings::getString(
+                "engineg.rename.error.protected_folder"
+            );
             return false;
         }
     }
@@ -807,7 +865,7 @@ bool EditorApp::renameFileEntry(
         oldRelative.parent_path() / fs::u8path(newName)
     ).lexically_normal();
     if(newRelative.filename().u8string() == oldRelative.filename().u8string()){
-        error = "The name is unchanged.";
+        error = Strings::getString("engineg.rename.error.unchanged");
         return false;
     }
     const fs::path newAbsolute = (projectRoot / newRelative).lexically_normal();
@@ -815,7 +873,10 @@ bool EditorApp::renameFileEntry(
     std::error_code existsError;
     const bool targetExists = fs::exists(newAbsolute, existsError);
     if(existsError){
-        error = "Cannot inspect the target name: " + existsError.message();
+        error = Strings::format(
+            "engineg.rename.error.cannot_inspect_target",
+            existsError.message()
+        );
         return false;
     }
     if(targetExists){
@@ -824,7 +885,9 @@ bool EditorApp::renameFileEntry(
             fs::equivalent(oldAbsolute, newAbsolute, equivalentError) &&
             !equivalentError;
         if(!sameEntry){
-            error = "A file or folder with that name already exists.";
+            error = Strings::getString(
+                "engineg.rename.error.target_exists_folder"
+            );
             return false;
         }
     }
@@ -853,10 +916,11 @@ bool EditorApp::renameFileEntry(
             validationDirty_ = true;
         }
         newRelativePath = newRelative.generic_u8string();
-        setStatus(
-            "Renamed " + oldRelative.filename().u8string() +
-            " to " + newRelative.filename().u8string()
-        );
+        setStatus(Strings::format(
+            "engineg.rename.status.renamed",
+            oldRelative.filename().u8string(),
+            newRelative.filename().u8string()
+        ));
         return true;
     }
 
@@ -894,8 +958,11 @@ bool EditorApp::renameFileEntry(
 
     newRelativePath = newRelative.generic_u8string();
     setStatus(
-        "Renamed " + oldRelative.filename().u8string() +
-        " to " + newRelative.filename().u8string() +
+        Strings::format(
+            "engineg.rename.status.renamed",
+            oldRelative.filename().u8string(),
+            newRelative.filename().u8string()
+        ) +
         (warnings.empty() ? std::string{} : ";" + warnings)
     );
     return true;

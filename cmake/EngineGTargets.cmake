@@ -79,8 +79,12 @@ function(engineg_add_editor_data)
         "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectJson.cpp"
         "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectSession.cpp"
         "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectValidation.cpp"
+        "${PROJECT_SOURCE_DIR}/src/editor/Strings.cpp"
     )
     target_include_directories(engineg_editor_data PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    target_compile_definitions(engineg_editor_data PRIVATE
+        ENGINEG_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    )
     target_link_libraries(engineg_editor_data PUBLIC
         nlohmann_json::nlohmann_json
         engineg_platform
