@@ -1,7 +1,7 @@
 # EngineG 编辑器设计（v4）
 
 > 状态：v4 草案（2026-12-17 更新）。取代 v3（[归档](archive/editor-design-v3.md)）。
-> 配套：[开发计划](plan.md) · [项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
+> 配套：[开发计划](plan.md) · [项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
 > 使用手册：[Editor Manual](editor-manual.md)（英文）
 > 本版变化：**没有 scene 概念**；物体与引擎状态在 `Objects/`；`Scripts/` 放脚本（独立于运行期 `Assets/`）；`Generated/` 是生成的类与 `EngineState`；编辑器发行版自带 `engineg.dll` SDK；支持工程 zip 导出/导入；接入已实现的骨骼/蒙皮/动画系统与 `onInit` 生命周期。
 

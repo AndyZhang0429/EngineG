@@ -1,0 +1,131 @@
+# EngineG targets.
+
+include_guard(GLOBAL)
+
+# Platform abstraction layer (dialogs, process runner, dynamic libraries).
+function(engineg_add_platform)
+    add_library(engineg_platform STATIC
+        "${PROJECT_SOURCE_DIR}/platform/PlatformDialogs.cpp"
+        "${PROJECT_SOURCE_DIR}/platform/ProcessRunner.cpp"
+        "${PROJECT_SOURCE_DIR}/platform/RuntimeLibrary.cpp"
+    )
+    if(WIN32)
+        target_sources(engineg_platform PRIVATE
+            "${PROJECT_SOURCE_DIR}/platform/EngineGPlatformWindows.cpp"
+        )
+    else()
+        target_sources(engineg_platform PRIVATE
+            "${PROJECT_SOURCE_DIR}/platform/EngineGPlatformPosix.cpp"
+        )
+        target_link_libraries(engineg_platform PUBLIC ${CMAKE_DL_LIBS})
+    endif()
+    target_link_libraries(engineg_platform PUBLIC
+        portable-file-dialogs::portable-file-dialogs
+        reproc::reproc
+        reproc::reproc++
+        dylib::dylib
+    )
+    target_include_directories(engineg_platform PUBLIC "${PROJECT_SOURCE_DIR}")
+    target_compile_features(engineg_platform PUBLIC cxx_std_17)
+endfunction()
+
+# Core runtime library.
+function(engineg_add_engine)
+    add_library(engineg SHARED
+        "${PROJECT_SOURCE_DIR}/src/engine/Engine.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/animation/AnimationRuntime.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/BasicObject.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/BasicObject2D.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/EgmModel.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/ModelLoader.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/AnimatorProp.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/Mesh.cpp"
+    )
+    set_target_properties(engineg PROPERTIES PREFIX "")
+
+    # MinGW's GNU ld auto-exports globals from linked static archives. With
+    # STATIC_RUNTIME=ON this leaks libgcc_eh's unwinder symbols (for example
+    # _Unwind_Resume) into engineg.dll and libengineg.dll.a, so consumers that also
+    # link the static unwinder fail with duplicate definitions on newer toolchains.
+    # CMake's MinGW Makefiles generator wraps engineg's own objects in objects.a;
+    # --exclude-libs,ALL would exclude those too and hide engineg's API, so exclude
+    # only the runtime archive that leaks the unwinder symbols.
+    if(MINGW)
+        target_link_options(engineg PRIVATE -Wl,--exclude-libs,libgcc_eh.a)
+    endif()
+
+    link_packages(
+        engineg PRIVATE
+        icu glm glfw vulkan cgltf ufbx assimp stb zlib nlohmann_json
+    )
+    # Engine.hpp exposes EngineRenderContext, whose fields use Vulkan types.
+    target_link_libraries(engineg PUBLIC vulkan::vulkan)
+
+    engineg_find_assimp_zlib(_assimp_zlib)
+    if(_assimp_zlib)
+        target_link_libraries(engineg PRIVATE "${_assimp_zlib}")
+    endif()
+
+    engineg_finalize_target(engineg)
+endfunction()
+
+# Editor project data layer (no ImGui dependency).
+function(engineg_add_editor_data)
+    add_library(engineg_editor_data STATIC
+        "${PROJECT_SOURCE_DIR}/src/editor/build/GamePackager.cpp"
+        "${PROJECT_SOURCE_DIR}/src/editor/codegen/CodeGenerator.cpp"
+        "${PROJECT_SOURCE_DIR}/src/editor/pipeline/PipelineModel.cpp"
+        "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectData.cpp"
+        "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectJson.cpp"
+        "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectSession.cpp"
+        "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectValidation.cpp"
+    )
+    target_include_directories(engineg_editor_data PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(engineg_editor_data PUBLIC
+        nlohmann_json::nlohmann_json
+        engineg_platform
+    )
+    apply_warnings(engineg_editor_data)
+endfunction()
+
+# Sample application, demos and tests.
+function(engineg_add_test_targets)
+    engineg_add_executable(test
+        SOURCES
+            "${PROJECT_SOURCE_DIR}/src/test/main.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/CameraOrbit.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/CameraInitScript.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/PointLightInitScript.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/DirectionalLightInitScript.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/ModelInitScript.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/CanvasInitScript.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/PanelInitScript.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/RootInitScript.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/ToggleRendererBehavior.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/LogicFpsBehavior.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/RenderTimeBehavior.cpp"
+        INCLUDES "${PROJECT_SOURCE_DIR}/src/test/scripts"
+        LINK engineg glm::glm Threads::Threads
+        SHADERS
+    )
+
+    engineg_add_executable(animation_demo
+        SOURCES
+            "${PROJECT_SOURCE_DIR}/src/test/animation_demo.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/ArmSwingBehavior.cpp"
+        INCLUDES "${PROJECT_SOURCE_DIR}/src/test/scripts"
+        LINK engineg glm::glm Threads::Threads
+        SHADERS
+    )
+
+    engineg_add_executable(animation_tests
+        SOURCES "${PROJECT_SOURCE_DIR}/src/test/animation_tests.cpp"
+        LINK engineg glm::glm Threads::Threads
+    )
+
+    engineg_add_executable(editor_data_tests
+        SOURCES "${PROJECT_SOURCE_DIR}/src/test/editor_data_tests.cpp"
+        LINK engineg_editor_data
+        DEFINES ENGINEG_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    )
+endfunction()

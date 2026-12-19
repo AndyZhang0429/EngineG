@@ -3,7 +3,8 @@
 > Updated: 2026-12-19
 > Related: [Editor Manual](editor-manual.md) · [Editor Design](editor-design.md) ·
 > [Project Structure](project-structure.md) · [Code Generation Specification](codegen-spec.md) ·
-> [Script Design](script-design.md) · [Skeletal Animation Design](skeletal-animation-design.md)
+> [Script Design](script-design.md) · [Skeletal Animation Design](skeletal-animation-design.md) ·
+> [Audio System Design](audio-design.md)
 
 ## 1. Current stage
 
