@@ -14,6 +14,7 @@
 │  ├─ Images/                  # 图片资源（导入/管理）
 │  ├─ Models/                  # 模型（.egm/.obj/.gltf/.fbx…）
 │  ├─ Shaders/                 # 着色器配置 *.json 与 *.spv
+│  ├─ Skyboxes/                # 天空盒 JSON、六面贴图与天空盒 shader *.spv
 │  └─ ...                      # 运行时资产子目录
 ├─ Scripts/                    # behavior 源码（.hpp/.cpp；编译期用，不拷到运行期）
 ├─ Bin/                        # 可执行文件、engineg.dll、运行期 DLL（生成物）
@@ -30,7 +31,7 @@
 └─ .gitignore
 ```
 
-必需项：`Assets/Images`、`Scripts`、`Bin`、`Generated`、`Objects`、`data.json`、`.gitignore`。
+必需项：`Assets/Images`、`Assets/Skyboxes`、`Scripts`、`Bin`、`Generated`、`Objects`、`data.json`、`.gitignore`。
 `Assets/Models`、`Assets/Shaders` 是引擎当前需要的资产目录；`CMakeLists.txt` 是编译入口；`Assets/` 是运行期资产根，`Scripts/` 是编译期源码（不随运行期拷贝）。
 **没有 `project.engineg`、没有 `scenes/`、没有 Scene 类。**
 
@@ -133,7 +134,10 @@
   "transform": { "translate": [2.4, 2.1, 3.6], "rotate": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
   "props": {
     "camera": { "fov": 1.0471975511965976, "near": 0.1, "far": 1000.0,
-                "rayTracing": false, "rayTracingSupersampling": 1 },
+                "rayTracing": false, "rayTracingSupersampling": 1,
+                "skyboxMode": "cubemap", "skybox": "studio/studio.json",
+                "skyboxTime": 0, "skyboxVariant": 0,
+                "clearColor": [0.0, 0.0, 0.0, 1.0] },
     "graphicPipeInput": { "pipe": 1 }
   },
   "behavior": ["Scripts/CameraOrbit"]
@@ -166,7 +170,7 @@
 | --- | --- | --- | --- |
 | `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color` |
 | `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
-| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader`（超采样为**正整数**：1=关闭，2=2×2；`raytracingShader` 为空=内置 `rt.comp`，否则指向 `Assets/Shaders/` 下声明 `shader` 计算 spv 的 JSON） |
+| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader/skyboxMode/skybox/skyboxTime/skyboxVariant/clearColor`（超采样为**正整数**：1=关闭，2=2×2；`raytracingShader` 为空=内置 `rt.comp`，否则指向 `Assets/Shaders/` 下声明 `shader` 计算 spv 的 JSON；天空盒字段见[天空盒设计](skybox-design.md)） |
 | `light` | 3D | `LightProp` | `type/color/intensity/range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
 | `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay`（默认 `""/1.0/true/true`） |
@@ -177,7 +181,7 @@
 - `behavior` 是**脚本路径数组**，按顺序调用；路径是工程相对的头文件词干（不带扩展名或 `.hpp` 均可，编辑器统一存不带扩展名），例如 `Scripts/CameraOrbit`；生成器要求对应的 `.hpp`/`.cpp` 存在，类名 = 文件名；脚本可放在 `Scripts/` 子目录；
 - 管道绑定：相机 props 里的 `graphicPipeInput.pipe`、Canvas props 里的 `canvas.pipe` 指向 `engine.json.pipes[].id`；pipe 没有名字，用 id 标识；
 - `props.animator` 的 `clip` 为空表示静止姿态（引擎**不会**自动选择第一个 clip）；`speed` 为 `float`（负值倒放，0 不推进）；`loop`/`autoplay` 为 bool；
-- `mesh.source` 相对 `Assets/Models/`，`shader.config` 和相机 `raytracingShader` 相对 `Assets/Shaders/`；栅格化用物体自己的 `shader`，光追用相机 `raytracingShader`（为空则用内置 `rt.comp.spv`）；
+- `mesh.source` 相对 `Assets/Models/`，`shader.config` 和相机 `raytracingShader` 相对 `Assets/Shaders/`；相机 `skybox` 相对 `Assets/Skyboxes/`；栅格化用物体自己的 `shader`，光追用相机 `raytracingShader`（为空则用内置 `rt.comp.spv`）；
 - 相机光追配置 JSON 的 `shader` 字段指向一个计算 spv；该 shader 使用与 `rt.comp` 相同的描述符集、push constant 和 `resultImage` 输出约定，超采样从 push constant 的 `counts.z` 读取；
 
 ### 2.4 写入规则

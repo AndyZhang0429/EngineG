@@ -279,6 +279,171 @@ bool allFinite(const std::array<double, N>& values){
     });
 }
 
+std::filesystem::path resolveSkyboxReference(
+    const std::filesystem::path& skyboxJsonPath,
+    const std::string& value,
+    bool& valid
+){
+    valid = false;
+    std::string normalized;
+    if(!normalizeRelativePath(value, normalized)){
+        return {};
+    }
+    const std::filesystem::path resolved = (
+        skyboxJsonPath.parent_path() / std::filesystem::u8path(normalized)
+    ).lexically_normal();
+    valid = true;
+    return resolved;
+}
+
+void validateSkyboxAsset(
+    const std::filesystem::path& projectRoot,
+    const std::filesystem::path& skyboxJsonPath,
+    SkyboxMode mode,
+    const std::string& location,
+    ValidationResult& result
+){
+    std::ifstream file(skyboxJsonPath, std::ios::binary);
+    if(!file){
+        result.addWarning(
+            location,
+            "props.camera.skybox: skybox JSON " +
+                skyboxJsonPath.generic_string() + " cannot be read"
+        );
+        return;
+    }
+
+    nlohmann::json document =
+        nlohmann::json::parse(file, nullptr, false);
+    if(document.is_discarded() || !document.is_object()){
+        result.addWarning(
+            location,
+            "props.camera.skybox: " +
+                skyboxJsonPath.generic_string() +
+                " is not valid JSON"
+        );
+        return;
+    }
+
+    const std::string expectedFormat = mode == SkyboxMode::Cubemap
+        ? "engineg.skybox.cubemap"
+        : "engineg.skybox.shader";
+    const auto format = document.find("format");
+    if(format == document.end() || !format->is_string() ||
+       format->get<std::string>() != expectedFormat){
+        result.addWarning(
+            location,
+            "props.camera.skybox: expected format \"" +
+                expectedFormat + "\""
+        );
+        return;
+    }
+    const auto version = document.find("version");
+    if(version != document.end() &&
+       (!version->is_number_integer() ||
+        version->get<long long>() != 1)){
+        result.addWarning(
+            location,
+            "props.camera.skybox: expected version 1"
+        );
+        return;
+    }
+
+    const std::filesystem::path skyboxesRoot =
+        projectRoot / "Assets" / "Skyboxes";
+    const auto validateReference =
+        [&](const std::string& raw, const char* label){
+            if(raw.empty()){
+                return;
+            }
+            bool valid = false;
+            const std::filesystem::path resolved =
+                resolveSkyboxReference(skyboxJsonPath, raw, valid);
+            if(!valid){
+                result.addWarning(
+                    location,
+                    std::string("props.camera.skybox: ") + label +
+                        " must be a relative path under Assets/Skyboxes"
+                );
+                return;
+            }
+            const std::filesystem::path relativeToRoot =
+                resolved.lexically_relative(skyboxesRoot);
+            if(relativeToRoot.empty() ||
+               *relativeToRoot.begin() == ".."){
+                result.addWarning(
+                    location,
+                    std::string("props.camera.skybox: ") + label +
+                        " escapes Assets/Skyboxes"
+                );
+                return;
+            }
+            if(!isRegularFile(resolved)){
+                result.addWarning(
+                    location,
+                    std::string("props.camera.skybox: ") + label +
+                        " file " + raw + " was not found"
+                );
+            }
+        };
+
+    if(mode == SkyboxMode::Cubemap){
+        const auto faces = document.find("faces");
+        if(faces == document.end() || !faces->is_object()){
+            result.addWarning(
+                location,
+                "props.camera.skybox: cubemap JSON requires a faces object"
+            );
+            return;
+        }
+        static const char* const faceNames[] = {
+            "positiveX", "negativeX", "positiveY",
+            "negativeY", "positiveZ", "negativeZ"
+        };
+        for(const char* faceName : faceNames){
+            const auto face = faces->find(faceName);
+            if(face == faces->end() || face->is_null()){
+                continue;
+            }
+            if(!face->is_string()){
+                result.addWarning(
+                    location,
+                    std::string("props.camera.skybox: faces.") + faceName +
+                        " must be a string or null"
+                );
+                continue;
+            }
+            validateReference(
+                face->get<std::string>(),
+                (std::string("faces.") + faceName).c_str()
+            );
+        }
+        return;
+    }
+
+    const auto fragment = document.find("fragment");
+    if(fragment == document.end() || !fragment->is_string() ||
+       fragment->get<std::string>().empty()){
+        result.addWarning(
+            location,
+            "props.camera.skybox: shader JSON requires a fragment shader"
+        );
+        return;
+    }
+    validateReference(fragment->get<std::string>(), "fragment");
+    const auto vertex = document.find("vertex");
+    if(vertex != document.end() && !vertex->is_null()){
+        if(!vertex->is_string()){
+            result.addWarning(
+                location,
+                "props.camera.skybox: vertex must be a string or null"
+            );
+        }else{
+            validateReference(vertex->get<std::string>(), "vertex");
+        }
+    }
+}
+
 std::string joinIds(const std::vector<int>& ids){
     std::ostringstream stream;
     for(std::size_t index = 0; index < ids.size(); ++index){
@@ -1029,6 +1194,68 @@ ValidationResult validateProject(
                                     "props.camera.raytracingShader: compute shader " +
                                         computeFile +
                                         " was not found"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            if(!allFinite(camera.clearColor)){
+                result.addError(
+                    location,
+                    "props.camera.clearColor: values must be finite"
+                );
+            }
+            if(std::isfinite(camera.clearColor[3]) &&
+               (camera.clearColor[3] < 0.0 ||
+                camera.clearColor[3] > 1.0)){
+                result.addError(
+                    location,
+                    "props.camera.clearColor: alpha must be in the range [0, 1]"
+                );
+            }
+            if(camera.skyboxMode != SkyboxMode::SolidColor){
+                if(camera.skybox.empty()){
+                    result.addWarning(
+                        location,
+                        "props.camera.skybox: skybox mode has no JSON path; using clearColor"
+                    );
+                }else{
+                    std::string normalizedSkybox;
+                    if(!normalizeRelativePath(
+                           camera.skybox,
+                           normalizedSkybox
+                       )){
+                        result.addError(
+                            location,
+                            "props.camera.skybox: must be a relative path under Assets/Skyboxes"
+                        );
+                    }else if(!projectRoot.empty()){
+                        if(std::filesystem::path(normalizedSkybox)
+                               .extension() != ".json"){
+                            result.addWarning(
+                                location,
+                                "props.camera.skybox: skybox asset must be a .json file"
+                            );
+                        }else{
+                            const std::filesystem::path skyboxJsonPath =
+                                projectRoot / "Assets" / "Skyboxes" /
+                                std::filesystem::u8path(normalizedSkybox);
+                            if(!isRegularFile(skyboxJsonPath)){
+                                result.addWarning(
+                                    location,
+                                    "props.camera.skybox: skybox JSON " +
+                                        camera.skybox +
+                                        " was not found under Assets/Skyboxes"
+                                );
+                            }else{
+                                validateSkyboxAsset(
+                                    projectRoot,
+                                    skyboxJsonPath,
+                                    camera.skyboxMode,
+                                    location,
+                                    result
                                 );
                             }
                         }

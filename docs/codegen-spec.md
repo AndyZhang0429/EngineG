@@ -95,7 +95,7 @@
 | --- | --- | --- | --- |
 | `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color:[r,g,b]` |
 | `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
-| `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling, raytracingShader`（超采样为正整数，1=关闭，2=2×2；`raytracingShader` 可省略，空=内置 `rt.comp`，否则是 `Assets/Shaders/` 下含 `shader` 计算 spv 字段的 JSON） |
+| `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling, raytracingShader, skyboxMode, skybox, skyboxTime, skyboxVariant, clearColor`（超采样为正整数，1=关闭，2=2×2；`raytracingShader` 可省略，空=内置 `rt.comp`，否则是 `Assets/Shaders/` 下含 `shader` 计算 spv 字段的 JSON；`skyboxMode` 为 `solidColor`/`cubemap`/`shader`，`skybox` 相对 `Assets/Skyboxes/`，`skyboxTime`/`skyboxVariant` 为有符号 32 位整数，`clearColor` 为 RGBA） |
 | `light` | 3D | `LightProp` | `type, color, intensity, range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
 | `animator` | 3D | `AnimatorProp` | `clip, speed, loop, autoplay`（默认 `""/1.0f/true/true`） |
@@ -251,6 +251,11 @@ MainCamera::MainCamera() {
     camera.rayTracingSupersampling = 1;
     // 仅当 raytracingShader 非空时生成：
     camera.raytracingShader = "rt_custom.json";
+    camera.skyboxMode = SkyboxMode::Cubemap;
+    camera.skybox = "studio/studio.json";
+    camera.skyboxTime = 1234;
+    camera.skyboxVariant = 3;
+    camera.clearColor = Vec4{0.04, 0.05, 0.08, 1};
 
     // camera.pipe 由 EngineState 构造时绑定
     CameraOrbit* cameraOrbit = static_cast<CameraOrbit*>(this);
@@ -528,6 +533,8 @@ int main() {
 | 物体挂多个重复脚本、大小写重名 | 拒绝 |
 | `rayTracingSupersampling` 不是 ≥1 的整数 | 拒绝 |
 | 相机 `raytracingShader` 配置不存在、不是 JSON、缺少 `shader` 字段或计算 spv 不存在 | 警告 |
+| `skyboxMode` 不是已知值；`skyboxTime`/`skyboxVariant` 不是 int32；`clearColor` 不是四个有限数；`clearColor.a` 不在 `[0,1]`；`skybox` 是绝对路径或逃出 `Assets/Skyboxes/` | 拒绝 |
+| `cubemap`/`shader` 模式下 `skybox` 为空；JSON 不存在/不可读/格式不匹配；cubemap 面路径无效或非空但缺失；shader JSON 缺少 `fragment` 或引用的 SPV 缺失 | 警告（渲染器回退） |
 | 相机没有 `graphicPipeInput`/pipe 为空 / Canvas 没有 `canvas.pipe` | 警告 |
 | 2D 同一组（rect / canvas）z 重复 | 警告（行为未定义） |
 | 无 3D camera | 警告（引擎默认相机） |

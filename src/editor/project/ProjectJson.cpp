@@ -407,7 +407,8 @@ bool parseCameraProp(const ordered_json& object, CameraPropData& camera,
     rejectUnknownFields(
         object,
         {"fov", "near", "far", "rayTracing", "rayTracingSupersampling",
-         "raytracingShader"},
+         "raytracingShader", "skyboxMode", "skybox", "skyboxTime",
+         "skyboxVariant", "clearColor"},
         prefix,
         ctx
     );
@@ -431,6 +432,62 @@ bool parseCameraProp(const ordered_json& object, CameraPropData& camera,
         prefix,
         false,
         camera.raytracingShader,
+        ctx
+    ) && ok;
+    const auto skyboxModeIt = object.find("skyboxMode");
+    if(skyboxModeIt != object.end()){
+        std::string modeName;
+        ok = readString(
+            object,
+            "skyboxMode",
+            prefix,
+            false,
+            modeName,
+            ctx
+        ) && ok;
+        if(skyboxModeIt->is_string() &&
+           !parseSkyboxMode(modeName, camera.skyboxMode)){
+            ctx.error(
+                prefix + ".skyboxMode",
+                "must be \"solidColor\", \"cubemap\", or \"shader\""
+            );
+            ok = false;
+        }
+    }
+    ok = readString(
+        object,
+        "skybox",
+        prefix,
+        false,
+        camera.skybox,
+        ctx
+    ) && ok;
+    int skyboxTimeValue = static_cast<int>(camera.skyboxTime);
+    ok = readInt(
+        object,
+        "skyboxTime",
+        prefix,
+        false,
+        skyboxTimeValue,
+        ctx
+    ) && ok;
+    camera.skyboxTime = static_cast<std::int32_t>(skyboxTimeValue);
+    int skyboxVariantValue = static_cast<int>(camera.skyboxVariant);
+    ok = readInt(
+        object,
+        "skyboxVariant",
+        prefix,
+        false,
+        skyboxVariantValue,
+        ctx
+    ) && ok;
+    camera.skyboxVariant = static_cast<std::int32_t>(skyboxVariantValue);
+    ok = readNumberArray(
+        object,
+        "clearColor",
+        prefix,
+        false,
+        camera.clearColor,
         ctx
     ) && ok;
     return ok;
@@ -871,6 +928,11 @@ std::string serializeObject(const ObjectData& object){
         value["far"] = camera.farPlane;
         value["rayTracing"] = camera.rayTracing;
         value["rayTracingSupersampling"] = camera.rayTracingSupersampling;
+        value["skyboxMode"] = skyboxModeName(camera.skyboxMode);
+        value["skybox"] = camera.skybox;
+        value["skyboxTime"] = camera.skyboxTime;
+        value["skyboxVariant"] = camera.skyboxVariant;
+        value["clearColor"] = numberArray(camera.clearColor);
         if(!camera.raytracingShader.empty()){
             value["raytracingShader"] = camera.raytracingShader;
         }

@@ -39,6 +39,7 @@ Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 | 图像 pipe 单输入单输出且没有固定分辨率；Canvas 暴露 `actualWidth/Height`（两个整数），相机 IO 接收 `targetWidth/Height`，通过 `propertyPipes` 连接 | 校验端口类型/单连接/必需输入，并按动态 image 边拓扑排序 |
 | 一份映射逻辑图（`PipelineMappingGraph`）交给渲染器；节点只引用已有相机/Canvas | 编辑器预览与生成运行时都传入同一张图，不动态创建相机 |
 | 相机 `rayTracing`/`rayTracingSupersampling`/`raytracingShader` 为每相机字段（超采样为**正整数**：1=关闭，2=2×2）；引擎逐相机渲染，可混用光栅与光追；超采样作为该相机光追 dispatch 的 push constant 传入 shader；光追时可指定 JSON 配置中的 `shader` 计算 spv 替代内置 `rt.comp.spv`，栅格仍用物体自己的 shader | 超采样必须为 ≥1 的整数；`raytracingShader` 为空使用内置 shader，非空须是 `Assets/Shaders/` 下的 JSON 且声明 `shader` 计算文件 |
+| 相机有 `skyboxMode`/`skybox`/`skyboxTime`/`skyboxVariant`/`clearColor` 每相机字段；`Assets/Skyboxes/` 存放 cubemap 和自定义天空盒定义；引擎逐相机绘制背景，image-tool 路径保留相机图像 alpha | Inspector 提供 Skybox 分组、Clear Color、JSON 路径与两个 int32 shader 参数；校验/代码生成/F2 引用更新同步接入；详见[天空盒设计](skybox-design.md) |
 | `MonoBehavior`/`MonoBehavior2D` 已实现 `onInit/onStart/onUpdate/onReversedUpdate/onRender/onReversedRender/onDestroy`；Engine 拥有 attach → init → start → destroy → detach；`onInit` 在窗口/Vulkan 创建前调用 | 生成类只注册 behavior；脚本在 `onInit` 准备网格/clip（不要调用依赖 Impl 的 Engine 方法）、`onStart` 首帧前、`onDestroy` 在 Engine 析构内 |
 | `Engine::update(dt)` 锁 `sceneMutex_` 并驱动 3D+2D；`render()` 锁内执行 `onRender`/收集后释放 | 编辑器单线程；生成工程沿用 `src/test/main.cpp` 双线程 |
 | `engineg` 已改为 SHARED（`engineg.dll`），但尚无 `ENGINEG_API` 导出与 SDK install/export；资源查找从 cwd 向上找 `assets/...` | 还需接口导出 + SDK 打包；需要资产根设置（`Assets/`） |
@@ -200,6 +201,7 @@ engineg_editor (ImGui)
 - 启动时创建稳定预览根 `root3D`、`root2D` 与持久的 `EditorCamera`；Engine 只构造一次，根指针不换；
 - 打开工程：设置资产根为 `<Project>/Assets`；清空/重建预览根的孩子与 pipes；调用 `Engine::reloadSceneAssets()`（清网格缓存、重载纹理/描述符集）；
 - 预览对象用编辑器侧通用原型（`PreviewGroup3D`/`PreviewMesh3D`/`PreviewCamera3D`/`PreviewLight3D`；`PreviewGroup2D`/`PreviewRect2D`/`PreviewCanvas2D`），不生成类、不挂脚本；带 `animator` 的 `PreviewMesh3D` 带 `AnimatorProp`，可播放模型内嵌动画；
+- 停止状态的 Game/Scene 预览中，工程相机一律强制走光栅化，不启用 **Ray tracing**；只有 **Start** 加载生成运行时后，运行时相机才按工程的 **Ray tracing** 设置执行光追；
 - 预览的对象、pipes、编辑器相机必须比 `Engine` 活得久；
 - 预览不改变 `Objects/`，不自动保存；
 - 场景预览与运行预览使用不同 shader 集：引擎需要支持"SDK 默认 shader 集"与"工程 `Assets/Shaders`"两套解析（切换模式时切换/重建相应资源）；v4 不做 shader 热重载，运行预览的 shader 修改需重新打开工程或后续加资源重载。

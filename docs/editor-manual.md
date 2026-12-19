@@ -59,9 +59,9 @@ templates into `Assets/Shaders/`.
 3. With `MainCamera` selected, open Inspector. In **Transform**, set
    **Translate** to `(0, 1, 4)` and leave **Rotate** at `(0, 0, 0, 1)` and
    **Scale** at `(1, 1, 1)`.
-4. In the **Camera** component, leave **FOV**, **Near**, **Far**, and
-   **Ray tracing** at their defaults. The **Graphic Pipe Input** component was
-   added with the Camera preset.
+4. In the **Camera** component, leave **FOV**, **Near**, **Far**, **Ray
+   tracing**, **Skybox**, and **Clear Color** at their defaults. The **Graphic
+   Pipe Input** component was added with the Camera preset.
 
 With the identity rotation, the camera looks along its local `-Z` axis, toward
 the scene near the origin.
@@ -110,8 +110,10 @@ relative layout.
    you want a different lighting setup, add a **Light** under `Root3D` and
    adjust it.
 
-The default `mesh.json` shader uses the engine's fallback light when the project
-has no Light object.
+The engine does not add a fallback light. With no Light object, raster meshes
+receive only the camera skybox ambient term, and ray-traced surfaces are lit by
+secondary bounces into the camera skybox. Add a Light when you need direct
+illumination.
 
 ### Step 6 — Save, start, and stop
 
@@ -185,6 +187,7 @@ The welcome screen also lists recently opened projects; click a path to open it.
 | `Objects/` | One JSON file per object, plus `engine.json` for roots, pipes, and the pipeline graph. |
 | `Assets/Models/` | Model files referenced by Mesh properties. |
 | `Assets/Shaders/` | Shader JSON configs and compiled SPIR-V files. |
+| `Assets/Skyboxes/` | Cubemap and skybox-shader JSON configs, face images, and skybox SPIR-V files. |
 | `Assets/Images/` | Image files used by image tools. |
 | `Scripts/` | C++ behavior source files. |
 | `Generated/` | Auto-generated C++ classes, `EngineState`, and `main.cpp`. |
@@ -369,7 +372,7 @@ the property from the object; it does not delete the model or shader file.
 | --- | --- | --- |
 | **Mesh** | Source, Color | Source is relative to `Assets/Models/`. Drag a model from Files to the Source field to assign it. Color is an RGB tint. |
 | **Shader** | Config | Config is relative to `Assets/Shaders/`. Drag a JSON config from Files to the Config field. |
-| **Camera** | FOV, Near, Far, Ray tracing, Supersampling, Raytracing shader | FOV is in radians. Supersampling is an integer from 1 to 16. See [Ray tracing settings](#43-ray-tracing-settings). |
+| **Camera** | FOV, Near, Far, Ray tracing, Supersampling, Raytracing shader, Skybox, Clear Color, Skybox JSON, Skybox Time, Skybox Variant | FOV is in radians. Supersampling is an integer from 1 to 16. See [Ray tracing settings](#43-ray-tracing-settings) and [Skybox settings](#45-skybox-settings). |
 | **Light** | Type, Color, Intensity, Range | Type is `directional` or `point`. |
 | **Graphic Pipe Input** | Pipe | Pipe ID used to bind the camera in the Pipeline panel. |
 | **Animator** | Clip, Speed, Loop, Autoplay | Clip is the animation clip name; an empty clip shows the rest pose. |
@@ -408,11 +411,20 @@ Ray-tracing settings are per camera:
 - A custom ray-tracing compute shader must implement the same descriptor set,
   push constant, and `resultImage` interface as the built-in `rt.comp`. It must
   read the per-camera supersampling value from the push constants.
+- The built-in `rt.comp` also receives a per-camera skybox environment set at
+  descriptor set 2 and skybox mode/clear-color fields after the original
+  push-constant prefix. Custom compute shaders may ignore those additions;
+  their original `counts`/`resolution` prefix remains compatible.
 - If the config file or the compute `.spv` is missing, validation reports a
   warning and the engine falls back to the built-in ray-tracing shader.
 
 The editor edits shader references; it does not compile GLSL. Shader files must
 already exist as compiled SPIR-V under `Assets/Shaders/`.
+
+Building a project refreshes the built-in `rt.comp.spv`, `mesh.frag.spv`, and
+`mesh_oit.frag.spv` from the editor's engine templates, and adds built-in `.spv`
+files that are missing, such as the skybox shaders. Put custom ray-tracing
+shaders in separate files and select them with **Raytracing shader**.
 
 #### Example — Render one camera with ray tracing
 
@@ -430,6 +442,10 @@ the scene has no mesh, the ray-traced image will show only the background.
    compiled `.spv` in the same folder. Enter `my_rt.json` in **Raytracing
    shader**, or drag the JSON onto that field.
 
+The stopped Game preview always rasterizes every project camera, regardless of
+each camera's **Ray tracing** setting. The setting takes effect only after
+**Start** loads the generated runtime.
+
 If the custom config or its `.spv` is missing, validation reports a warning and
 the engine falls back to the built-in ray-tracing shader. To compare renderers,
 create a second camera with another canvas and leave that camera's **Ray
@@ -445,7 +461,141 @@ config file.
 A camera ray-tracing config uses the `shader` entry described in
 [Ray tracing settings](#43-ray-tracing-settings).
 
-### 4.5 Behaviors
+Skybox shader configs use the separate formats under `Assets/Skyboxes/`
+described in [Skybox settings](#45-skybox-settings).
+
+### 4.5 Skybox settings
+
+The **Skybox** group in the **Camera** component controls the camera background:
+
+- **Skybox** selects **Solid Color**, **Cubemap**, or **Skybox Shader**.
+- **Clear Color** is RGBA and is the base background in every mode. Its alpha
+  controls transparency of that base. A skybox layer is composited over it, so
+  an opaque skybox image can still make the final camera pixels opaque.
+- **Skybox JSON** appears for **Cubemap** and **Skybox Shader**. The path is
+  relative to `Assets/Skyboxes/`; drag a JSON file from Files to assign it.
+- **Skybox Time** and **Skybox Variant** appear for **Skybox Shader**. They are
+  signed 32-bit integers passed to the shader unchanged. The engine and editor
+  do not advance them automatically; update them from behavior code if you need
+  animation.
+- Switching modes keeps the hidden JSON/time/variant values so you can switch
+  back without retyping them.
+
+The OS game window remains opaque. Transparent camera pixels show the engine's
+window backdrop, which is black: `(0, 0, 0, 1)`. In the image-tool pipeline,
+transparency is preserved in the camera image and through the Canvas display.
+
+#### Skybox assets
+
+Skybox assets live under `Assets/Skyboxes/`:
+
+```text
+Assets/Skyboxes/studio/studio.json
+Assets/Skyboxes/studio/right.png
+Assets/Skyboxes/studio/left.png
+...
+```
+
+A cubemap JSON looks like:
+
+```json
+{
+  "format": "engineg.skybox.cubemap",
+  "version": 1,
+  "faces": {
+    "positiveX": "studio/right.png",
+    "negativeX": "studio/left.png",
+    "positiveY": "studio/top.png",
+    "negativeY": null,
+    "positiveZ": "studio/front.png",
+    "negativeZ": ""
+  }
+}
+```
+
+- Face paths are relative to the JSON file and must stay inside
+  `Assets/Skyboxes/`. Absolute paths and `..` components are rejected.
+- Omitting a face, writing `null`, or writing `""` means "no image" for that
+  face; that face is transparent. A non-empty path that does not exist produces
+  a validation warning and is treated as transparent.
+- Face images may contain alpha. Their alpha is composited with **Clear Color**
+  (straight-alpha source-over).
+- The six face images use this orientation convention:
+
+  | Face | Image right | Image top |
+  | --- | --- | --- |
+  | `positiveX` | `+Z` | `+Y` |
+  | `negativeX` | `-Z` | `+Y` |
+  | `positiveY` | `+X` | `+Z` |
+  | `negativeY` | `+X` | `-Z` |
+  | `positiveZ` | `-X` | `+Y` |
+  | `negativeZ` | `+X` | `+Y` |
+
+A skybox shader JSON looks like:
+
+```json
+{
+  "format": "engineg.skybox.shader",
+  "version": 1,
+  "vertex": "procedural_sky.vert.spv",
+  "fragment": "procedural_sky.frag.spv"
+}
+```
+
+`fragment` is required. `vertex` is optional; when omitted, the engine uses its
+built-in full-screen vertex stage. Both SPIR-V paths are relative to the JSON
+and must stay inside `Assets/Skyboxes/`. The editor does not compile GLSL, so
+the `.spv` files must be compiled externally.
+
+The skybox shader interface uses a 112-byte push constant block and has no
+descriptor sets:
+
+```glsl
+layout(push_constant) uniform SkyboxFrame {
+    mat4 inverseViewProjection;
+    vec4 cameraPosition;
+    ivec4 timeVariant;  // x = skyboxTime, y = skyboxVariant, z/w = 0
+    vec4 clearColor;
+} skybox;
+
+layout(location = 0) in vec3 vDirection; // unnormalized world-space ray
+layout(location = 0) out vec4 outColor;  // straight RGBA layer
+```
+
+- Normalize `vDirection` in the fragment shader.
+- `outColor` is a straight-alpha skybox layer; the engine composes it over
+  `clearColor`. Do not premultiply `clearColor` in the shader.
+- A custom vertex stage must use `gl_VertexIndex` to draw a full-screen triangle
+  and write the same kind of `vDirection`.
+- The shader JSON and/or its SPIR-V can be missing; validation warns and the
+  engine falls back to `clearColor`.
+
+#### Example — Add a cubemap background
+
+1. Put six square face images and a cubemap JSON under `Assets/Skyboxes/`.
+2. Select the camera and expand **Camera** in the Inspector.
+3. Set **Skybox** to **Cubemap**, drag the JSON onto **Skybox JSON**, and set
+   **Clear Color** to the color that should show through missing/transparent
+   faces.
+4. Save and press **Start**. The Game view shows the skybox behind the camera
+   scene.
+
+For ray-traced cameras, the visible background uses the same skybox. The built-in
+`rt.comp` samples the camera skybox for primary, secondary, reflection, and
+refraction misses. Primary misses composite the skybox over `Clear Color` with
+source-over alpha and write the resulting background alpha; secondary misses
+use the skybox RGB even when the sampled pixel is transparent. For **Skybox
+Shader**, the custom shader is baked into six environment faces for that camera
+each frame so it can be sampled in the trace.
+
+Raster cameras receive a diffuse ambient term from the same skybox (its average
+color); **Solid Color** uses `Clear Color` as that ambient term. The skybox
+background itself is never lit. A custom ray-tracing shader keeps the
+engine-drawn background layer and should write alpha `0.0` for primary misses if
+that background should remain visible. The engine does not add a default light
+when the scene has no Light object.
+
+### 4.6 Behaviors
 
 The **Behaviors** section lists the scripts attached to the selected object.
 
@@ -557,7 +707,7 @@ that `Scripts/Bob.cpp` exists.
 
 The Files panel shows a tree of:
 
-- `Assets/` (including `Models`, `Shaders`, and `Images`)
+- `Assets/` (including `Models`, `Shaders`, `Skyboxes`, and `Images`)
 - `Scripts/`
 
 Hover a file to see its project-relative path and where it can be dropped. Drag
@@ -567,6 +717,7 @@ files to these targets:
 | --- | --- |
 | `Assets/Models/...` | Mesh **Source** field |
 | `Assets/Shaders/...json` | Shader **Config** field, or Camera **Raytracing shader** field |
+| `Assets/Skyboxes/...json` | Camera **Skybox JSON** field |
 | `Assets/Images/...` | **Image Path** field of an Image fixed-input node |
 | `Scripts/...hpp` | **Behaviors** section of an object |
 
@@ -576,14 +727,18 @@ name selected; press Enter to confirm or Escape to cancel. Rename updates known
 project references, like Unity's project-window rename:
 
 - References in the project are updated: Mesh **Source**, Shader **Config**,
-  Camera **Raytracing shader**, Image tool paths, and **Behaviors** are rewritten
+  Camera **Raytracing shader**, Camera **Skybox JSON**, Image tool paths, and
+  **Behaviors** are rewritten
   when they point into the renamed file or folder.
 - Renaming a script `.hpp`/`.cpp` file also renames its paired source file,
   updates the class name inside the files, and rewrites **Behaviors** entries to
   the new script path.
 - Renaming a `.spv` shader updates matching shader-config references under
   `Assets/Shaders/`.
-- The required folders `Assets/Models`, `Assets/Shaders`, `Assets/Images`, and
+- Renaming a skybox face image or skybox `.spv` updates the matching relative
+  paths inside the JSON files under `Assets/Skyboxes/`.
+- The required folders `Assets/Models`, `Assets/Shaders`, `Assets/Skyboxes`,
+  `Assets/Images`, and
   the project roots `Assets` and `Scripts` cannot be renamed. Target-name
   collisions are refused.
 - References inside model files and C++ references to a renamed script class in
@@ -840,7 +995,9 @@ The Game panel contains **Start** and **Stop**.
 
 - When stopped, Game shows a preview of the project scene with project cameras,
   canvases, and pipeline mapping. Project behavior scripts do not execute in this
-  preview. Animation playback can still be previewed.
+  preview. Every camera is forced to rasterization in this stopped preview, even
+  when its **Ray tracing** setting is on. Animation playback can still be
+  previewed.
 - **Start** validates the project, generates and compiles code automatically, and
   loads the generated runtime module into the editor. The Game view then runs the
   generated scene and behavior scripts.

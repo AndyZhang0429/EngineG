@@ -269,6 +269,7 @@ bool updateProjectFileReferences(
     const fs::path modelsBase = projectRoot / "Assets" / "Models";
     const fs::path shadersBase = projectRoot / "Assets" / "Shaders";
     const fs::path imagesBase = projectRoot / "Assets" / "Images";
+    const fs::path skyboxesBase = projectRoot / "Assets" / "Skyboxes";
     bool changed = false;
 
     for(auto& entry : project.objects){
@@ -296,6 +297,13 @@ bool updateProjectFileReferences(
             changed |= remapStoredPath(
                 object.props.camera->raytracingShader,
                 shadersBase,
+                oldAbsolute,
+                newAbsolute,
+                oldIsDirectory
+            );
+            changed |= remapStoredPath(
+                object.props.camera->skybox,
+                skyboxesBase,
                 oldAbsolute,
                 newAbsolute,
                 oldIsDirectory
@@ -415,6 +423,130 @@ void updateShaderConfigReferences(
                         modified = true;
                     }
                 }
+                if(modified){
+                    std::ofstream output(
+                        jsonPath,
+                        std::ios::binary | std::ios::trunc
+                    );
+                    if(!output){
+                        warnings += " Could not update " +
+                            jsonPath.generic_u8string() + ".";
+                    }else{
+                        output << document.dump(4, ' ', false) << '\n';
+                        if(!output.good()){
+                            warnings += " Could not update " +
+                                jsonPath.generic_u8string() + ".";
+                        }
+                    }
+                }
+            }
+        }
+        iterator.increment(iteratorError);
+    }
+}
+
+void updateSkyboxJsonReferences(
+    const fs::path& projectRoot,
+    const fs::path& oldAbsolute,
+    const fs::path& newAbsolute,
+    bool oldIsDirectory,
+    std::string& warnings
+){
+    const fs::path skyboxRoot = projectRoot / "Assets" / "Skyboxes";
+    if(!isPathSameOrInside(oldAbsolute, skyboxRoot, true)){
+        return;
+    }
+
+    static const char* const topLevelKeys[] = {"vertex", "fragment"};
+    static const char* const faceKeys[] = {
+        "positiveX", "negativeX", "positiveY",
+        "negativeY", "positiveZ", "negativeZ"
+    };
+
+    std::error_code iteratorError;
+    fs::recursive_directory_iterator iterator(
+        skyboxRoot,
+        fs::directory_options::skip_permission_denied,
+        iteratorError
+    );
+    const fs::recursive_directory_iterator end;
+    while(!iteratorError && iterator != end){
+        const fs::directory_entry& entry = *iterator;
+        std::error_code entryError;
+        if(entry.is_regular_file(entryError) && !entryError &&
+           lowerAscii(entry.path().extension().u8string()) == ".json"){
+            const fs::path jsonPath = entry.path();
+            std::ifstream input(jsonPath, std::ios::binary);
+            nlohmann::ordered_json document;
+            bool parsed = false;
+            if(input){
+                try{
+                    input >> document;
+                    parsed = true;
+                }catch(const nlohmann::json::exception&){
+                    parsed = false;
+                }
+            }
+            if(parsed && document.is_object()){
+                bool modified = false;
+                const auto remapValue = [&](nlohmann::ordered_json& value){
+                    if(!value.is_string()){
+                        return;
+                    }
+                    const std::string oldValue = value.get<std::string>();
+                    if(oldValue.empty()){
+                        return;
+                    }
+                    const fs::path stored = fs::u8path(oldValue);
+                    const fs::path target = (
+                        stored.is_absolute()
+                            ? stored
+                            : jsonPath.parent_path() / stored
+                    ).lexically_normal();
+                    if(!isPathSameOrInside(
+                           target,
+                           oldAbsolute,
+                           oldIsDirectory
+                       )){
+                        return;
+                    }
+                    const fs::path newTarget = remapTargetPath(
+                        target,
+                        oldAbsolute,
+                        newAbsolute,
+                        oldIsDirectory
+                    );
+                    fs::path newStored = newTarget.lexically_relative(
+                        jsonPath.parent_path()
+                    );
+                    if(newStored.empty()){
+                        newStored = newTarget;
+                    }
+                    newStored = newStored.lexically_normal();
+                    const std::string newValue =
+                        newStored.generic_u8string();
+                    if(newValue != oldValue){
+                        value = newValue;
+                        modified = true;
+                    }
+                };
+
+                for(const char* key : topLevelKeys){
+                    const auto found = document.find(key);
+                    if(found != document.end()){
+                        remapValue(*found);
+                    }
+                }
+                const auto faces = document.find("faces");
+                if(faces != document.end() && faces->is_object()){
+                    for(const char* key : faceKeys){
+                        const auto found = faces->find(key);
+                        if(found != faces->end()){
+                            remapValue(*found);
+                        }
+                    }
+                }
+
                 if(modified){
                     std::ofstream output(
                         jsonPath,
@@ -658,11 +790,12 @@ bool EditorApp::renameFileEntry(
         return false;
     }
 
-    if(oldIsDirectory){
+        if(oldIsDirectory){
         const std::string key = lowerAscii(oldGeneric);
         if(key == "assets/models" ||
            key == "assets/shaders" ||
            key == "assets/images" ||
+           key == "assets/skyboxes" ||
            key == "assets" ||
            key == "scripts"){
             error = "This project folder is required by the editor and cannot be renamed.";
@@ -740,6 +873,13 @@ bool EditorApp::renameFileEntry(
     );
     std::string warnings;
     updateShaderConfigReferences(
+        projectRoot,
+        oldAbsolute,
+        newAbsolute,
+        oldIsDirectory,
+        warnings
+    );
+    updateSkyboxJsonReferences(
         projectRoot,
         oldAbsolute,
         newAbsolute,

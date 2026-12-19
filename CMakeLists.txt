@@ -90,6 +90,10 @@ set(SHADER_SOURCES
     oit_composite.frag
     rt.comp
     rt_composite.frag
+    skybox.vert
+    skybox_composite.frag
+    skybox_cubemap.frag
+    skybox_solid.frag
     ui_rect.vert
     ui_rect.frag
 )
@@ -229,7 +233,7 @@ set_target_properties(engineg PROPERTIES PREFIX "")
 
 link_packages(
     engineg PRIVATE
-    icu glm glfw vulkan cgltf ufbx assimp stb zlib
+    icu glm glfw vulkan cgltf ufbx assimp stb zlib nlohmann_json
 )
 # Engine.hpp exposes EngineRenderContext, whose fields use Vulkan types.
 target_link_libraries(engineg PUBLIC vulkan::vulkan)

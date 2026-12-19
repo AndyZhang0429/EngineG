@@ -7,9 +7,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -61,6 +63,22 @@ std::string num(double value){
     std::ostringstream stream;
     stream << std::setprecision(17) << value;
     return stream.str();
+}
+
+std::string int32Literal(std::int32_t value){
+    if(value == std::numeric_limits<std::int32_t>::min()){
+        return "(-2147483647 - 1)";
+    }
+    return std::to_string(static_cast<long long>(value));
+}
+
+const char* skyboxModeEnumerator(SkyboxMode mode){
+    switch(mode){
+        case SkyboxMode::SolidColor: return "SkyboxMode::SolidColor";
+        case SkyboxMode::Cubemap: return "SkyboxMode::Cubemap";
+        case SkyboxMode::Shader: return "SkyboxMode::Shader";
+    }
+    return "SkyboxMode::SolidColor";
 }
 
 std::string floatLiteral(float value){
@@ -321,6 +339,20 @@ std::string generateClassSource(
         out << "    camera.rayTracing = " << (camera.rayTracing ? "true" : "false") << ";\n";
         out << "    camera.rayTracingSupersampling = "
             << camera.rayTracingSupersampling << ";\n";
+        out << "    camera.skyboxMode = "
+            << skyboxModeEnumerator(camera.skyboxMode) << ";\n";
+        if(!camera.skybox.empty()){
+            out << "    camera.skybox = " << cppString(camera.skybox) << ";\n";
+        }
+        out << "    camera.skyboxTime = "
+            << int32Literal(camera.skyboxTime) << ";\n";
+        out << "    camera.skyboxVariant = "
+            << int32Literal(camera.skyboxVariant) << ";\n";
+        out << "    camera.clearColor = Vec4{"
+            << num(camera.clearColor[0]) << ", "
+            << num(camera.clearColor[1]) << ", "
+            << num(camera.clearColor[2]) << ", "
+            << num(camera.clearColor[3]) << "};\n";
         if(!camera.raytracingShader.empty()){
             out << "    camera.raytracingShader = "
                 << cppString(camera.raytracingShader) << ";\n";

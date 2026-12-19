@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -979,6 +980,114 @@ void testCodeGeneratorBasics(){
     fs::remove_all(root, removeError);
 }
 
+void testSkyboxData(){
+    const fs::path root = makeTempRoot("skybox");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+    CHECK(fs::is_directory(root / "Assets" / "Skyboxes"));
+
+    ObjectData cameraObject =
+        makeObjectData(0, World::ThreeD, "SkyCamera", "SkyCamera");
+    cameraObject.props.camera = CameraPropData{};
+    cameraObject.props.camera->skyboxMode = SkyboxMode::Shader;
+    cameraObject.props.camera->skybox = "test-shader.json";
+    cameraObject.props.camera->skyboxTime =
+        std::numeric_limits<std::int32_t>::min();
+    cameraObject.props.camera->skyboxVariant = 123456789;
+    cameraObject.props.camera->clearColor = {0.25, 0.5, 0.75, 1.0};
+    ObjectData& camera = addChild(
+        session.project(),
+        std::move(cameraObject),
+        1
+    );
+    const int cameraId = camera.id;
+
+    const fs::path skyboxRoot = root / "Assets" / "Skyboxes";
+    writeText(skyboxRoot / "frag.spv", "not real SPIR-V");
+    writeText(
+        skyboxRoot / "test-shader.json",
+        R"({
+  "format": "engineg.skybox.shader",
+  "version": 1,
+  "fragment": "frag.spv"
+})"
+    );
+
+    CHECK(session.save(error));
+    ProjectSession reopened;
+    CHECK(reopened.open(root, error));
+    const ObjectData* loadedCamera =
+        reopened.project().findObject(cameraId);
+    CHECK(loadedCamera != nullptr);
+    if(loadedCamera != nullptr){
+        CHECK(loadedCamera->props.camera.has_value());
+        if(loadedCamera->props.camera.has_value()){
+            const CameraPropData& cameraData =
+                *loadedCamera->props.camera;
+            CHECK(cameraData.skyboxMode == SkyboxMode::Shader);
+            CHECK(cameraData.skybox == "test-shader.json");
+            CHECK(cameraData.skyboxTime ==
+                  std::numeric_limits<std::int32_t>::min());
+            CHECK(cameraData.skyboxVariant == 123456789);
+            CHECK(cameraData.clearColor[0] == 0.25);
+            CHECK(cameraData.clearColor[1] == 0.5);
+            CHECK(cameraData.clearColor[2] == 0.75);
+            CHECK(cameraData.clearColor[3] == 1.0);
+        }
+    }
+
+    const ValidationResult valid = reopened.validate();
+    CHECK(!valid.hasErrors());
+    CHECK(!hasIssue(valid, Severity::Warning, "skybox"));
+
+    CHECK(CodeGenerator::generate(
+        reopened.project(),
+        root,
+        error
+    ));
+    const std::string generatedCamera = readText(
+        root / "Generated" / "Classes" / "SkyCamera.cpp"
+    );
+    CHECK(generatedCamera.find(
+        "camera.skyboxMode = SkyboxMode::Shader;"
+    ) != std::string::npos);
+    CHECK(generatedCamera.find(
+        "camera.skybox = \"test-shader.json\";"
+    ) != std::string::npos);
+    CHECK(generatedCamera.find(
+        "camera.skyboxTime = (-2147483647 - 1);"
+    ) != std::string::npos);
+    CHECK(generatedCamera.find(
+        "camera.skyboxVariant = 123456789;"
+    ) != std::string::npos);
+    CHECK(generatedCamera.find(
+        "camera.clearColor = Vec4{0.25, 0.5, 0.75, 1};"
+    ) != std::string::npos);
+
+    ObjectData* mutableCamera =
+        reopened.project().findObject(cameraId);
+    if(mutableCamera != nullptr &&
+       mutableCamera->props.camera.has_value()){
+        mutableCamera->props.camera->clearColor[3] = 1.5;
+        const ValidationResult invalid = reopened.validate();
+        CHECK_ISSUE(
+            invalid,
+            Severity::Error,
+            "clearColor: alpha must be in the range"
+        );
+    }
+
+    reopened.close();
+    std::error_code removeError;
+    fs::remove_all(skyboxRoot, removeError);
+    ProjectSession reopenedAgain;
+    CHECK(reopenedAgain.open(root, error));
+    CHECK(fs::is_directory(skyboxRoot));
+
+    fs::remove_all(root, removeError);
+}
+
 } // namespace
 
 int main(){
@@ -991,6 +1100,7 @@ int main(){
     testFailedSessionOperationsPreserveProject();
     testJsonDefaultsAndErrors();
     testCodeGeneratorBasics();
+    testSkyboxData();
 
     if(failureCount != 0){
         std::fprintf(stderr, "editor_data_tests: %d check(s) failed\n", failureCount);

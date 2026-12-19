@@ -120,7 +120,10 @@ void copyCamera(const CameraPropData& data, CameraProp& camera){
     camera.camera.fov = data.fov;
     camera.camera.nearPlane = data.nearPlane;
     camera.camera.farPlane = data.farPlane;
-    camera.camera.rayTracing = data.rayTracing;
+    // Stopped preview worlds are always rasterized. The generated runtime
+    // constructs its own camera objects and applies the project ray-tracing
+    // setting when the game is actually started.
+    camera.camera.rayTracing = false;
     camera.camera.rayTracingSupersampling = data.rayTracingSupersampling;
     camera.camera.raytracingShader = data.raytracingShader;
 }

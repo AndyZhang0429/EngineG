@@ -5,6 +5,12 @@
 
 #include <string>
 
+enum class SkyboxMode {
+    SolidColor,
+    Cubemap,
+    Shader
+};
+
 class Camera {
     public:
         // Vertical field of view in radians. The camera looks down its local -Z.
@@ -20,6 +26,16 @@ class Camera {
         // Shader config under Assets/Shaders; empty uses the built-in
         // ray-tracing shader.
         std::string raytracingShader;
+
+        // Per-camera skybox settings.
+        SkyboxMode skyboxMode = SkyboxMode::SolidColor;
+        // Relative to Assets/Skyboxes. Cubemap or shader definition JSON.
+        std::string skybox;
+        // Passed unchanged to the skybox shader; units are user-defined.
+        int skyboxTime = 0;
+        int skyboxVariant = 0;
+        // Always the base background; alpha 0 is transparent.
+        Vec4 clearColor = {0.0, 0.0, 0.0, 0.0};
 };
 
 class CameraProp {

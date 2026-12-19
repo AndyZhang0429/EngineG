@@ -154,6 +154,7 @@ bool createTemplateDirectories(
         "Assets/Images",
         "Assets/Models",
         "Assets/Shaders",
+        "Assets/Skyboxes",
         "Scripts",
         "Bin",
         "Generated",
@@ -468,6 +469,14 @@ bool ProjectSession::open(
         error = "Failed to load project:\n" + loadIssues.summary();
         return false;
     }
+
+    // Skyboxes are a standard project folder. Older projects predate the
+    // folder, so create it on open without touching existing assets.
+    std::error_code skyboxFolderError;
+    std::filesystem::create_directories(
+        normalized / "Assets" / "Skyboxes",
+        skyboxFolderError
+    );
 
     loaded.refreshNextObjectId();
     const ValidationResult validation = validateProject(loaded, normalized);

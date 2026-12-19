@@ -2,6 +2,7 @@
 #define EDITOR_PROJECT_PROJECTDATA_HPP
 
 #include <array>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -150,6 +151,37 @@ struct ShaderPropData {
     std::string config;
 };
 
+enum class SkyboxMode {
+    SolidColor = 0,
+    Cubemap = 1,
+    Shader = 2
+};
+
+inline const char* skyboxModeName(SkyboxMode mode){
+    switch(mode){
+        case SkyboxMode::SolidColor: return "solidColor";
+        case SkyboxMode::Cubemap: return "cubemap";
+        case SkyboxMode::Shader: return "shader";
+    }
+    return "solidColor";
+}
+
+inline bool parseSkyboxMode(const std::string& value, SkyboxMode& mode){
+    if(value == "solidColor"){
+        mode = SkyboxMode::SolidColor;
+        return true;
+    }
+    if(value == "cubemap"){
+        mode = SkyboxMode::Cubemap;
+        return true;
+    }
+    if(value == "shader"){
+        mode = SkyboxMode::Shader;
+        return true;
+    }
+    return false;
+}
+
 struct CameraPropData {
     double fov = 1.0471975511965976;
     double nearPlane = 0.1;
@@ -159,6 +191,15 @@ struct CameraPropData {
     // Relative to Assets/Shaders. Empty selects the engine's built-in
     // ray-tracing shader.
     std::string raytracingShader;
+
+    SkyboxMode skyboxMode = SkyboxMode::SolidColor;
+    // Relative to Assets/Skyboxes. A cubemap or shader definition JSON.
+    std::string skybox;
+    // Passed unchanged to the skybox shader; units are user-defined.
+    std::int32_t skyboxTime = 0;
+    std::int32_t skyboxVariant = 0;
+    // Always the base camera background; alpha 0 is transparent.
+    std::array<double, 4> clearColor = {0.0, 0.0, 0.0, 0.0};
 };
 
 struct LightPropData {

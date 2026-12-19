@@ -24,6 +24,7 @@ struct Light {
 layout(set = 0, binding = 0) uniform CameraUniform {
     mat4 viewProjection;
     vec4 cameraPosition;
+    vec4 skyboxAmbient;
 } camera;
 
 layout(std140, set = 0, binding = 1) uniform LightUniform {
@@ -115,11 +116,7 @@ void main() {
     vec3 viewDirection = normalize(camera.cameraPosition.xyz - fragWorldPosition);
     vec3 f0 = object.reflectionColor.rgb;
     vec3 reflectionDirection = reflect(-viewDirection, normal);
-    vec3 environment = mix(
-        vec3(0.06, 0.08, 0.12),
-        vec3(0.70, 0.80, 1.00),
-        clamp(reflectionDirection.y * 0.5 + 0.5, 0.0, 1.0)
-    );
+    vec3 environment = camera.skyboxAmbient.rgb;
 
     float normalDotView = max(dot(normal, viewDirection), 0.0);
     float fresnel = pow(1.0 - normalDotView, 5.0);
@@ -131,16 +128,12 @@ void main() {
                       (1.0 - metallic) * (1.0 - 0.5 * transparency);
 
     vec3 surfaceColor = (
-        albedo * 0.02 +
+        albedo * (1.0 - metallic) * camera.skyboxAmbient.rgb +
         f0 * environment * reflectance2
     ) * occlusion;
     vec3 highlightColor = environment * fresnel * reflectance2 * 1.5;
 
-    vec3 glassEnvironment = mix(
-        vec3(0.10, 0.14, 0.20),
-        vec3(0.85, 0.92, 1.00),
-        clamp(reflectionDirection.y * 0.5 + 0.5, 0.0, 1.0)
-    );
+    vec3 glassEnvironment = camera.skyboxAmbient.rgb;
     highlightColor += glassEnvironment * transparency *
              (0.25 + 0.75 * fresnel) * reflectance2 * 3.0;
 

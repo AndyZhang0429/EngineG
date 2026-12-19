@@ -232,6 +232,108 @@ void EditorApp::drawInspectorPanel(){
                 "JSON config under Assets/Shaders; its 'shader' field names "
                 "a compute SPIR-V."
             );
+
+            ImGui::Separator();
+            ImGui::SeparatorText("Skybox");
+            static const char* const skyboxModeLabels[] = {
+                "Solid Color",
+                "Cubemap",
+                "Skybox Shader"
+            };
+            const int skyboxModeIndex =
+                static_cast<int>(camera.skyboxMode);
+            if(ImGui::BeginCombo(
+                   "Skybox",
+                   skyboxModeLabels[std::clamp(
+                       skyboxModeIndex,
+                       0,
+                       2
+                   )]
+               )){
+                for(int mode = 0; mode < 3; ++mode){
+                    const bool selected = mode == skyboxModeIndex;
+                    if(ImGui::Selectable(
+                           skyboxModeLabels[mode],
+                           selected
+                       )){
+                        if(mode != skyboxModeIndex){
+                            camera.skyboxMode =
+                                static_cast<SkyboxMode>(mode);
+                            changed = true;
+                        }
+                    }
+                    if(selected){
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+
+            float clearColor[4] = {
+                static_cast<float>(camera.clearColor[0]),
+                static_cast<float>(camera.clearColor[1]),
+                static_cast<float>(camera.clearColor[2]),
+                static_cast<float>(camera.clearColor[3])
+            };
+            if(ImGui::ColorEdit4(
+                   "Clear Color",
+                   clearColor,
+                   ImGuiColorEditFlags_AlphaBar
+               )){
+                for(std::size_t index = 0; index < 4; ++index){
+                    camera.clearColor[index] = clearColor[index];
+                }
+                changed = true;
+            }
+
+            if(camera.skyboxMode != SkyboxMode::SolidColor){
+                char skybox[512];
+                std::snprintf(
+                    skybox,
+                    sizeof(skybox),
+                    "%s",
+                    camera.skybox.c_str()
+                );
+                if(ImGui::InputText("Skybox JSON", skybox, sizeof(skybox))){
+                    camera.skybox = skybox;
+                    changed = true;
+                }
+                std::string droppedSkybox;
+                if(acceptFilePathDrop(
+                       "Assets/Skyboxes/",
+                       droppedSkybox
+                   )){
+                    camera.skybox = droppedSkybox;
+                    changed = true;
+                }
+                ImGui::TextDisabled(
+                    "JSON under Assets/Skyboxes. Its format must match the "
+                    "selected Skybox mode."
+                );
+            }
+
+            if(camera.skyboxMode == SkyboxMode::Shader){
+                int skyboxTime = static_cast<int>(camera.skyboxTime);
+                if(ImGui::InputInt("Skybox Time", &skyboxTime)){
+                    camera.skyboxTime =
+                        static_cast<std::int32_t>(skyboxTime);
+                    changed = true;
+                }
+                int skyboxVariant = static_cast<int>(camera.skyboxVariant);
+                if(ImGui::InputInt(
+                       "Skybox Variant",
+                       &skyboxVariant
+                   )){
+                    camera.skyboxVariant =
+                        static_cast<std::int32_t>(skyboxVariant);
+                    changed = true;
+                }
+                ImGui::TextDisabled(
+                    "Passed unchanged to the skybox shader; units are "
+                    "defined by the shader."
+                );
+            }
+
             if(!object->props.graphicPipeInput.has_value()){
                 ImGui::TextDisabled(
                     "Not shown in Pipeline: Graphic Pipe Input is missing."
