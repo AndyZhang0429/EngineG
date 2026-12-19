@@ -116,6 +116,19 @@ foreach(SHADER IN LISTS SHADER_SOURCES)
     list(APPEND SHADER_OUTPUTS "${SHADER_OUTPUT}")
 endforeach()
 
+set(SHADER_RT_HW_OUTPUT "${SHADER_OUTPUT_DIR}/rt_hw.comp.spv")
+add_custom_command(
+    OUTPUT "${SHADER_RT_HW_OUTPUT}"
+    COMMAND "${GLSLC_EXECUTABLE}" --target-env=vulkan1.2
+        -DENGINEG_HARDWARE_RAY_TRACING=1
+        "${SHADER_SOURCE_DIR}/rt.comp"
+        -o "${SHADER_RT_HW_OUTPUT}"
+    DEPENDS "${SHADER_SOURCE_DIR}/rt.comp" "${GLSLC_EXECUTABLE}"
+    COMMENT "Compiling shader rt.comp (hardware ray tracing variant)"
+    VERBATIM
+)
+list(APPEND SHADER_OUTPUTS "${SHADER_RT_HW_OUTPUT}")
+
 set(SHADER_OIT_OUTPUT "${SHADER_OUTPUT_DIR}/mesh_oit.frag.spv")
 
 add_custom_command(

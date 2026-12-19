@@ -236,6 +236,7 @@ engineg_editor (ImGui)
   ```
 - 构建中间文件在 `Bin/build`；最终 exe 与 `engineg.dll`/依赖在 `Bin/`；`Bin/` 不导出；构建目标递归编译 `Generated/**/*.cpp` 与 `Scripts/**/*.cpp`，`Scripts/` 只作为源码和 include 根，不拷贝到 `Bin/`；
 - 运行 `Bin/<target>.exe`；生成程序按 exe 路径定位 `Assets`（优先 exe 同目录，否则父目录，以兼容 `Bin/` 工程布局和运行包布局），不依赖编辑器设置 cwd；
+- 内置光追为 compute 着色器：设备支持 Vulkan 1.2 及 `VK_KHR_acceleration_structure`/`VK_KHR_ray_query` 时，使用 BLAS/TLAS + ray query 的硬件遍历（`rt_hw.comp.spv`）；否则回退到 `rt.comp.spv` 的软件三角形求交。当前硬件路径每帧重建加速结构，自定义 RT compute shader 仍按自定义管线运行；
 - 游戏打包：`Project → Package Game (To...)` 选择工程外、已存在的空文件夹；先完整代码生成并构建，再把 `<target>.exe`、`Bin/` 中的运行期 DLL（排除 `<target>Runtime`）和 `Assets/` 复制到目标文件夹；目标文件夹本身即可运行，不包含编辑器、CMake/编译器、`Generated/`、`Scripts/`、`Objects/`，不做单文件封装；
 - 目标工具链必须与 SDK 的 `engineg.dll` 一致（C++17、同 MinGW 版本/运行库）；编辑器 Build 前校验并报错；
 - CMake、gcc、glslc 使用本机安装并在编辑器设置中指定路径；当前不打包、不自动下载；

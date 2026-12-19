@@ -396,8 +396,9 @@ Ray-tracing settings are per camera:
   one sample per pixel; `2` means 2×2 = 4 samples per pixel, and so on. The
   engine passes this value in the ray-tracing push constants for the camera's
   dispatch.
-- **Raytracing shader** is optional. Leave it empty to use the built-in
-  `rt.comp`. Otherwise, enter a JSON config under `Assets/Shaders/` (or drag a
+- **Raytracing shader** is optional. Leave it empty to use the built-in ray
+  tracer (`rt_hw.comp.spv` when hardware ray tracing is available, otherwise
+  `rt.comp`). Otherwise, enter a JSON config under `Assets/Shaders/` (or drag a
   JSON file from Files). The JSON identifies a computed SPIR-V file:
 
   ```json
@@ -418,17 +419,23 @@ Ray-tracing settings are per camera:
 - If the config file or the compute `.spv` is missing, validation reports a
   warning and the engine falls back to the built-in ray-tracing shader.
 
-The built-in ray tracer is a software compute path (`rt.comp`); it does not use
-`VK_KHR_ray_tracing_pipeline` or hardware RT cores. It therefore runs on any
-Vulkan-capable GPU, including NVIDIA GPUs, but does not receive RTX hardware
-acceleration. The engine requires the device feature
-`shaderSampledImageArrayDynamicIndexing` for its mesh and ray-tracing shaders.
+On Vulkan 1.2 devices exposing `VK_KHR_acceleration_structure` and
+`VK_KHR_ray_query`, the built-in ray tracer uses hardware ray queries over
+BLAS/TLAS acceleration structures (`rt_hw.comp.spv`), so NVIDIA RTX GPUs use
+their ray-tracing hardware. Other devices fall back to software triangle
+traversal (`rt.comp.spv`). Both variants share the same camera, material,
+lighting, and skybox logic. The hardware path rebuilds its acceleration
+structures every frame; static-scene caching is not implemented yet. The
+engine requires the device feature `shaderSampledImageArrayDynamicIndexing`
+for its mesh and ray-tracing shaders. Custom **Raytracing shader** configs
+remain user-supplied compute shaders and are not automatically converted to
+the hardware ray-query variant.
 
 The editor edits shader references; it does not compile GLSL. Shader files must
 already exist as compiled SPIR-V under `Assets/Shaders/`.
 
-Building a project refreshes the built-in `rt.comp.spv`, `mesh.frag.spv`, and
-`mesh_oit.frag.spv` from the editor's engine templates, and adds built-in `.spv`
+Building a project refreshes the built-in `rt.comp.spv`, `rt_hw.comp.spv`,
+`mesh.frag.spv`, and `mesh_oit.frag.spv` from the editor's engine templates, and adds built-in `.spv`
 files that are missing, such as the skybox shaders. Put custom ray-tracing
 shaders in separate files and select them with **Raytracing shader**.
 
@@ -440,9 +447,10 @@ the scene has no mesh, the ray-traced image will show only the background.
 1. Select `MainCamera` and expand **Camera** in the Inspector.
 2. Check **Ray tracing**, set **Supersampling** to `2`, and leave
    **Raytracing shader** empty.
-3. Save and press **Start**. The camera now dispatches the built-in `rt.comp`
-   shader with 2×2 = 4 samples per pixel; the Game view shows the ray-traced
-   result. The Scene view remains the editor's raster preview.
+3. Save and press **Start**. The camera now dispatches the built-in ray-tracing
+   shader (hardware ray-query variant when supported, otherwise `rt.comp`) with
+   2×2 = 4 samples per pixel; the Game view shows the ray-traced result. The
+   Scene view remains the editor's raster preview.
 4. To use a custom compute shader, place a JSON config such as
    `Assets/Shaders/my_rt.json` with `{"shader": "my_rt.comp.spv"}` and the
    compiled `.spv` in the same folder. Enter `my_rt.json` in **Raytracing
@@ -587,7 +595,7 @@ layout(location = 0) out vec4 outColor;  // straight RGBA layer
    scene.
 
 For ray-traced cameras, the visible background uses the same skybox. The built-in
-`rt.comp` samples the camera skybox for primary, secondary, reflection, and
+ray tracer samples the camera skybox for primary, secondary, reflection, and
 refraction misses. Primary misses composite the skybox over `Clear Color` with
 source-over alpha and write the resulting background alpha; secondary misses
 use the skybox RGB even when the sampled pixel is transparent. For **Skybox

@@ -821,6 +821,7 @@ class Engine::Impl {
         bool isMouseButtonPressed(Engine::MouseButton button) const;
         const MouseState& mouseState() const;
         bool rayTracingAvailable() const;
+        bool physicalDeviceExtensionAvailable(const char* name) const;
 
         BasicObject* rootObject() const{
             return rootObject_;
@@ -1143,6 +1144,11 @@ class Engine::Impl {
         void createRayTracingResources();
         void destroyRayTracingResources();
         void buildRayTracingScene(const std::vector<RenderItem>& items);
+        void createHardwareRayTracingResources();
+        void destroyHardwareRayTracingResources();
+        void updateRayTracingBlas(const std::vector<RtTriangle>& triangles);
+        void recordAccelerationStructureBuilds(VkCommandBuffer commandBuffer);
+        void writeRayTracingTlasDescriptor();
         void recordRayTracingCommandBuffer(
             VkCommandBuffer commandBuffer,
             uint32_t imageIndex,
@@ -1412,6 +1418,47 @@ class Engine::Impl {
         int rtTriangleCount_ = 0;
         int rtMaterialCount_ = 0;
         uint32_t rtFrameIndex_ = 0;
+
+        bool hardwareRayTracingAvailable_ = false;
+        uint32_t instanceApiVersion_ = VK_API_VERSION_1_0;
+        uint32_t rtScratchAlignment_ = 256;
+        VkPipeline rtHardwarePipeline_ = VK_NULL_HANDLE;
+
+        PFN_vkGetBufferDeviceAddress getBufferDeviceAddress_ = nullptr;
+        PFN_vkCreateAccelerationStructureKHR createAccelerationStructure_ = nullptr;
+        PFN_vkDestroyAccelerationStructureKHR destroyAccelerationStructure_ = nullptr;
+        PFN_vkGetAccelerationStructureBuildSizesKHR getAccelerationStructureBuildSizes_ = nullptr;
+        PFN_vkCmdBuildAccelerationStructuresKHR cmdBuildAccelerationStructures_ = nullptr;
+        PFN_vkGetAccelerationStructureDeviceAddressKHR getAccelerationStructureDeviceAddress_ = nullptr;
+
+        VkBuffer rtAsVertexBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtAsVertexMemory_ = VK_NULL_HANDLE;
+        void* rtAsVertexMapped_ = nullptr;
+        VkDeviceSize rtAsVertexBufferSize_ = 0;
+        VkDeviceAddress rtAsVertexAddress_ = 0;
+        uint32_t rtBlasTriangleCapacity_ = 0;
+
+        VkBuffer rtAsInstanceBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtAsInstanceMemory_ = VK_NULL_HANDLE;
+        void* rtAsInstanceMapped_ = nullptr;
+        VkDeviceAddress rtAsInstanceAddress_ = 0;
+
+        VkAccelerationStructureKHR rtBlas_ = VK_NULL_HANDLE;
+        VkBuffer rtBlasBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtBlasMemory_ = VK_NULL_HANDLE;
+        VkDeviceAddress rtBlasAddress_ = 0;
+        VkBuffer rtBlasScratchBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtBlasScratchMemory_ = VK_NULL_HANDLE;
+        VkDeviceAddress rtBlasScratchAddress_ = 0;
+        VkDeviceSize rtBlasScratchSize_ = 0;
+
+        VkAccelerationStructureKHR rtTlas_ = VK_NULL_HANDLE;
+        VkBuffer rtTlasBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtTlasMemory_ = VK_NULL_HANDLE;
+        VkBuffer rtTlasScratchBuffer_ = VK_NULL_HANDLE;
+        VkDeviceMemory rtTlasScratchMemory_ = VK_NULL_HANDLE;
+        VkDeviceAddress rtTlasScratchAddress_ = 0;
+        VkDeviceSize rtTlasScratchSize_ = 0;
 
         std::recursive_mutex* sceneMutex_ = nullptr;
         AnimationRuntime animationRuntime_;
@@ -2165,6 +2212,35 @@ bool Engine::Impl::rayTracingAvailable() const{
     return rayTracingAvailable_;
 }
 
+bool Engine::Impl::physicalDeviceExtensionAvailable(const char* name) const{
+    uint32_t extensionCount = 0;
+    if(vkEnumerateDeviceExtensionProperties(
+           physicalDevice_,
+           nullptr,
+           &extensionCount,
+           nullptr
+       ) != VK_SUCCESS){
+        return false;
+    }
+
+    std::vector<VkExtensionProperties> extensions(extensionCount);
+    if(vkEnumerateDeviceExtensionProperties(
+           physicalDevice_,
+           nullptr,
+           &extensionCount,
+           extensions.data()
+       ) != VK_SUCCESS){
+        return false;
+    }
+
+    for(const VkExtensionProperties& extension : extensions){
+        if(std::strcmp(extension.extensionName, name) == 0){
+            return true;
+        }
+    }
+    return false;
+}
+
 void Engine::Impl::initWindow(int width, int height, const std::string& title){
     glfwSetErrorCallback(glfwErrorCallback);
 
@@ -2235,7 +2311,21 @@ void Engine::Impl::createInstance(){
     application.applicationVersion = VK_MAKE_VERSION(0, 0, 1);
     application.pEngineName = "EngineG";
     application.engineVersion = VK_MAKE_VERSION(0, 0, 1);
-    application.apiVersion = VK_API_VERSION_1_0;
+    uint32_t loaderVersion = VK_API_VERSION_1_0;
+    const auto enumerateInstanceVersion =
+        reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+            vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkEnumerateInstanceVersion")
+        );
+    if(enumerateInstanceVersion != nullptr &&
+       enumerateInstanceVersion(&loaderVersion) != VK_SUCCESS){
+        loaderVersion = VK_API_VERSION_1_0;
+    }
+    instanceApiVersion_ = loaderVersion >= VK_API_VERSION_1_2
+        ? VK_API_VERSION_1_2
+        : (loaderVersion >= VK_API_VERSION_1_1
+            ? VK_API_VERSION_1_1
+            : VK_API_VERSION_1_0);
+    application.apiVersion = instanceApiVersion_;
 
     uint32_t glfwExtensionCount = 0;
     const char** glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
@@ -2432,18 +2522,169 @@ void Engine::Impl::createLogicalDevice(){
     enabledFeatures.independentBlend = VK_TRUE;
     enabledFeatures.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
 
-    const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkPhysicalDeviceProperties deviceProperties{};
+    vkGetPhysicalDeviceProperties(physicalDevice_, &deviceProperties);
+
+    bool wantHardwareRayTracing =
+        instanceApiVersion_ >= VK_API_VERSION_1_2 &&
+        deviceProperties.apiVersion >= VK_API_VERSION_1_2 &&
+        physicalDeviceExtensionAvailable(
+            VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME
+        ) &&
+        physicalDeviceExtensionAvailable(
+            VK_KHR_RAY_QUERY_EXTENSION_NAME
+        ) &&
+        physicalDeviceExtensionAvailable(
+            VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME
+        );
+
+    if(wantHardwareRayTracing){
+        VkFormatProperties vertexFormatProperties{};
+        vkGetPhysicalDeviceFormatProperties(
+            physicalDevice_,
+            VK_FORMAT_R32G32B32_SFLOAT,
+            &vertexFormatProperties
+        );
+        if((vertexFormatProperties.bufferFeatures &
+            VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR) == 0){
+            wantHardwareRayTracing = false;
+        }
+    }
+
+    if(wantHardwareRayTracing){
+        VkPhysicalDeviceVulkan12Features supportedVulkan12{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
+        };
+        VkPhysicalDeviceAccelerationStructureFeaturesKHR
+            supportedAcceleration{
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
+            };
+        VkPhysicalDeviceRayQueryFeaturesKHR supportedRayQuery{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
+        };
+        VkPhysicalDeviceFeatures2 supportedFeatures2{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
+        };
+        supportedFeatures2.pNext = &supportedVulkan12;
+        supportedVulkan12.pNext = &supportedAcceleration;
+        supportedAcceleration.pNext = &supportedRayQuery;
+        vkGetPhysicalDeviceFeatures2(physicalDevice_, &supportedFeatures2);
+
+        wantHardwareRayTracing =
+            supportedVulkan12.bufferDeviceAddress &&
+            supportedAcceleration.accelerationStructure &&
+            supportedRayQuery.rayQuery;
+
+        if(wantHardwareRayTracing){
+            VkPhysicalDeviceAccelerationStructurePropertiesKHR
+                accelerationProperties{
+                    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR
+                };
+            VkPhysicalDeviceProperties2 properties2{
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
+            };
+            properties2.pNext = &accelerationProperties;
+            vkGetPhysicalDeviceProperties2(physicalDevice_, &properties2);
+            rtScratchAlignment_ = std::max(
+                accelerationProperties.minAccelerationStructureScratchOffsetAlignment,
+                1u
+            );
+        }
+    }
+
+    std::vector<const char*> deviceExtensions{
+        VK_KHR_SWAPCHAIN_EXTENSION_NAME
+    };
+    if(wantHardwareRayTracing){
+        deviceExtensions.push_back(
+            VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME
+        );
+        deviceExtensions.push_back(
+            VK_KHR_RAY_QUERY_EXTENSION_NAME
+        );
+        deviceExtensions.push_back(
+            VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME
+        );
+    }
 
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     createInfo.queueCreateInfoCount = 1;
     createInfo.pQueueCreateInfos = &queueCreateInfo;
-    createInfo.pEnabledFeatures = &enabledFeatures;
-    createInfo.enabledExtensionCount = 1;
-    createInfo.ppEnabledExtensionNames = deviceExtensions;
+    createInfo.enabledExtensionCount =
+        static_cast<uint32_t>(deviceExtensions.size());
+    createInfo.ppEnabledExtensionNames = deviceExtensions.data();
+
+    VkPhysicalDeviceVulkan12Features enabledVulkan12{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
+    };
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR
+        enabledAcceleration{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
+        };
+    VkPhysicalDeviceRayQueryFeaturesKHR enabledRayQuery{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
+    };
+    VkPhysicalDeviceFeatures2 enabledFeatures2{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
+    };
+    if(wantHardwareRayTracing){
+        enabledVulkan12.bufferDeviceAddress = VK_TRUE;
+        enabledAcceleration.accelerationStructure = VK_TRUE;
+        enabledRayQuery.rayQuery = VK_TRUE;
+        enabledFeatures2.features = enabledFeatures;
+        enabledFeatures2.pNext = &enabledVulkan12;
+        enabledVulkan12.pNext = &enabledAcceleration;
+        enabledAcceleration.pNext = &enabledRayQuery;
+        createInfo.pNext = &enabledFeatures2;
+    }else{
+        createInfo.pEnabledFeatures = &enabledFeatures;
+    }
 
     checkVk(vkCreateDevice(physicalDevice_, &createInfo, nullptr, &device_), "vkCreateDevice");
     vkGetDeviceQueue(device_, graphicsFamily_, 0, &graphicsQueue_);
+
+    hardwareRayTracingAvailable_ = false;
+    if(wantHardwareRayTracing){
+        getBufferDeviceAddress_ =
+            reinterpret_cast<PFN_vkGetBufferDeviceAddress>(
+                vkGetDeviceProcAddr(device_, "vkGetBufferDeviceAddress")
+            );
+        createAccelerationStructure_ =
+            reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(
+                vkGetDeviceProcAddr(device_, "vkCreateAccelerationStructureKHR")
+            );
+        destroyAccelerationStructure_ =
+            reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(
+                vkGetDeviceProcAddr(device_, "vkDestroyAccelerationStructureKHR")
+            );
+        getAccelerationStructureBuildSizes_ =
+            reinterpret_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(
+                vkGetDeviceProcAddr(device_, "vkGetAccelerationStructureBuildSizesKHR")
+            );
+        cmdBuildAccelerationStructures_ =
+            reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(
+                vkGetDeviceProcAddr(device_, "vkCmdBuildAccelerationStructuresKHR")
+            );
+        getAccelerationStructureDeviceAddress_ =
+            reinterpret_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(
+                vkGetDeviceProcAddr(device_, "vkGetAccelerationStructureDeviceAddressKHR")
+            );
+        hardwareRayTracingAvailable_ =
+            getBufferDeviceAddress_ != nullptr &&
+            createAccelerationStructure_ != nullptr &&
+            destroyAccelerationStructure_ != nullptr &&
+            getAccelerationStructureBuildSizes_ != nullptr &&
+            cmdBuildAccelerationStructures_ != nullptr &&
+            getAccelerationStructureDeviceAddress_ != nullptr;
+        if(!hardwareRayTracingAvailable_){
+            std::fprintf(
+                stderr,
+                "[engine] hardware ray tracing is unavailable; "
+                "falling back to the software ray tracer\n"
+            );
+        }
+    }
 }
 
 void Engine::Impl::loadShaderConfigs(){
@@ -2592,8 +2833,14 @@ size_t Engine::Impl::resolveShaderIndex(ShaderProp& shaderProp){
 VkPipeline Engine::Impl::resolveRayTracingPipeline(
     const std::string& configName
 ){
+    const VkPipeline builtinPipeline =
+        hardwareRayTracingAvailable_ &&
+        rtHardwarePipeline_ != VK_NULL_HANDLE
+            ? rtHardwarePipeline_
+            : rtPipeline_;
+
     if(configName.empty()){
-        return rtPipeline_;
+        return builtinPipeline;
     }
 
     auto found = shaderIndexByFile_.find(configName);
@@ -2613,11 +2860,12 @@ VkPipeline Engine::Impl::resolveRayTracingPipeline(
     if(warnedRayTracingShaderFiles_.insert(configName).second){
         std::fprintf(
             stderr,
-            "[engine] ray tracing shader '%s' is unavailable; using rt.comp\n",
+            "[engine] ray tracing shader '%s' is unavailable; "
+            "using the built-in ray-tracing shader\n",
             configName.c_str()
         );
     }
-    return rtPipeline_;
+    return builtinPipeline;
 }
 
 void Engine::Impl::resolveSceneShaders(BasicObject* object){
@@ -6488,7 +6736,7 @@ void Engine::Impl::createRayTracingResources(){
     );
     std::memset(rtMaterialMapped_, 0, static_cast<size_t>(rtMaterialBufferSize_));
 
-    VkDescriptorSetLayoutBinding sceneBindings[3]{};
+    VkDescriptorSetLayoutBinding sceneBindings[4]{};
     for(uint32_t index = 0; index < 2; ++index){
         sceneBindings[index].binding = index;
         sceneBindings[index].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -6499,27 +6747,40 @@ void Engine::Impl::createRayTracingResources(){
     sceneBindings[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     sceneBindings[2].descriptorCount = 1;
     sceneBindings[2].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    if(hardwareRayTracingAvailable_){
+        sceneBindings[3].binding = 3;
+        sceneBindings[3].descriptorType =
+            VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        sceneBindings[3].descriptorCount = 1;
+        sceneBindings[3].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    }
 
     VkDescriptorSetLayoutCreateInfo sceneLayoutInfo{};
     sceneLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    sceneLayoutInfo.bindingCount = 3;
+    sceneLayoutInfo.bindingCount = hardwareRayTracingAvailable_ ? 4 : 3;
     sceneLayoutInfo.pBindings = sceneBindings;
     checkVk(
         vkCreateDescriptorSetLayout(device_, &sceneLayoutInfo, nullptr, &rtSceneSetLayout_),
         "vkCreateDescriptorSetLayout(RT)"
     );
 
-    VkDescriptorPoolSize scenePoolSizes[3]{};
+    VkDescriptorPoolSize scenePoolSizes[4]{};
     scenePoolSizes[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     scenePoolSizes[0].descriptorCount = 1;
     scenePoolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     scenePoolSizes[1].descriptorCount = 1;
     scenePoolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     scenePoolSizes[2].descriptorCount = 1;
+    if(hardwareRayTracingAvailable_){
+        scenePoolSizes[3].type =
+            VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        scenePoolSizes[3].descriptorCount = 1;
+    }
 
     VkDescriptorPoolCreateInfo scenePoolInfo{};
     scenePoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    scenePoolInfo.poolSizeCount = 3;
+    scenePoolInfo.poolSizeCount =
+        hardwareRayTracingAvailable_ ? 4 : 3;
     scenePoolInfo.pPoolSizes = scenePoolSizes;
     scenePoolInfo.maxSets = 1;
     checkVk(vkCreateDescriptorPool(device_, &scenePoolInfo, nullptr, &rtScenePool_), "vkCreateDescriptorPool(RT)");
@@ -6607,10 +6868,71 @@ void Engine::Impl::createRayTracingResources(){
         vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &computePipelineInfo, nullptr, &rtPipeline_),
         "vkCreateComputePipelines(RT)"
     );
-    // The built-in ray tracer is a compute shader, not VK_KHR_ray_tracing_pipeline.
-    // Device extensions for hardware ray tracing are unrelated to this path.
+    // Both built-in ray-tracing variants are compute pipelines. The hardware
+    // variant uses VK_KHR_ray_query; the software variant intersects the
+    // triangle buffer directly.
     rayTracingAvailable_ = true;
     vkDestroyShaderModule(device_, computeShader, nullptr);
+
+    if(hardwareRayTracingAvailable_){
+        try{
+            const std::vector<uint32_t> hardwareComputeCode =
+                readSpirv(shaderDirectory / "rt_hw.comp.spv");
+            const VkShaderModule hardwareComputeShader =
+                createShaderModule(
+                    hardwareComputeCode.data(),
+                    hardwareComputeCode.size()
+                );
+            VkPipelineShaderStageCreateInfo hardwareStage =
+                computeStage;
+            hardwareStage.module = hardwareComputeShader;
+            VkComputePipelineCreateInfo hardwarePipelineInfo =
+                computePipelineInfo;
+            hardwarePipelineInfo.stage = hardwareStage;
+            checkVk(
+                vkCreateComputePipelines(
+                    device_,
+                    VK_NULL_HANDLE,
+                    1,
+                    &hardwarePipelineInfo,
+                    nullptr,
+                    &rtHardwarePipeline_
+                ),
+                "vkCreateComputePipelines(RT hardware)"
+            );
+            vkDestroyShaderModule(
+                device_,
+                hardwareComputeShader,
+                nullptr
+            );
+            createHardwareRayTracingResources();
+            writeRayTracingTlasDescriptor();
+            std::printf(
+                "[engine] ray tracing: hardware acceleration structures enabled\n"
+            );
+        }catch(const std::exception& exception){
+            std::fprintf(
+                stderr,
+                "[engine] hardware ray tracing initialization failed: %s; "
+                "falling back to the software ray tracer\n",
+                exception.what()
+            );
+            if(rtHardwarePipeline_ != VK_NULL_HANDLE){
+                vkDestroyPipeline(
+                    device_,
+                    rtHardwarePipeline_,
+                    nullptr
+                );
+                rtHardwarePipeline_ = VK_NULL_HANDLE;
+            }
+            destroyHardwareRayTracingResources();
+            hardwareRayTracingAvailable_ = false;
+        }
+    }
+    if(!hardwareRayTracingAvailable_ ||
+       rtHardwarePipeline_ == VK_NULL_HANDLE){
+        std::printf("[engine] ray tracing: software triangle traversal\n");
+    }
 
     rtShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);
     for(std::size_t shaderIndex = 0; shaderIndex < shaders_.size(); ++shaderIndex){
@@ -6833,6 +7155,583 @@ void Engine::Impl::createRayTracingResources(){
     vkDestroyShaderModule(device_, compositeFragment, nullptr);
 }
 
+void Engine::Impl::createHardwareRayTracingResources(){
+    if(!hardwareRayTracingAvailable_){
+        return;
+    }
+
+    const VkBufferUsageFlags inputUsage =
+        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+
+    createBuffer(
+        sizeof(VkAccelerationStructureInstanceKHR),
+        inputUsage,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        rtAsInstanceBuffer_,
+        rtAsInstanceMemory_
+    );
+    checkVk(
+        vkMapMemory(
+            device_,
+            rtAsInstanceMemory_,
+            0,
+            sizeof(VkAccelerationStructureInstanceKHR),
+            0,
+            &rtAsInstanceMapped_
+        ),
+        "vkMapMemory(RT instances)"
+    );
+    std::memset(
+        rtAsInstanceMapped_,
+        0,
+        sizeof(VkAccelerationStructureInstanceKHR)
+    );
+
+    VkBufferDeviceAddressInfo instanceAddressInfo{
+        VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
+    };
+    instanceAddressInfo.buffer = rtAsInstanceBuffer_;
+    rtAsInstanceAddress_ = getBufferDeviceAddress_(
+        device_,
+        &instanceAddressInfo
+    );
+
+    VkAccelerationStructureGeometryInstancesDataKHR instances{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
+    };
+    instances.arrayOfPointers = VK_FALSE;
+    instances.data.deviceAddress = rtAsInstanceAddress_;
+
+    VkAccelerationStructureGeometryKHR geometry{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+    };
+    geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+    geometry.geometry.instances = instances;
+
+    VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
+    };
+    buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+    buildInfo.flags =
+        VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    buildInfo.geometryCount = 1;
+    buildInfo.pGeometries = &geometry;
+
+    uint32_t maxInstanceCount = 1;
+    VkAccelerationStructureBuildSizesInfoKHR sizes{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
+    };
+    getAccelerationStructureBuildSizes_(
+        device_,
+        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+        &buildInfo,
+        &maxInstanceCount,
+        &sizes
+    );
+
+    createBuffer(
+        sizes.accelerationStructureSize,
+        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
+            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+        rtTlasBuffer_,
+        rtTlasMemory_
+    );
+
+    VkAccelerationStructureCreateInfoKHR createInfo{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
+    };
+    createInfo.buffer = rtTlasBuffer_;
+    createInfo.offset = 0;
+    createInfo.size = sizes.accelerationStructureSize;
+    createInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+    checkVk(
+        createAccelerationStructure_(
+            device_,
+            &createInfo,
+            nullptr,
+            &rtTlas_
+        ),
+        "vkCreateAccelerationStructureKHR(TLAS)"
+    );
+
+    rtTlasScratchSize_ = sizes.buildScratchSize;
+    createBuffer(
+        sizes.buildScratchSize + rtScratchAlignment_,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+        rtTlasScratchBuffer_,
+        rtTlasScratchMemory_
+    );
+    VkBufferDeviceAddressInfo scratchAddressInfo{
+        VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
+    };
+    scratchAddressInfo.buffer = rtTlasScratchBuffer_;
+    rtTlasScratchAddress_ = alignUp(
+        getBufferDeviceAddress_(device_, &scratchAddressInfo),
+        static_cast<VkDeviceSize>(rtScratchAlignment_)
+    );
+}
+
+void Engine::Impl::destroyHardwareRayTracingResources(){
+    if(destroyAccelerationStructure_ != nullptr){
+        if(rtBlas_ != VK_NULL_HANDLE){
+            destroyAccelerationStructure_(device_, rtBlas_, nullptr);
+            rtBlas_ = VK_NULL_HANDLE;
+        }
+        if(rtTlas_ != VK_NULL_HANDLE){
+            destroyAccelerationStructure_(device_, rtTlas_, nullptr);
+            rtTlas_ = VK_NULL_HANDLE;
+        }
+    }
+
+    if(rtAsVertexMapped_ != nullptr){
+        vkUnmapMemory(device_, rtAsVertexMemory_);
+        rtAsVertexMapped_ = nullptr;
+    }
+    if(rtAsVertexBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtAsVertexBuffer_, nullptr);
+        rtAsVertexBuffer_ = VK_NULL_HANDLE;
+    }
+    if(rtAsVertexMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtAsVertexMemory_, nullptr);
+        rtAsVertexMemory_ = VK_NULL_HANDLE;
+    }
+    if(rtAsInstanceMapped_ != nullptr){
+        vkUnmapMemory(device_, rtAsInstanceMemory_);
+        rtAsInstanceMapped_ = nullptr;
+    }
+    if(rtAsInstanceBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtAsInstanceBuffer_, nullptr);
+        rtAsInstanceBuffer_ = VK_NULL_HANDLE;
+    }
+    if(rtAsInstanceMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtAsInstanceMemory_, nullptr);
+        rtAsInstanceMemory_ = VK_NULL_HANDLE;
+    }
+    if(rtBlasBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtBlasBuffer_, nullptr);
+        rtBlasBuffer_ = VK_NULL_HANDLE;
+    }
+    if(rtBlasMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtBlasMemory_, nullptr);
+        rtBlasMemory_ = VK_NULL_HANDLE;
+    }
+    if(rtBlasScratchBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtBlasScratchBuffer_, nullptr);
+        rtBlasScratchBuffer_ = VK_NULL_HANDLE;
+    }
+    if(rtBlasScratchMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtBlasScratchMemory_, nullptr);
+        rtBlasScratchMemory_ = VK_NULL_HANDLE;
+    }
+    if(rtTlasBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtTlasBuffer_, nullptr);
+        rtTlasBuffer_ = VK_NULL_HANDLE;
+    }
+    if(rtTlasMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtTlasMemory_, nullptr);
+        rtTlasMemory_ = VK_NULL_HANDLE;
+    }
+    if(rtTlasScratchBuffer_ != VK_NULL_HANDLE){
+        vkDestroyBuffer(device_, rtTlasScratchBuffer_, nullptr);
+        rtTlasScratchBuffer_ = VK_NULL_HANDLE;
+    }
+    if(rtTlasScratchMemory_ != VK_NULL_HANDLE){
+        vkFreeMemory(device_, rtTlasScratchMemory_, nullptr);
+        rtTlasScratchMemory_ = VK_NULL_HANDLE;
+    }
+
+    rtAsVertexBufferSize_ = 0;
+    rtAsVertexAddress_ = 0;
+    rtAsInstanceAddress_ = 0;
+    rtBlasTriangleCapacity_ = 0;
+    rtBlasAddress_ = 0;
+    rtBlasScratchAddress_ = 0;
+    rtBlasScratchSize_ = 0;
+    rtTlasScratchAddress_ = 0;
+    rtTlasScratchSize_ = 0;
+}
+
+void Engine::Impl::updateRayTracingBlas(
+    const std::vector<RtTriangle>& triangles
+){
+    if(!hardwareRayTracingAvailable_ ||
+       rtHardwarePipeline_ == VK_NULL_HANDLE ||
+       triangles.empty()){
+        return;
+    }
+
+    const uint32_t triangleCount =
+        static_cast<uint32_t>(triangles.size());
+    if(triangleCount > rtBlasTriangleCapacity_){
+        if(rtBlas_ != VK_NULL_HANDLE){
+            destroyAccelerationStructure_(device_, rtBlas_, nullptr);
+            rtBlas_ = VK_NULL_HANDLE;
+        }
+        if(rtAsVertexMapped_ != nullptr){
+            vkUnmapMemory(device_, rtAsVertexMemory_);
+            rtAsVertexMapped_ = nullptr;
+        }
+        if(rtAsVertexBuffer_ != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, rtAsVertexBuffer_, nullptr);
+            rtAsVertexBuffer_ = VK_NULL_HANDLE;
+        }
+        if(rtAsVertexMemory_ != VK_NULL_HANDLE){
+            vkFreeMemory(device_, rtAsVertexMemory_, nullptr);
+            rtAsVertexMemory_ = VK_NULL_HANDLE;
+        }
+        if(rtBlasBuffer_ != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, rtBlasBuffer_, nullptr);
+            rtBlasBuffer_ = VK_NULL_HANDLE;
+        }
+        if(rtBlasMemory_ != VK_NULL_HANDLE){
+            vkFreeMemory(device_, rtBlasMemory_, nullptr);
+            rtBlasMemory_ = VK_NULL_HANDLE;
+        }
+        if(rtBlasScratchBuffer_ != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, rtBlasScratchBuffer_, nullptr);
+            rtBlasScratchBuffer_ = VK_NULL_HANDLE;
+        }
+        if(rtBlasScratchMemory_ != VK_NULL_HANDLE){
+            vkFreeMemory(device_, rtBlasScratchMemory_, nullptr);
+            rtBlasScratchMemory_ = VK_NULL_HANDLE;
+        }
+
+        const uint32_t capacity = triangleCount;
+        rtAsVertexBufferSize_ =
+            static_cast<VkDeviceSize>(capacity) * 3 *
+            sizeof(glm::vec3);
+        createBuffer(
+            rtAsVertexBufferSize_,
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            rtAsVertexBuffer_,
+            rtAsVertexMemory_
+        );
+        checkVk(
+            vkMapMemory(
+                device_,
+                rtAsVertexMemory_,
+                0,
+                rtAsVertexBufferSize_,
+                0,
+                &rtAsVertexMapped_
+            ),
+            "vkMapMemory(RT triangles AS)"
+        );
+        std::memset(
+            rtAsVertexMapped_,
+            0,
+            static_cast<size_t>(rtAsVertexBufferSize_)
+        );
+
+        VkBufferDeviceAddressInfo vertexAddressInfo{
+            VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
+        };
+        vertexAddressInfo.buffer = rtAsVertexBuffer_;
+        rtAsVertexAddress_ = getBufferDeviceAddress_(
+            device_,
+            &vertexAddressInfo
+        );
+
+        VkAccelerationStructureGeometryTrianglesDataKHR triangleData{
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
+        };
+        triangleData.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+        triangleData.vertexData.deviceAddress = rtAsVertexAddress_;
+        triangleData.vertexStride = sizeof(glm::vec3);
+        triangleData.maxVertex = capacity * 3 - 1;
+        triangleData.indexType = VK_INDEX_TYPE_NONE_KHR;
+
+        VkAccelerationStructureGeometryKHR geometry{
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+        };
+        geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+        geometry.geometry.triangles = triangleData;
+
+        VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
+        };
+        buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+        buildInfo.flags =
+            VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+        buildInfo.geometryCount = 1;
+        buildInfo.pGeometries = &geometry;
+
+        uint32_t maxPrimitiveCount = capacity;
+        VkAccelerationStructureBuildSizesInfoKHR sizes{
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
+        };
+        getAccelerationStructureBuildSizes_(
+            device_,
+            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+            &buildInfo,
+            &maxPrimitiveCount,
+            &sizes
+        );
+
+        createBuffer(
+            sizes.accelerationStructureSize,
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            rtBlasBuffer_,
+            rtBlasMemory_
+        );
+
+        VkAccelerationStructureCreateInfoKHR createInfo{
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
+        };
+        createInfo.buffer = rtBlasBuffer_;
+        createInfo.offset = 0;
+        createInfo.size = sizes.accelerationStructureSize;
+        createInfo.type =
+            VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+        checkVk(
+            createAccelerationStructure_(
+                device_,
+                &createInfo,
+                nullptr,
+                &rtBlas_
+            ),
+            "vkCreateAccelerationStructureKHR(BLAS)"
+        );
+
+        VkAccelerationStructureDeviceAddressInfoKHR addressInfo{
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
+        };
+        addressInfo.accelerationStructure = rtBlas_;
+        rtBlasAddress_ = getAccelerationStructureDeviceAddress_(
+            device_,
+            &addressInfo
+        );
+
+        rtBlasScratchSize_ = sizes.buildScratchSize;
+        createBuffer(
+            sizes.buildScratchSize + rtScratchAlignment_,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            rtBlasScratchBuffer_,
+            rtBlasScratchMemory_
+        );
+        VkBufferDeviceAddressInfo scratchAddressInfo{
+            VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO
+        };
+        scratchAddressInfo.buffer = rtBlasScratchBuffer_;
+        rtBlasScratchAddress_ = alignUp(
+            getBufferDeviceAddress_(device_, &scratchAddressInfo),
+            static_cast<VkDeviceSize>(rtScratchAlignment_)
+        );
+
+        rtBlasTriangleCapacity_ = capacity;
+    }
+
+    glm::vec3* positions =
+        static_cast<glm::vec3*>(rtAsVertexMapped_);
+    for(size_t triangleIndex = 0;
+        triangleIndex < triangles.size();
+        ++triangleIndex){
+        const RtTriangle& triangle = triangles[triangleIndex];
+        positions[triangleIndex * 3 + 0] =
+            glm::vec3(triangle.p0);
+        positions[triangleIndex * 3 + 1] =
+            glm::vec3(triangle.p1);
+        positions[triangleIndex * 3 + 2] =
+            glm::vec3(triangle.p2);
+    }
+
+    VkAccelerationStructureInstanceKHR instance{};
+    instance.transform.matrix[0][0] = 1.0f;
+    instance.transform.matrix[1][1] = 1.0f;
+    instance.transform.matrix[2][2] = 1.0f;
+    instance.mask = 0xFF;
+    instance.flags =
+        VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+    instance.accelerationStructureReference = rtBlasAddress_;
+    std::memcpy(
+        rtAsInstanceMapped_,
+        &instance,
+        sizeof(instance)
+    );
+}
+
+void Engine::Impl::recordAccelerationStructureBuilds(
+    VkCommandBuffer commandBuffer
+){
+    if(rtHardwarePipeline_ == VK_NULL_HANDLE ||
+       rtBlas_ == VK_NULL_HANDLE ||
+       rtTlas_ == VK_NULL_HANDLE){
+        return;
+    }
+    const uint32_t triangleCount =
+        static_cast<uint32_t>(std::max(rtTriangleCount_, 1));
+
+    VkMemoryBarrier hostBarrier{};
+    hostBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    hostBarrier.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
+    hostBarrier.dstAccessMask =
+        VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+        VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(
+        commandBuffer,
+        VK_PIPELINE_STAGE_HOST_BIT,
+        VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        1,
+        &hostBarrier,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+
+    VkAccelerationStructureGeometryTrianglesDataKHR triangleData{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
+    };
+    triangleData.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+    triangleData.vertexData.deviceAddress = rtAsVertexAddress_;
+    triangleData.vertexStride = sizeof(glm::vec3);
+    // Keep the geometry descriptor identical to the one used for the
+    // acceleration-structure size query (which was sized for the full
+    // capacity). The build range still limits the active triangles.
+    triangleData.maxVertex = rtBlasTriangleCapacity_ * 3 - 1;
+    triangleData.indexType = VK_INDEX_TYPE_NONE_KHR;
+
+    VkAccelerationStructureGeometryKHR blasGeometry{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+    };
+    blasGeometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+    blasGeometry.geometry.triangles = triangleData;
+
+    VkAccelerationStructureBuildGeometryInfoKHR blasBuildInfo{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
+    };
+    blasBuildInfo.type =
+        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    blasBuildInfo.flags =
+        VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    blasBuildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    blasBuildInfo.geometryCount = 1;
+    blasBuildInfo.pGeometries = &blasGeometry;
+    blasBuildInfo.scratchData.deviceAddress = rtBlasScratchAddress_;
+    blasBuildInfo.dstAccelerationStructure = rtBlas_;
+
+    VkAccelerationStructureBuildRangeInfoKHR blasRange{};
+    blasRange.primitiveCount = triangleCount;
+    const VkAccelerationStructureBuildRangeInfoKHR* blasRangePointer =
+        &blasRange;
+    cmdBuildAccelerationStructures_(
+        commandBuffer,
+        1,
+        &blasBuildInfo,
+        &blasRangePointer
+    );
+
+    VkMemoryBarrier blasBarrier{};
+    blasBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    blasBarrier.srcAccessMask =
+        VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+    blasBarrier.dstAccessMask =
+        VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+    vkCmdPipelineBarrier(
+        commandBuffer,
+        VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        0,
+        1,
+        &blasBarrier,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+
+    VkAccelerationStructureGeometryInstancesDataKHR instances{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
+    };
+    instances.arrayOfPointers = VK_FALSE;
+    instances.data.deviceAddress = rtAsInstanceAddress_;
+
+    VkAccelerationStructureGeometryKHR tlasGeometry{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+    };
+    tlasGeometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+    tlasGeometry.geometry.instances = instances;
+
+    VkAccelerationStructureBuildGeometryInfoKHR tlasBuildInfo{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
+    };
+    tlasBuildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+    tlasBuildInfo.flags =
+        VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    tlasBuildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    tlasBuildInfo.geometryCount = 1;
+    tlasBuildInfo.pGeometries = &tlasGeometry;
+    tlasBuildInfo.scratchData.deviceAddress = rtTlasScratchAddress_;
+    tlasBuildInfo.dstAccelerationStructure = rtTlas_;
+
+    VkAccelerationStructureBuildRangeInfoKHR tlasRange{};
+    tlasRange.primitiveCount = 1;
+    const VkAccelerationStructureBuildRangeInfoKHR* tlasRangePointer =
+        &tlasRange;
+    cmdBuildAccelerationStructures_(
+        commandBuffer,
+        1,
+        &tlasBuildInfo,
+        &tlasRangePointer
+    );
+
+    VkMemoryBarrier tlasBarrier{};
+    tlasBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    tlasBarrier.srcAccessMask =
+        VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+    tlasBarrier.dstAccessMask =
+        VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+    vkCmdPipelineBarrier(
+        commandBuffer,
+        VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        1,
+        &tlasBarrier,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+}
+
+void Engine::Impl::writeRayTracingTlasDescriptor(){
+    if(rtSceneSet_ == VK_NULL_HANDLE || rtTlas_ == VK_NULL_HANDLE){
+        return;
+    }
+    VkWriteDescriptorSetAccelerationStructureKHR accelerationInfo{
+        VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR
+    };
+    accelerationInfo.accelerationStructureCount = 1;
+    accelerationInfo.pAccelerationStructures = &rtTlas_;
+
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = rtSceneSet_;
+    write.dstBinding = 3;
+    write.descriptorCount = 1;
+    write.descriptorType =
+        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+    write.pNext = &accelerationInfo;
+    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+}
+
 void Engine::Impl::destroyRayTracingResources(){
     for(VkPipeline pipeline : rtShaderPipelines_){
         if(pipeline != VK_NULL_HANDLE){
@@ -6845,6 +7744,13 @@ void Engine::Impl::destroyRayTracingResources(){
         vkDestroyPipeline(device_, rtPipeline_, nullptr);
         rtPipeline_ = VK_NULL_HANDLE;
     }
+
+    if(rtHardwarePipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, rtHardwarePipeline_, nullptr);
+        rtHardwarePipeline_ = VK_NULL_HANDLE;
+    }
+
+    destroyHardwareRayTracingResources();
 
     if(rtCompositePipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, rtCompositePipeline_, nullptr);
@@ -7172,6 +8078,11 @@ void Engine::Impl::buildRayTracingScene(const std::vector<RenderItem>& items){
     std::memcpy(rtTriangleMapped_, triangles.data(), static_cast<size_t>(triangleBytes));
     std::memcpy(rtMaterialMapped_, materials.data(), static_cast<size_t>(materialBytes));
 
+    if(hardwareRayTracingAvailable_ &&
+       rtHardwarePipeline_ != VK_NULL_HANDLE){
+        updateRayTracingBlas(triangles);
+    }
+
     if(!descriptorsChanged){
         return;
     }
@@ -7213,6 +8124,11 @@ void Engine::Impl::recordRayTracingCommandBuffer(
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer(RT)");
+
+    if(hardwareRayTracingAvailable_ &&
+       rtHardwarePipeline_ != VK_NULL_HANDLE){
+        recordAccelerationStructureBuilds(commandBuffer);
+    }
 
     const auto transitionColorToAttachment = [&](VkImageLayout oldLayout){
         VkImageMemoryBarrier barrier{};
@@ -10953,6 +11869,16 @@ void Engine::Impl::render(){
 
 
     if(!useImageGraph && !rayTracingCameras.empty()){
+        if(hardwareRayTracingAvailable_ &&
+           rtHardwarePipeline_ != VK_NULL_HANDLE){
+            // The acceleration structures and their host-visible build
+            // inputs are single-buffered. Finish previous GPU work before
+            // rewriting them.
+            checkVk(
+                vkDeviceWaitIdle(device_),
+                "vkDeviceWaitIdle(RT hardware)"
+            );
+        }
         buildRayTracingScene(items);
     }
 
@@ -12084,6 +13010,13 @@ void Engine::Impl::createBuffer(
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.allocationSize = requirements.size;
     allocateInfo.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, properties);
+
+    VkMemoryAllocateFlagsInfo allocateFlagsInfo{};
+    if((usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0){
+        allocateFlagsInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+        allocateFlagsInfo.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+        allocateInfo.pNext = &allocateFlagsInfo;
+    }
 
     checkVk(vkAllocateMemory(device_, &allocateInfo, nullptr, &memory), "vkAllocateMemory");
     checkVk(vkBindBufferMemory(device_, buffer, memory, 0), "vkBindBufferMemory");

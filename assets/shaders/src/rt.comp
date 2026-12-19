@@ -1,4 +1,8 @@
-#version 450
+#version 460
+
+#ifdef ENGINEG_HARDWARE_RAY_TRACING
+#extension GL_EXT_ray_query : require
+#endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -56,6 +60,10 @@ layout(set = 1, binding = 1) readonly buffer MaterialBuffer {
 } materialBuffer;
 
 layout(set = 1, binding = 2, rgba8) uniform image2D resultImage;
+
+#ifdef ENGINEG_HARDWARE_RAY_TRACING
+layout(set = 1, binding = 3) uniform accelerationStructureEXT topLevelAS;
+#endif
 
 layout(set = 2, binding = 0) uniform sampler2D skyPositiveX;
 layout(set = 2, binding = 1) uniform sampler2D skyNegativeX;
@@ -286,6 +294,54 @@ Hit traceScene(vec3 origin, vec3 direction) {
     result.materialIndex = 0;
     result.triangleIndex = 0;
 
+#ifdef ENGINEG_HARDWARE_RAY_TRACING
+    rayQueryEXT query;
+    rayQueryInitializeEXT(
+        query,
+        topLevelAS,
+        gl_RayFlagsOpaqueEXT,
+        0xFF,
+        origin,
+        0.0001,
+        direction,
+        1.0e30
+    );
+    while(rayQueryProceedEXT(query)) {
+    }
+
+    if(rayQueryGetIntersectionTypeEXT(query, true) ==
+       gl_RayQueryCommittedIntersectionTriangleEXT) {
+        const int index = rayQueryGetIntersectionPrimitiveIndexEXT(
+            query,
+            true
+        );
+        const float distance = rayQueryGetIntersectionTEXT(query, true);
+        const vec2 barycentric2 = rayQueryGetIntersectionBarycentricsEXT(
+            query,
+            true
+        );
+        const vec3 barycentric = vec3(
+            1.0 - barycentric2.x - barycentric2.y,
+            barycentric2.x,
+            barycentric2.y
+        );
+        const Triangle triangle = triangleBuffer.triangles[index];
+        result.hit = true;
+        result.t = distance;
+        result.position = origin + direction * distance;
+        result.normal = normalize(
+            triangle.n0.xyz * barycentric.x +
+            triangle.n1.xyz * barycentric.y +
+            triangle.n2.xyz * barycentric.z
+        );
+        result.uv =
+            triangle.uv0.xy * barycentric.x +
+            triangle.uv1.xy * barycentric.y +
+            triangle.uv2.xy * barycentric.z;
+        result.materialIndex = triangle.material.x;
+        result.triangleIndex = index;
+    }
+#else
     for(int index = 0; index < pc.counts.x; ++index) {
         float bestT = result.t;
         vec3 barycentric;
@@ -310,11 +366,32 @@ Hit traceScene(vec3 origin, vec3 direction) {
         result.materialIndex = triangle.material.x;
         result.triangleIndex = index;
     }
+#endif
 
     return result;
 }
 
 bool traceShadow(vec3 origin, vec3 direction, float maxDistance) {
+    if(maxDistance <= 0.0001) {
+        return false;
+    }
+#ifdef ENGINEG_HARDWARE_RAY_TRACING
+    rayQueryEXT query;
+    rayQueryInitializeEXT(
+        query,
+        topLevelAS,
+        gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+        0xFF,
+        origin,
+        0.0001,
+        direction,
+        maxDistance
+    );
+    while(rayQueryProceedEXT(query)) {
+    }
+    return rayQueryGetIntersectionTypeEXT(query, true) !=
+        gl_RayQueryCommittedIntersectionNoneEXT;
+#else
     for(int index = 0; index < pc.counts.x; ++index) {
         float bestT = maxDistance;
         vec3 barycentric;
@@ -331,6 +408,7 @@ bool traceShadow(vec3 origin, vec3 direction, float maxDistance) {
     }
 
     return false;
+#endif
 }
 
 vec3 surfaceNormal(Hit hit, Material material) {
