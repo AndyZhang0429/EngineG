@@ -102,12 +102,12 @@ void EditorApp::drawNewProjectModal(){
     ImGui::InputText("Name", projectName_, sizeof(projectName_));
     ImGui::InputText("Target", projectTarget_, sizeof(projectTarget_));
     ImGui::InputText(
-        "Window title",
+        "Window default title",
         projectWindowTitle_,
         sizeof(projectWindowTitle_)
     );
-    ImGui::DragInt("Window width", &projectWindowWidth_, 1.0f, 64, 7680);
-    ImGui::DragInt("Window height", &projectWindowHeight_, 1.0f, 64, 4320);
+    ImGui::DragInt("Window default width", &projectWindowWidth_, 1.0f, 64, 7680);
+    ImGui::DragInt("Window default height", &projectWindowHeight_, 1.0f, 64, 4320);
     ImGui::InputText("Parent folder", projectParent_, sizeof(projectParent_));
     ImGui::SameLine();
     if(ImGui::Button("Browse...")){

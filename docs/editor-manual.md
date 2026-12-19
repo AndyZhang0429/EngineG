@@ -41,9 +41,9 @@ required camera/canvas links, optionally displays a mesh, and runs the result.
 2. Enter:
    - **Name:** `MyFirstProject`
    - **Target:** `MyFirstGame`
-   - **Window title:** `My First Game`
-   - **Window width:** `1600`
-   - **Window height:** `900`
+   - **Window default title:** `My First Game`
+   - **Window default width:** `1600`
+   - **Window default height:** `900`
    - **Parent folder:** `D:\Projects` (create it first if needed)
 3. Confirm that **Project folder** shows `D:\Projects\MyFirstProject`, then click
    **Create**.
@@ -147,8 +147,8 @@ screen. The New Project dialog contains:
 | --- | --- |
 | **Name** | Project name and the name of the project folder under the parent folder. |
 | **Target** | Generated executable/CMake target name. It must be a valid identifier such as `MyGame`. |
-| **Window title** | Title shown by the generated game window. |
-| **Window width**, **Window height** | Default size of the generated game window. |
+| **Window default title** | Default initial title of the generated game window. It matches the project name by default. |
+| **Window default width**, **Window default height** | Default initial size of the generated game window. The window can be resized. |
 | **Parent folder** | Folder where the project folder will be created. **Browse...** opens a folder chooser. |
 
 The dialog shows the resulting **Project folder** below the fields. The folder
@@ -183,7 +183,7 @@ The welcome screen also lists recently opened projects; click a path to open it.
 
 | Path | Contents |
 | --- | --- |
-| `data.json` | Project name, target, and window settings. |
+| `data.json` | Project name, target, and default window settings. |
 | `Objects/` | One JSON file per object, plus `engine.json` for roots, pipes, and the pipeline graph. |
 | `Assets/Models/` | Model files referenced by Mesh properties. |
 | `Assets/Shaders/` | Shader JSON configs and compiled SPIR-V files. |
@@ -1060,7 +1060,7 @@ permissions for arbitrary destinations.
 
 The Project panel shows the project settings and build controls:
 
-- Project folder, name, target, window size, object count, and pipe count.
+- Project folder, name, target, default window settings, object count, and pipe count.
 - **Saved** / **Unsaved changes**.
 - **Save** and **Close Project** buttons.
 - The **Build** split button with its drop-down arrow.

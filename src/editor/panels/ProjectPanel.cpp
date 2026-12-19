@@ -29,7 +29,7 @@ void EditorApp::drawProjectPanel(){
     ImGui::Text("Name: %s", project.data.name.c_str());
     ImGui::Text("Target: %s", project.data.target.c_str());
     ImGui::Text(
-        "Window: %d x %d",
+        "Window default size: %d x %d",
         project.data.window.width,
         project.data.window.height
     );

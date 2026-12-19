@@ -26,7 +26,7 @@
 ├─ Objects/                    # 真源：物体数据 + 引擎状态
 │  ├─ engine.json
 │  └─ <id>.json                # 每个物体一个文件
-├─ data.json                   # 工程属性（name/target/window）
+├─ data.json                   # 工程属性（name/target）+ 默认窗口设置（window）
 ├─ CMakeLists.txt              # 构建入口（不导出，导入/打开时生成）
 └─ .gitignore
 ```
@@ -39,7 +39,7 @@
 
 职责划分：
 
-- `data.json`：工程属性（名称、target、窗口）；
+- `data.json`：工程属性（名称、target）与默认窗口设置（window：Window default title/width/height）；
 - `Objects/engine.json`：引擎状态（3D/2D 根 id、pipes）；
 - `Objects/<id>.json`：物体数据（层级、props、behavior 路径、Transform）；
 - `Scripts/`：behavior 源码，编译进 exe；**不在 `Assets/` 内，也不通过资产根读取**；
@@ -64,7 +64,7 @@
 | --- | --- |
 | `format` / `version` | `engineg.data` / 1；更高版本拒绝打开 |
 | `name` / `target` | 显示名 / CMake 目标名（`[A-Za-z_][A-Za-z0-9_]*`） |
-| `window` | 生成工程窗口尺寸与标题 |
+| `window` | 默认窗口设置（Window default title/width/height）：生成工程窗口的初始标题与尺寸；标题默认与项目名一致，窗口可调整大小 |
 
 ### 2.2 `Objects/engine.json`（引擎状态）
 

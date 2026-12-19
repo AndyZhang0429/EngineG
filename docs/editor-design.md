@@ -11,7 +11,7 @@
 
 ```text
 Objects/                 # 真源：engine.json（引擎状态）+ <id>.json（物体）
-data.json                # 工程属性：name / target / window
+data.json                # 工程属性：name / target；window 为默认窗口设置
 Assets/                  # 运行期资产：Images / Models / Shaders / ...
 Scripts/                 # behavior 源码（编译期用，不拷到运行期）
         │  编辑器编辑
@@ -21,7 +21,7 @@ Generated/               # Classes/<Class>.cpp + EngineState.cpp + main.cpp
 Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 ```
 
-- 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，工程属性（name/target/window）在根 `data.json`；
+- 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，工程属性（name/target）与默认窗口设置（window）在根 `data.json`；
 - 每个物体生成一个类（3D `BasicObject` / 2D `BasicObject2D`），`EngineState` 持有全部物体实例与 `GraphicPipe`；
 - 脚本在根目录 `Scripts/`（不在 `Assets/` 内；运行期不拷贝），3D 继承 `MonoBehavior`、2D 继承 `MonoBehavior2D`；
 - 模型支持 `.egm` 与**非 egm** 导入（glTF/FBX/OBJ/PMX…）；引擎侧已实现 Assimp 路径的骨骼/蒙皮/动画、`AnimatorProp` 与蒙皮渲染，编辑器导入/预览接入后续；
@@ -54,7 +54,7 @@ Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 
 - 工程根判据：`data.json` 与 `Objects/engine.json` 存在；
 - **没有 scene 概念**：没有 scene 文件、没有 Scene 类、没有场景切换；工程 = 一组物体 + 引擎状态；
-- 根 `data.json`：`format/version/name/target/window`，格式版本 1；
+- 根 `data.json`：`format/version/name/target` 加上默认窗口设置 `window`，格式版本 1；
 - `Objects/engine.json`：`format/version/roots{world3D,ui2D}/pipes[]`，格式版本 1；`pipes` 只定义 pipe 资源（id、尺寸，**没有名字**），**不存绑定**；
 - `Objects/<id>.json`：`id/name/class/world/parent/children/transform/transform2D/props/behavior`；
 - `roots` 指向 3D、2D 各一个根物体；`children` 决定顺序；根 `parent=0`；
@@ -129,7 +129,7 @@ engineg_editor (ImGui)
 | `FileBrowserPanel` | 浏览工程 `Assets/` 与 `Scripts/` 文件树；文件可拖到 Mesh/Shader/Image 路径字段，或拖到 Inspector Behaviors 附加 .hpp 脚本；单击选择，`F2` 重命名文件/文件夹（同步工程引用；脚本 `.hpp/.cpp` 同步类名与 Behaviors；保护必需目录并拒绝重名）；`View → Files` / `Ctrl+6` |
 | `AssetsPanel` | 浏览 `Assets/`：Images、Models、Shaders 等（运行期资产）；**导入非 egm 模型**（复制模型及依赖到 `Assets/Models/`，读取骨骼/动画列表）；图片导入复制到 Images |
 | `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D/2D/未知分类、missing .cpp 提示、被引用次数）；新建 3D/2D 脚本模板、删除脚本（会解除对象引用）、附加到当前选中物体；不放在 `Assets/` 下 |
-| `ProjectPanel` | `data.json` 的 name/target/window、`engine.json` 的 roots/pipes 摘要；校验与状态；Build 入口；Build 与代码生成走异步弹窗，不显示 Build Log 面板 |
+| `ProjectPanel` | `data.json` 的 name/target 与默认窗口设置（window）、`engine.json` 的 roots/pipes 摘要；校验与状态；Build 入口；Build 与代码生成走异步弹窗，不显示 Build Log 面板 |
 | `ConsolePanel` | 生成器/CMake/运行输出 |
 | `CodePanel` | 选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState` 只读预览 |
 | `WelcomePanel` | 新建工程、打开工程目录、导入压缩包、最近工程 |
@@ -150,7 +150,7 @@ engineg_editor (ImGui)
 | 挂脚本/卸脚本/重排脚本（behavior 路径数组） | `AttachBehaviorCommand` / `DetachBehaviorCommand` / `ReorderBehaviorsCommand` |
 | 新建/删除/修改 pipe 定义 | `CreatePipeCommand` / `DeletePipeCommand` / `SetPipeCommand` |
 | 相机/Canvas 绑定 pipe（写 props.graphicPipeInput.pipe / props.canvas.pipe） | `SetObjectPipeCommand` |
-| 改工程属性（data.json 的 name/target/window） | `SetProjectCommand` |
+| 改工程属性与默认窗口设置（data.json 的 name/target/window） | `SetProjectCommand` |
 | 改引擎状态（roots 外的 pipes 等） | `SetEngineStateCommand` |
 
 - 根物体不可删除/改 parent；删除 pipe 前先清空引用它的相机/Canvas 上的 `props.graphicPipeInput.pipe` / `props.canvas.pipe`；

@@ -9,7 +9,7 @@
 输入：
 
 ```text
-<Project>/data.json                 # 工程属性：name / target / window
+<Project>/data.json                 # 工程属性：name / target / window（默认窗口设置）
 <Project>/Objects/engine.json      # 引擎状态：roots / pipes
 <Project>/Objects/<id>.json        # 每个物体一个文件
 <Project>/Scripts/**/*.hpp         # 脚本（类名 = 文件名词干；编译期源码，不进运行期）
@@ -493,7 +493,7 @@ int main() {
 }
 ```
 
-- 窗口尺寸/标题来自 `data.json.window`；
+- 窗口默认初始尺寸/标题来自 `data.json.window`（Window default width/height/title）；标题默认与项目名一致，窗口可在运行时调整大小；
 - 资产根 = `<exe 所在 Bin 的父目录>/Assets`；设置后再构造 `EngineState`（模型的 `loadModel` 需要它）；
 - `EngineState` 必须先于 `Engine` 声明（Engine 先析构，触发 behavior 的 `onDestroy`）；
 - 逻辑线程固定 1/60，渲染线程 `render()`；异常处理同 `src/test/main.cpp`；
@@ -560,7 +560,7 @@ int main() {
 
 ## 8. 示例
 
-根目录 `data.json`：`name=Demo, target=Demo, window=1600x900`。
+根目录 `data.json`：`name=Demo, target=Demo, window 默认 1600x900`。
 
 `Objects/`：
 

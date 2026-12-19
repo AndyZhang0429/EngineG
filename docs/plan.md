@@ -20,8 +20,8 @@ The editor now supports the complete authoring loop:
 
 #### Project lifecycle
 
-- New Project dialog with name, target, window title, window size, parent folder,
-  and native folder chooser.
+- New Project dialog with name, target, window default title, window default size,
+  parent folder, and native folder chooser.
 - Open/save/close/exit flows, recent-project list, and unsaved-change prompts
   with **Save & Continue**, **Discard**, and **Cancel**.
 - Standard project folders, root objects, CMake files, `.gitignore`, and SDK
