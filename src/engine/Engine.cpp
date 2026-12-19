@@ -821,7 +821,6 @@ class Engine::Impl {
         bool isMouseButtonPressed(Engine::MouseButton button) const;
         const MouseState& mouseState() const;
         bool rayTracingAvailable() const;
-        bool deviceExtensionAvailable(const char* name) const;
 
         BasicObject* rootObject() const{
             return rootObject_;
@@ -2166,38 +2165,6 @@ bool Engine::Impl::rayTracingAvailable() const{
     return rayTracingAvailable_;
 }
 
-bool Engine::Impl::deviceExtensionAvailable(const char* name) const{
-    uint32_t extensionCount = 0;
-
-    if(vkEnumerateDeviceExtensionProperties(
-           physicalDevice_,
-           nullptr,
-           &extensionCount,
-           nullptr
-       ) != VK_SUCCESS){
-        return false;
-    }
-
-    std::vector<VkExtensionProperties> extensions(extensionCount);
-
-    if(vkEnumerateDeviceExtensionProperties(
-           physicalDevice_,
-           nullptr,
-           &extensionCount,
-           extensions.data()
-       ) != VK_SUCCESS){
-        return false;
-    }
-
-    for(const VkExtensionProperties& extension : extensions){
-        if(std::strcmp(extension.extensionName, name) == 0){
-            return true;
-        }
-    }
-
-    return false;
-}
-
 void Engine::Impl::initWindow(int width, int height, const std::string& title){
     glfwSetErrorCallback(glfwErrorCallback);
 
@@ -2454,13 +2421,16 @@ void Engine::Impl::createLogicalDevice(){
     if(!supportedFeatures.independentBlend){
         throw std::runtime_error("Device does not support independent blending, required by OIT");
     }
+    if(!supportedFeatures.shaderSampledImageArrayDynamicIndexing){
+        throw std::runtime_error(
+            "Device does not support dynamic indexing of sampled image arrays, "
+            "required by the mesh and ray-tracing shaders"
+        );
+    }
 
     VkPhysicalDeviceFeatures enabledFeatures{};
     enabledFeatures.independentBlend = VK_TRUE;
-
-    rayTracingAvailable_ =
-        deviceExtensionAvailable("VK_KHR_acceleration_structure") &&
-        deviceExtensionAvailable("VK_KHR_ray_tracing_pipeline");
+    enabledFeatures.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
 
     const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
@@ -6637,6 +6607,9 @@ void Engine::Impl::createRayTracingResources(){
         vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &computePipelineInfo, nullptr, &rtPipeline_),
         "vkCreateComputePipelines(RT)"
     );
+    // The built-in ray tracer is a compute shader, not VK_KHR_ray_tracing_pipeline.
+    // Device extensions for hardware ray tracing are unrelated to this path.
+    rayTracingAvailable_ = true;
     vkDestroyShaderModule(device_, computeShader, nullptr);
 
     rtShaderPipelines_.assign(shaders_.size(), VK_NULL_HANDLE);

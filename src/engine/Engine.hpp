@@ -89,6 +89,8 @@ class Engine {
         // their objects' shader; ray-traced views use the camera's optional
         // raytracingShader config (empty selects the built-in rt.comp).
         // Both raster and ray-tracing pipelines are created at engine startup.
+        // The built-in ray tracer is a software compute path (rt.comp); it does
+        // not depend on hardware ray-tracing extensions.
         bool rayTracingAvailable() const;
 
         bool shouldClose() const;

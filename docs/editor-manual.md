@@ -418,6 +418,12 @@ Ray-tracing settings are per camera:
 - If the config file or the compute `.spv` is missing, validation reports a
   warning and the engine falls back to the built-in ray-tracing shader.
 
+The built-in ray tracer is a software compute path (`rt.comp`); it does not use
+`VK_KHR_ray_tracing_pipeline` or hardware RT cores. It therefore runs on any
+Vulkan-capable GPU, including NVIDIA GPUs, but does not receive RTX hardware
+acceleration. The engine requires the device feature
+`shaderSampledImageArrayDynamicIndexing` for its mesh and ray-tracing shaders.
+
 The editor edits shader references; it does not compile GLSL. Shader files must
 already exist as compiled SPIR-V under `Assets/Shaders/`.
 
