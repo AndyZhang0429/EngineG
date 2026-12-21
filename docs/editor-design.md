@@ -9,16 +9,20 @@
 
 编辑器仍是**代码生成型**，工程由三块组成：
 
-```text
-Objects/                 # 真源：engine.json（引擎状态）+ <id>.json（物体）
-data.json                # 工程属性：name / target；window 为默认窗口设置
-Assets/                  # 运行期资产：Images / Models / Shaders / ...
-Scripts/                 # behavior 源码（编译期用，不拷到运行期）
-        │  编辑器编辑
-        ▼
-Generated/               # Classes/<Class>.cpp + EngineState.cpp + main.cpp
-        ▼  SDK（engineg.dll）编译
-Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
+```mermaid
+flowchart TB
+    objects["Objects/<br/>engine.json（引擎状态）+ &lt;id&gt;.json（物体）"]
+    data["data.json<br/>工程属性：name / target；window 为默认窗口设置"]
+    scripts["Scripts/<br/>behavior 源码（编译期用，不拷到运行期）"]
+    assets["Assets/<br/>运行期资产：Images / Models / Shaders / …"]
+    edit(["编辑器编辑"])
+
+    objects --> edit
+    data --> edit
+    scripts --> edit
+    edit --> generated["Generated/<br/>Classes/&lt;Class&gt;.cpp + EngineState.cpp + main.cpp"]
+    generated -->|"SDK（engineg.dll）编译"| bin["Bin/<br/>Demo.exe + engineg.dll + 运行期 DLL"]
+    assets -.->|"运行期使用"| bin
 ```
 
 - 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，工程属性（name/target）与默认窗口设置（window）在根 `data.json`；
@@ -80,15 +84,16 @@ Bin/                     # Demo.exe + engineg.dll + 运行期 DLL
 
 ### 4.1 模块
 
-```text
-engineg_editor (ImGui)
-├─ Editor.cpp / Editor.hpp / EditorShared.hpp   主循环、工程生命周期、共享工具
-├─ panels/                Objects / Inspector / Project / Scene / Game / 2D Layout / Modals
-├─ build/                 BuildJob（异步共享状态）、EditorBuild（后台构建、CMake、构建弹窗）
-├─ runtime/               EditorRuntime（运行时模块生命周期）
-├─ preview/               PreviewWorld、GamePreviewWorld、EditorPreview（视图切换与编辑器相机）
-├─ project/               Objects/ 读写与校验
-└─ codegen/               CodeGenerator 生成器 + EditorCodegen（编辑器增量生成服务）
+```mermaid
+flowchart TB
+    editor["engineg_editor (ImGui)"]
+    editor --> core["Editor.cpp / Editor.hpp / EditorShared.hpp<br/>主循环、工程生命周期、共享工具"]
+    editor --> panels["panels/<br/>Objects / Inspector / Project / Scene / Game / 2D Layout / Modals"]
+    editor --> build["build/<br/>BuildJob（异步共享状态）、EditorBuild（后台构建、CMake、构建弹窗）"]
+    editor --> runtime["runtime/<br/>EditorRuntime（运行时模块生命周期）"]
+    editor --> preview["preview/<br/>PreviewWorld、GamePreviewWorld、EditorPreview（视图切换与编辑器相机）"]
+    editor --> project["project/<br/>Objects/ 读写与校验"]
+    editor --> codegen["codegen/<br/>CodeGenerator 生成器 + EditorCodegen（编辑器增量生成服务）"]
 ```
 
 完整源码结构见[开发计划 §1](plan.md)。

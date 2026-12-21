@@ -65,26 +65,31 @@
 
 ## 3. 总体架构
 
-```text
-模型文件 ──Assimp / EGM──▶ Mesh
-                          ├─ vertices / faces / materials / textures（现有）
-                          ├─ skeleton（骨骼数组、逆绑定、restBone）
-                          ├─ influences（每顶点骨骼索引 + 权重）
-                          └─ clips（动画片段）
+```mermaid
+flowchart TB
+    model["模型文件"] -->|"Assimp / EGM"| mesh["Mesh"]
+    mesh --> core["vertices / faces / materials / textures（现有）"]
+    mesh --> skeleton["skeleton（骨骼数组、逆绑定、restBone）"]
+    mesh --> influences["influences（每顶点骨骼索引 + 权重）"]
+    mesh --> clips["clips（动画片段）"]
 
-逻辑线程：Engine::update(dt)（sceneMutex_ 内）
-  behavior.onUpdate(dt)
-        │  脚本可改 clip / speed / loop / autoplay，或调用 play/pause/stop/seek
-        ▼
-  stepAnimator(object, dt)
-        ├─ 解析 clip、推进时间、处理循环/播完/播放命令
-        ├─ 采样 local TRS → 按拓扑序求 world → palette = world * inverseBind
-        └─ 保存 palette 快照供渲染读取
+    subgraph logic["逻辑线程：Engine::update(dt)（sceneMutex_ 内）"]
+        direction TB
+        behavior["behavior.onUpdate(dt)<br/>脚本可改 clip / speed / loop / autoplay，<br/>或调用 play/pause/stop/seek"]
+        step["stepAnimator(object, dt)<br/>解析 clip、推进时间、处理循环/播完/播放命令<br/>采样 local TRS → 按拓扑序求 world → palette = world * inverseBind<br/>保存 palette 快照供渲染读取"]
+        behavior --> step
+    end
 
-渲染线程：Engine::render()（sceneMutex_ 内收集，锁外上传/提交）
-  收集 RenderItem（锁内把 palette 快照复制进 RenderItem）
-        ├─ 光栅化：写每帧 palette SSBO → 蒙皮管线/默认 OIT 蒙皮管线
-        └─ 光线追踪：buildRayTracingScene 内用 palette 做 CPU 蒙皮 → RtTriangle
+    subgraph render["渲染线程：Engine::render()（sceneMutex_ 内收集，锁外上传/提交）"]
+        direction TB
+        collect["收集 RenderItem<br/>锁内把 palette 快照复制进 RenderItem"]
+        raster["光栅化：写每帧 palette SSBO<br/>→ 蒙皮管线/默认 OIT 蒙皮管线"]
+        rayTrace["光线追踪：buildRayTracingScene 内<br/>用 palette 做 CPU 蒙皮 → RtTriangle"]
+        collect --> raster
+        collect --> rayTrace
+    end
+
+    step -->|"palette 快照"| collect
 ```
 
 核心不变量：

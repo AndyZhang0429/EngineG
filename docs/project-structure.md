@@ -352,8 +352,10 @@ engineg_add_project(Demo)
 
 发布版可在本机缺少 CMake、MinGW(gcc)、glslc 时自动获取；当前开发版不做。来源选择按地区回退：
 
-```text
-本地区镜像  →  fastgit.cc 类代理  →  GitHub 官方
+```mermaid
+flowchart LR
+    mirror["本地区镜像"] --> proxy["fastgit.cc 类代理"]
+    proxy --> github["GitHub 官方"]
 ```
 
 - 每个工具维护一份版本清单（版本号、校验和/签名、支持的区域与候选 URL）；

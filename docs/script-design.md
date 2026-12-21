@@ -36,28 +36,25 @@
 
 由 Engine 拥有 start/stop，生成类只负责注册：
 
-```text
-物体构造（EngineState 构造）
-  每个物体：构造 → setOwner(this) → registerBehavior(...)        （不调 onInit/onStart）
-  EngineState 构造函数体：挂 const_children、绑定 pipes
-Engine 构造
-  3D：attachBehaviorsRecursive → initBehaviorsRecursive（每个物体 onInit）
-  2D：attach2DRecursive       → init2DRecursive（每个物体 onInit）
-  Impl：创建窗口/Vulkan
-  3D：startBehaviorsRecursive → onStart
-  2D：start2DRecursive       → onStart   （首帧前）
-每帧（先序 + 后序）
-  逻辑线程：update(dt)
-    3D DFS：object->onUpdate → stepAnimator(object，仅 AnimatorProp) → 子物体 → object->onReversedUpdate
-    2D DFS：object->onUpdate → 子物体 → object->onReversedUpdate
-    先 3D 根，再 2D 根
-  渲染线程：render() 持锁
-    DFS：object->onRender → 子物体 → object->onReversedRender
-    先 3D 根，再 2D 根
-Engine 析构
-  3D/2D：destroyBehaviorsRecursive（onDestroy，engine 仍有效）→ detach
-EngineState 析构
-  生成类析构函数 destroyBehaviors()（幂等，不重复回调）
+```mermaid
+sequenceDiagram
+    participant State as EngineState（生成类）
+    participant Engine as Engine
+    participant Behaviors as 3D/2D 行为
+    participant Logic as 逻辑线程
+    participant Render as 渲染线程
+
+    Note over State: EngineState 构造<br/>每个物体：构造 → setOwner(this) → registerBehavior(...)（不调 onInit/onStart）<br/>EngineState 构造函数体：挂 const_children、绑定 pipes
+    Engine->>Behaviors: Engine 构造：attachBehaviorsRecursive（3D）/ attach2DRecursive（2D）
+    Engine->>Behaviors: initBehaviorsRecursive（3D）/ init2DRecursive（2D）：每个物体 onInit
+    Engine->>Engine: Impl：创建窗口/Vulkan
+    Engine->>Behaviors: startBehaviorsRecursive（3D）/ start2DRecursive（2D）：onStart（首帧前）
+    loop 每帧（先序 + 后序）
+        Logic->>Behaviors: update(dt)：先 3D 根，再 2D 根<br/>3D DFS：object->onUpdate → stepAnimator(object，仅 AnimatorProp) → 子物体 → object->onReversedUpdate<br/>2D DFS：object->onUpdate → 子物体 → object->onReversedUpdate
+        Render->>Behaviors: render() 持锁：先 3D 根，再 2D 根<br/>DFS：object->onRender → 子物体 → object->onReversedRender
+    end
+    Engine->>Behaviors: Engine 析构：destroyBehaviorsRecursive（3D/2D）（onDestroy，engine 仍有效）→ detach
+    Note over State: EngineState 析构<br/>生成类析构函数 destroyBehaviors()（幂等，不重复回调）
 ```
 
 要点：
