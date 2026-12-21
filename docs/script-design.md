@@ -211,7 +211,7 @@ Table::~Table() {
 | 阶段 | 位置 |
 | --- | --- |
 | 仓库根 `scripts/` | Python 工具（`generate_table_scene.py`），不参与 C++ include |
-| 编辑器前（现在） | `src/test/scripts/`；`test` 目标把该目录加入 include，并把 `.cpp` 加入源列表 |
+| 编辑器前（现在） | `src/test/scripts/`；`engineg_samples` 目标把该目录加入 include，并把 `.cpp` 加入源列表 |
 | 编辑器阶段 | `<Project>/Scripts/`（固定；与 `Objects/`、`Generated/`、`Assets/` 同级的工程根目录；编译期源码，不进运行期资产/拷贝） |
 
 生成代码按物体 `behavior` 路径写 `#include "<path>.hpp"`（例 `#include "Scripts/CameraOrbit.hpp"`），工程根作为 include 根。

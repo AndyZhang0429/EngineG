@@ -104,7 +104,7 @@ ImGui::DockBuilderDockWindow(uiTitle("engineg.panel.scene.title").c_str(), node)
 1. 在 `src/editor/` 对应模块里用 `Strings::getString("engineg.<模块>.<名称>")`（或 `Strings::format`）替换硬编码；
 2. 在 `assets/json/strings_en.json` 与 `assets/json/strings_zh_cn.json` 的 `strings` 中各加一条，键名相同；
 3. 带占位符时保持两种语言的占位符一致；
-4. 构建 `engineg_editor` 与 `editor_data_tests` 并运行测试。
+4. 以 `-DENGINEG_BUILD_TESTS=ON` 配置构建（默认关闭），构建 `engineg_editor` 与 `editor_data_tests`，并运行 `ctest --test-dir build --output-on-failure`。
 
 ## 新增一种语言
 

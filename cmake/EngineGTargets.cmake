@@ -92,11 +92,16 @@ function(engineg_add_editor_data)
     apply_warnings(engineg_editor_data)
 endfunction()
 
-# Sample application, demos and tests.
-function(engineg_add_test_targets)
-    engineg_add_executable(test
+# Optional windowed sample/demo executable (off by default).
+function(engineg_add_sample_targets)
+    if(NOT ENGINEG_BUILD_SAMPLES)
+        return()
+    endif()
+
+    engineg_add_executable(engineg_samples
         SOURCES
             "${PROJECT_SOURCE_DIR}/src/test/main.cpp"
+            "${PROJECT_SOURCE_DIR}/src/test/scripts/ArmSwingBehavior.cpp"
             "${PROJECT_SOURCE_DIR}/src/test/scripts/CameraOrbit.cpp"
             "${PROJECT_SOURCE_DIR}/src/test/scripts/CameraInitScript.cpp"
             "${PROJECT_SOURCE_DIR}/src/test/scripts/PointLightInitScript.cpp"
@@ -112,24 +117,34 @@ function(engineg_add_test_targets)
         LINK engineg glm::glm Threads::Threads
         SHADERS
     )
+endfunction()
 
-    engineg_add_executable(animation_demo
-        SOURCES
-            "${PROJECT_SOURCE_DIR}/src/test/animation_demo.cpp"
-            "${PROJECT_SOURCE_DIR}/src/test/scripts/ArmSwingBehavior.cpp"
-        INCLUDES "${PROJECT_SOURCE_DIR}/src/test/scripts"
-        LINK engineg glm::glm Threads::Threads
-        SHADERS
-    )
+# Headless tests, registered with CTest. They stay separate executables
+# because editor_data_tests intentionally links engineg_editor_data without
+# pulling in the engine, Vulkan, GLFW, or ImGui dependencies.
+function(engineg_add_test_targets)
+    if(NOT ENGINEG_BUILD_TESTS)
+        return()
+    endif()
 
     engineg_add_executable(animation_tests
         SOURCES "${PROJECT_SOURCE_DIR}/src/test/animation_tests.cpp"
         LINK engineg glm::glm Threads::Threads
+    )
+    add_test(
+        NAME animation_tests
+        COMMAND animation_tests
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     )
 
     engineg_add_executable(editor_data_tests
         SOURCES "${PROJECT_SOURCE_DIR}/src/test/editor_data_tests.cpp"
         LINK engineg_editor_data
         DEFINES ENGINEG_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    )
+    add_test(
+        NAME editor_data_tests
+        COMMAND editor_data_tests
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     )
 endfunction()

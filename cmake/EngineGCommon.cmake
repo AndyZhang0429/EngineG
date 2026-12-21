@@ -5,6 +5,8 @@ include_guard(GLOBAL)
 # The editor uses DockSpace, which lives in Dear ImGui's docking branch.
 set(IMGUI_DOCKING ON CACHE BOOL "Use the ImGui docking branch" FORCE)
 option(ENGINEG_BUILD_EDITOR "Build the EngineG editor (uses the imgui package)" ON)
+option(ENGINEG_BUILD_SAMPLES "Build EngineG sample/demo executables" OFF)
+option(ENGINEG_BUILD_TESTS "Build EngineG test executables and register them with CTest" OFF)
 
 # Apply the project-wide compiler and output-directory settings.
 # Call once, after project().

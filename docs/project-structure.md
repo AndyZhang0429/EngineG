@@ -304,7 +304,7 @@ SDK **不打包 CMake、MinGW(gcc)、glslc**；它们由本机安装并在编辑
 - 生成类通过 DLL 继承引擎类并做 `dynamic_cast`/RTTI，因此**编译器和运行库必须与 engineg.dll 一致**；SDK 记录 `toolchain.json`（MinGW-w64 版本、C++17、运行库策略），编辑器校验/选择同一工具链；不一致时拒绝构建并提示；
 - 运行库统一（动态 libstdc++/libgcc，DLL 随 SDK 分发，或全部静态且由同一工具链构建）；不允许引擎 DLL 与工程混用不同运行库；
 - SDK 的 `EngineGConfig.cmake` 提供 `EngineG::engineg` 与辅助函数 `engineg_add_project(target)`；`EngineG::engineg` 是带 include 路径的接口目标，**直接把 `sdk/bin/engineg.dll` 作为 MinGW 链接输入**（不依赖导入库）；该 profile 固定为 MinGW，若未来支持 MSVC 再单独提供 `.lib` 导入库；
-- 编辑器自身也用同一 `engineg.dll`；`src/test` 等仓库目标已链接共享库。`animation_demo`/`animation_tests` 仅用于引擎侧动画验证；
+- 编辑器自身也用同一 `engineg.dll`；`src/test` 等仓库目标已链接共享库。可选示例目标 `engineg_samples`（`-DENGINEG_BUILD_SAMPLES=ON` 时构建，`animation <model> [clip]` 为动画演示模式）与测试目标 `animation_tests`（`-DENGINEG_BUILD_TESTS=ON` 时构建，默认关闭）用于引擎侧动画验证；
 
 ### 5.2 SDK 的 CMake 包
 
@@ -421,7 +421,7 @@ engineg_add_project(Demo)
 ## 8. 当前仓库与迁移
 
 - 引擎库已 `add_library(engineg SHARED ...)`（`engineg.dll`）；仍需 `ENGINEG_API`、install/export、SDK 打包；
-- 骨骼动画已加入：`src/engine/objects/properties/Skeleton.hpp`、`AnimatorProp.hpp/.cpp`、`src/engine/animation/AnimationRuntime.hpp/.cpp`，`Mesh` 增加骨骼/影响/clip/revision；`animation_demo`/`animation_tests` 仅作为引擎侧样例与测试；
+- 骨骼动画已加入：`src/engine/objects/properties/Skeleton.hpp`、`AnimatorProp.hpp/.cpp`、`src/engine/animation/AnimationRuntime.hpp/.cpp`，`Mesh` 增加骨骼/影响/clip/revision；`engineg_samples animation`/`animation_tests` 仅作为引擎侧样例与测试；
 - 引擎已实现 `window()/root2D()/renderContext()/setUiOverlay()` 并接入编辑器 ImGui 覆盖层；`reloadSceneAssets()/setSceneRoots()/setPreviewCamera()/setPaused()` 已用于 Scene/Game 预览；`setAssetRoot` 待 SDK 阶段补上；
 - 新增 `src/codegen`（读 `Objects/`，写 `Generated/`）和 `src/editor`；
 - `src/test` 继续作为编辑器前样例，脚本位置不变（`src/test/scripts`）；其中 `ArmSwingBehavior` 演示通过 behavior `onInit` 生成 clip 并交给 `AnimatorProp`；

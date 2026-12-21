@@ -1,5 +1,10 @@
+// Optional windowed sample/demo executable (ENGINEG_BUILD_SAMPLES=ON).
+//   engineg_samples                         built-in 3D/2D sample scene
+//   engineg_samples sample | test           same sample scene
+//   engineg_samples animation <model> [clip] skeletal animation demo
 #include <engine/Engine.hpp>
 
+#include "objects/AnimationRoot.hpp"
 #include "objects/TestRoot.hpp"
 #include "objects/TestRoot2D.hpp"
 
@@ -10,11 +15,8 @@
 #include <cstdlib>
 #include <exception>
 #include <functional>
+#include <string>
 #include <thread>
-
-#include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
 
 void logicFrameLoop(Engine& engine){
     constexpr double fixedDelta = 1.0 / 60.0;
@@ -55,21 +57,69 @@ void renderFrameLoop(Engine& engine){
     }
 }
 
-int main(){
+void runEngine(Engine& engine){
+    std::thread renderThread(renderFrameLoop, std::ref(engine));
+    logicFrameLoop(engine);
+    renderThread.join();
+}
+
+void printUsage(const char* executable){
+    std::fprintf(
+        stderr,
+        "usage: %s [sample | test | animation <model> [clip]]\n"
+        "  (no arguments)             run the built-in 3D/2D sample scene\n"
+        "  sample | test              run the built-in 3D/2D sample scene\n"
+        "  animation <model> [clip]   run the skeletal animation demo\n",
+        executable != nullptr ? executable : "engineg_samples"
+    );
+}
+
+int runSample(){
+    TestRoot root;
+    TestRoot2D root2D;
+    root.camera.pipe = &root2D.cameraPipe;
+
+    Engine engine(&root, &root2D, 1280, 720, "EngineG - Samples");
+    runEngine(engine);
+    return EXIT_SUCCESS;
+}
+
+int runAnimation(const std::string& modelPath, const std::string& clip){
+    AnimationRoot root(modelPath, clip);
+    Engine engine(&root, 1280, 720, "EngineG - Animation Demo");
+    runEngine(engine);
+    return EXIT_SUCCESS;
+}
+
+int main(int argc, char** argv){
     try{
-        TestRoot root;
-        TestRoot2D root2D;
-        root.camera.pipe = &root2D.cameraPipe;
+        if(argc == 1){
+            return runSample();
+        }
 
-        Engine engine(&root, &root2D, 1280, 720, "EngineG - Test");
+        const std::string mode = argv[1];
+        if(mode == "sample" || mode == "test"){
+            if(argc != 2){
+                printUsage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            return runSample();
+        }
+        if(mode == "animation"){
+            if(argc < 3 || argc > 4){
+                printUsage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            return runAnimation(
+                argv[2],
+                argc >= 4 ? argv[3] : std::string{}
+            );
+        }
 
-        std::thread renderThread(renderFrameLoop, std::ref(engine));
-        logicFrameLoop(engine);
-        renderThread.join();
+        printUsage(argv[0]);
+        return EXIT_FAILURE;
     }catch(const std::exception& exception){
-        std::fprintf(stderr, "test: %s\n", exception.what());
+        std::fprintf(stderr, "engineg_samples: %s\n", exception.what());
         return EXIT_FAILURE;
     }
-
-    return EXIT_SUCCESS;
 }
