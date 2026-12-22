@@ -1,6 +1,6 @@
 # EngineG Project Structure Design
 
-> Language: English · [简体中文](../../zh-CN/design/project-structure.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/project-structure.md)
 > Status: v4 draft (updated 2026-12-22). Supersedes v3.
 > Related: [Project Properties and Engine Composition](project-properties.md) ·
 > [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) ·

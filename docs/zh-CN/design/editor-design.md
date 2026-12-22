@@ -1,6 +1,6 @@
 # EngineG 编辑器设计
 
-> 语言：简体中文 · [English](../../en-US/design/editor-design.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/editor-design.md)
 > 状态：v4 草案（2026-12-22 更新）。v4 取代 v3。
 > 相关文档：[开发计划](plan.md) · [项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
 > 使用手册：[编辑器用户手册](../help/use/editor-manual.md)

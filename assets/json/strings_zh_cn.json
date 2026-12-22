@@ -3,7 +3,7 @@
   "version": 1,
   "language": "zh-CN",
   "strings": {
-    "engineg.language.english": "English",
+    "engineg.language.english": "English (United States)",
     "engineg.language.chinese": "简体中文",
     "engineg.editor.window_title": "EngineG 编辑器",
     "engineg.editor.window_title_project": "EngineG 编辑器 - {0}",

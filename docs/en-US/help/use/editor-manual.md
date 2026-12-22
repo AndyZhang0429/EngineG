@@ -1,6 +1,6 @@
 # EngineG Editor User Manual
 
-> Language: English · [简体中文](../../../zh-CN/help/use/editor-manual.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/help/use/editor-manual.md)
 > Updated: 2026-12-22
 > Applies to the current development build of EngineG Editor.
 

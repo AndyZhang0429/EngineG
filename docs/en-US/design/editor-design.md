@@ -1,6 +1,6 @@
 # EngineG Editor Design
 
-> Language: English · [简体中文](../../zh-CN/design/editor-design.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/editor-design.md)
 > Status: v4 draft (updated 2026-12-22). v4 supersedes v3.
 > Related: [Development Plan](plan.md) · [Project Properties and Engine Composition](project-properties.md) · [Project Structure Design](project-structure.md) · [Code Generation Specification](codegen-spec.md) · [Script Design](script-design.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md) · [Audio System Design](audio-design.md)
 > Manual: [Editor User Manual](../help/use/editor-manual.md)

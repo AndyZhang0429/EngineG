@@ -1,6 +1,6 @@
 # EngineG Script Design
 
-> Language: English · [简体中文](../../zh-CN/design/script-design.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/script-design.md)
 > Status: v3 (updated 2026-12-22). Supersedes v2.
 > Related: [Editor Design](editor-design.md) ·
 > [Code Generation Specification](codegen-spec.md) ·

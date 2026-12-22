@@ -1,6 +1,6 @@
 # EngineG Editor Localization (Strings)
 
-> Language: English · [简体中文](../../zh-CN/design/editor-localization.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/editor-localization.md)
 > Status: Implemented (updated 2026-12-22)
 > Related: [Editor Design](editor-design.md) · [Editor User Manual](../help/use/editor-manual.md)
 
@@ -14,7 +14,7 @@ namespace.
 
 | File | Language | `language` code |
 | --- | --- | --- |
-| `assets/json/strings_en.json` | English | `en` |
+| `assets/json/strings_en_US.json` | English (United States) | `en-US` |
 | `assets/json/strings_zh_cn.json` | Simplified Chinese | `zh-CN` |
 
 Both files are UTF-8 (no BOM):
@@ -23,7 +23,7 @@ Both files are UTF-8 (no BOM):
 {
   "format": "engineg.strings",
   "version": 1,
-  "language": "en",
+  "language": "en-US",
   "strings": {
     "engineg.preferences.title": "Preferences",
     "engineg.preferences.key_bindings.action.scene": "Scene",
@@ -37,7 +37,8 @@ Constraints:
 - `format` is fixed to `engineg.strings`, and `version` is currently `1`.
 - `strings` is a flat object mapping keys to UTF-8 text, **not nested**.
 - Both languages must have exactly the same key set. When a translation is
-  missing, `getString` falls back to English and then to the key itself.
+  missing, `getString` falls back to English (United States) and then to the
+  key itself.
 - Keys are lowercase and dot-separated, shaped as `engineg.<module>.<purpose>`,
   for example `engineg.preferences.key_bindings.action.scene` and
   `engineg.validation.camera.fov_range`.
@@ -70,15 +71,15 @@ std::string window =
 ```
 
 - `enum class Language { English, Chinese, SimplifiedChinese = Chinese }`;
-  `languageCode()` / `languageFromCode()` convert between `en`, `zh-CN`, and
-  common aliases (`zh_CN`, `zh-Hans-CN`, `en-US`, and so on).
+  `languageCode()` / `languageFromCode()` convert between `en-US`, `zh-CN`, and
+  common aliases (`zh_CN`, `zh-Hans-CN`, `en_US`, and so on).
 - `void setLanguage(Language language)` switches the current language and merges
   `uiLanguage` into `%APPDATA%/EngineG/editor.json` (preserving existing fields
   such as recent projects and key bindings). `setLanguage(language, false)`
   switches only in memory, for tests or temporary switches.
 - `std::string getString(std::string key)` returns the UTF-8 text in the current
-  language; when the key is missing it falls back to English and then to the key
-  itself.
+  language; when the key is missing it falls back to English (United States) and
+  then to the key itself.
 - `std::string format(...)` / `formatString(key, {...})` replace `{0}`, `{1}`,
   ... placeholders; `{{` / `}}` represent literal braces.
 - The first call to `getString()` / `getLanguage()` initializes automatically;
@@ -88,13 +89,13 @@ std::string window =
 ## Default language and persistence
 
 1. At startup, read `uiLanguage` from `%APPDATA%/EngineG/editor.json` (also
-   accepting `language`); use English when the file is missing, the field is
-   absent, or the value is unrecognized.
+   accepting `language`); use English (United States) when the file is missing,
+   the field is absent, or the value is unrecognized.
 2. The **Preferences → Language** drop-down calls `Strings::setLanguage()`, and
    `saveEditorState()` then saves the editor state; the `uiLanguage` written by
    `saveEditorState()` matches the current `Strings` language.
-3. `uiLanguage` is `en` or `zh-CN`; other fields in `editor.json` are preserved
-   when writing.
+3. `uiLanguage` is `en-US` or `zh-CN`; other fields in `editor.json` are
+   preserved when writing.
 
 `Strings` directory lookup order:
 
@@ -129,14 +130,14 @@ The default ImGui font contains Latin glyphs only. `configureEditorFonts()` in
 - Linux: common paths for Noto Sans CJK, WenQuanYi Micro Hei, and similar fonts;
 - Set `ENGINEG_CJK_FONT` to specify a font file.
 
-Fonts are merged at startup, so switching between Chinese and English at runtime
-does not rebuild the font atlas.
+Fonts are merged at startup, so switching between Chinese and English (United
+States) at runtime does not rebuild the font atlas.
 
 ## Adding a string
 
 1. Replace the hard-coded text in the relevant module under `src/editor/` with
    `Strings::getString("engineg.<module>.<name>")` (or `Strings::format`).
-2. Add one entry to `strings` in both `assets/json/strings_en.json` and
+2. Add one entry to `strings` in both `assets/json/strings_en_US.json` and
    `assets/json/strings_zh_cn.json`, using the same key.
 3. Keep placeholders identical in both languages when placeholders are present.
 4. Configure and build with `-DENGINEG_BUILD_TESTS=ON` (off by default), build
@@ -148,7 +149,7 @@ does not rebuild the font atlas.
 1. Add a value to `Strings::Language` and register its code in `languageCode()`
    / `tryLanguageFromCode()` / `languages()`.
 2. Add `strings_<code>.json` under `assets/json/`, copy every key from
-   `strings_en.json`, and translate the values.
+   `strings_en_US.json`, and translate the values.
 3. Add the display name to `languageNameKey()` in `PreferencesPanel.cpp` and to
    the JSON language-name keys (`engineg.language.*`).
 4. If the language needs extra glyphs, add a font source in

@@ -1,6 +1,6 @@
 # EngineG Development Plan
 
-> Language: English · [简体中文](../../zh-CN/design/plan.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/plan.md)
 > Updated: 2026-12-22
 > Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](editor-design.md) ·
 > [Project Structure Design](project-structure.md) · [Code Generation Specification](codegen-spec.md) ·

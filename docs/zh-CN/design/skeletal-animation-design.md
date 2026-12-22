@@ -1,6 +1,6 @@
 # EngineG 骨骼动画系统设计（引擎侧）
 
-> 语言：简体中文 · [English](../../en-US/design/skeletal-animation-design.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/skeletal-animation-design.md)
 > 状态：设计草案（v1；2026-12-22 更新）
 > 相关文档：[项目结构设计](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [编辑器设计](editor-design.md)
 > 范围：引擎侧的骨骼、蒙皮、内嵌动画片段与 `AnimatorProp`；光栅化与光线追踪两条渲染路径。

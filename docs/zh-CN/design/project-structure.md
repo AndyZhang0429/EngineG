@@ -1,6 +1,6 @@
 # EngineG 项目结构设计
 
-> 语言：简体中文 · [English](../../en-US/design/project-structure.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/project-structure.md)
 > 状态：v4 草案（2026-12-22 更新）。取代 v3。
 > 相关文档：[项目属性与引擎组成](project-properties.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
 > 本版变化：**没有 scene 概念**；物体与引擎状态存 `Objects/`；`Generated/` 生成代码；`Scripts/` 放脚本（独立于运行期 `Assets/`）；编辑器自带 `engineg.dll` SDK；项目 zip 导出/导入工作流为规划内容，尚未实现；接入已实现的骨骼/蒙皮/动画系统（`AnimatorProp`、`skinVertex`、`onInit`）。

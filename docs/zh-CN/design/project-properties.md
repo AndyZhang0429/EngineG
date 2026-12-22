@@ -1,6 +1,6 @@
 # EngineG 项目属性与引擎组成
 
-> 语言：简体中文 · [English](../../en-US/design/project-properties.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/project-properties.md)
 > 状态：规划草案（2026-12-22 更新）
 > 相关文档：[项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [音频系统设计](audio-design.md) · [开发计划](plan.md)
 > 实现现状：本文定义目标设计；当前 C++ 实现仍使用 `data.json` v1 与旧的 `Engine` 构造方式，将按本规划分阶段接入。

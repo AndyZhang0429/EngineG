@@ -1,6 +1,6 @@
 # EngineG 开发计划
 
-> 语言：简体中文 · [English](../../en-US/design/plan.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/plan.md)
 > 更新：2026-12-22
 > 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](editor-design.md) · [项目结构设计](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md) · [项目属性与引擎组成](project-properties.md)
 

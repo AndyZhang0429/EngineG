@@ -1,6 +1,6 @@
 # EngineG 音频系统设计
 
-> 语言：简体中文 · [English](../../en-US/design/audio-design.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/audio-design.md)
 > 状态：设计草案（2026-12-22 更新，声音后端采用 OpenAL Soft）
 > 相关文档：[开发计划](plan.md) · [项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md)
 > 范围：3D 发声体（`audioEmitter`）、2D 声源（`audioSource2D`）、录音器（`recorder`）、物体声学性质、多普勒效应、音频管线与声学射线追踪。

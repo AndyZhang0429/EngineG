@@ -1,6 +1,6 @@
 # EngineG 编辑器用户手册
 
-> 语言：简体中文 · [English](../../../en-US/help/use/editor-manual.md)
+> 语言：简体中文 · [English (United States)](../../../en-US/help/use/editor-manual.md)
 > 更新：2026-12-22
 > 适用于 EngineG 编辑器当前开发构建版本。
 

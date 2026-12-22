@@ -1,6 +1,6 @@
 # EngineG Documentation
 
-The English documentation is kept in sync with the
+The English (United States) documentation is kept in sync with the
 [Simplified Chinese documentation](../zh-CN/README.md). Both language sets use
 the same directory layout, file names, and section structure.
 
@@ -24,8 +24,9 @@ the same directory layout, file names, and section structure.
 ## Conventions
 
 - Design documents live in `design/`; user documentation lives in `help/use/`.
-- Every document has a Simplified Chinese and an English version with the same
-  base file name. The language is identified by the `en-US/` or `zh-CN/` folder.
+- Every document has a Simplified Chinese and an English (United States) version
+  with the same base file name. The language is identified by the `en-US/` or
+  `zh-CN/` folder.
 - Links point to documents in the same language. Each document has a language
   switch in its header.
 - All files are Markdown in UTF-8 without BOM.

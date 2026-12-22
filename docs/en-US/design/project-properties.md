@@ -1,6 +1,6 @@
 # EngineG Project Properties and Engine Composition
 
-> Language: English · [简体中文](../../zh-CN/design/project-properties.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/project-properties.md)
 > Status: Planning draft (updated 2026-12-22)
 > Related: [Project Structure Design](project-structure.md) ·
 > [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) ·

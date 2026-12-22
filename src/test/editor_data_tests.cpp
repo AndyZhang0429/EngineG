@@ -1178,7 +1178,7 @@ void testStrings(){
     const fs::path catalogDirectory =
         fs::path(ENGINEG_SOURCE_DIR) / "assets" / "json";
     const nlohmann::json english = nlohmann::json::parse(
-        readText(catalogDirectory / "strings_en.json")
+        readText(catalogDirectory / "strings_en_US.json")
     );
     const nlohmann::json chinese = nlohmann::json::parse(
         readText(catalogDirectory / "strings_zh_cn.json")
@@ -1223,10 +1223,16 @@ void testStrings(){
     CHECK(parsed == Strings::Language::Chinese);
     CHECK(Strings::tryLanguageFromCode("en-US", parsed));
     CHECK(parsed == Strings::Language::English);
+    CHECK(Strings::tryLanguageFromCode("en_US", parsed));
+    CHECK(parsed == Strings::Language::English);
     CHECK(!Strings::tryLanguageFromCode("fr", parsed));
     CHECK(
         std::string(Strings::languageCode(Strings::Language::Chinese)) ==
         "zh-CN"
+    );
+    CHECK(
+        std::string(Strings::languageCode(Strings::Language::English)) ==
+        "en-US"
     );
 
     Strings::setLanguage(Strings::Language::English, false);
@@ -1238,7 +1244,8 @@ void testStrings(){
 
     Strings::setLanguage(Strings::Language::Chinese, false);
     CHECK(Strings::getString("engineg.preferences.title") == "首选项");
-    CHECK(Strings::getString("engineg.language.english") == "English");
+    CHECK(Strings::getString("engineg.language.english") ==
+          "English (United States)");
     CHECK(Strings::format("engineg.editor.window_title_project", "Demo") ==
           "EngineG 编辑器 - Demo");
     Strings::setLanguage(Strings::Language::English, false);

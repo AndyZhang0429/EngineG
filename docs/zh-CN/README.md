@@ -1,6 +1,6 @@
 # EngineG 文档
 
-简体中文文档与 [English documentation](../en-US/README.md) 保持同步。两套文档使用相同的目录结构、文件名与章节结构。
+简体中文文档与 [English (United States) documentation](../en-US/README.md) 保持同步。两套文档使用相同的目录结构、文件名与章节结构。
 
 ## 设计文档
 

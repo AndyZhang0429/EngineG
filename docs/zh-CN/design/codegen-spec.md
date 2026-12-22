@@ -1,6 +1,6 @@
 # EngineG 代码生成规范
 
-> 语言：简体中文 · [English](../../en-US/design/codegen-spec.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/codegen-spec.md)
 > 状态：v4 草案（2026-12-22 更新）。v4 取代 v3。
 > 相关文档：[项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)
 > 范围：本版没有 scene 概念：输入是 `data.json` + `Objects/`（物体 + 引擎状态），输出是 `Generated/`（Classes + EngineState + main）；已对接 `AnimatorProp` 与 `onInit` 生命周期。

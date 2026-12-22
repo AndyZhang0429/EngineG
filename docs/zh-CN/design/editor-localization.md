@@ -1,6 +1,6 @@
 # EngineG 编辑器本地化（Strings）
 
-> 语言：简体中文 · [English](../../en-US/design/editor-localization.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/editor-localization.md)
 > 状态：已实现（2026-12-22 更新）
 > 相关文档：[编辑器设计](editor-design.md) · [编辑器用户手册](../help/use/editor-manual.md)
 
@@ -10,7 +10,7 @@
 
 | 文件 | 语言 | `language` 代码 |
 | --- | --- | --- |
-| `assets/json/strings_en.json` | English | `en` |
+| `assets/json/strings_en_US.json` | English (United States) | `en-US` |
 | `assets/json/strings_zh_cn.json` | 简体中文 | `zh-CN` |
 
 每个文件均为 UTF-8（无 BOM）编码：
@@ -56,7 +56,7 @@ std::string window =
     Strings::format("engineg.editor.window_title_project", projectName);
 ```
 
-- `enum class Language { English, Chinese, SimplifiedChinese = Chinese }`；`languageCode()` / `languageFromCode()` 在 `en`、`zh-CN` 及常见别名（`zh_CN`、`zh-Hans-CN`、`en-US` 等）之间转换。
+- `enum class Language { English, Chinese, SimplifiedChinese = Chinese }`；`languageCode()` / `languageFromCode()` 在 `en-US`、`zh-CN` 及常见别名（`zh_CN`、`zh-Hans-CN`、`en_US` 等）之间转换。
 - `void setLanguage(Language language)`：切换当前语言并把 `uiLanguage` 合并写入 `%APPDATA%/EngineG/editor.json`（保留最近项目、快捷键等已有字段）。`setLanguage(language, false)` 只切换内存状态，供测试或临时切换使用。
 - `std::string getString(std::string key)`：返回当前语言的 UTF-8 文案；键不存在时回退英文，再回退键名。
 - `std::string format(...)` / `formatString(key, {...})`：替换 `{0}`、`{1}`……占位符；`{{` / `}}` 表示字面花括号。
@@ -64,9 +64,9 @@ std::string window =
 
 ## 默认语言与持久化
 
-1. 启动时读取 `%APPDATA%/EngineG/editor.json` 的 `uiLanguage`（兼容读取 `language`）；文件不存在、字段缺失或值无法识别时使用 English。
+1. 启动时读取 `%APPDATA%/EngineG/editor.json` 的 `uiLanguage`（兼容读取 `language`）；文件不存在、字段缺失或值无法识别时使用 English (United States)。
 2. **首选项 → 语言** 下拉框调用 `Strings::setLanguage()`，随后由 `saveEditorState()` 保存编辑器状态；`saveEditorState()` 写入的 `uiLanguage` 与 `Strings` 当前语言保持一致。
-3. `uiLanguage` 取值为 `en` 或 `zh-CN`，写回时保留 `editor.json` 中其它字段。
+3. `uiLanguage` 取值为 `en-US` 或 `zh-CN`，写回时保留 `editor.json` 中其它字段。
 
 `Strings` 的目录查找顺序：
 
@@ -99,14 +99,14 @@ ImGui::DockBuilderDockWindow(uiTitle("engineg.panel.scene.title").c_str(), node)
 ## 新增一条文案
 
 1. 在 `src/editor/` 对应模块里用 `Strings::getString("engineg.<module>.<name>")`（或 `Strings::format`）替换硬编码；
-2. 在 `assets/json/strings_en.json` 与 `assets/json/strings_zh_cn.json` 的 `strings` 中各加一条，键名相同；
+2. 在 `assets/json/strings_en_US.json` 与 `assets/json/strings_zh_cn.json` 的 `strings` 中各加一条，键名相同；
 3. 带占位符时保持两种语言的占位符一致；
 4. 以 `-DENGINEG_BUILD_TESTS=ON` 配置并构建（默认关闭），构建 `engineg_editor` 与 `editor_data_tests`，并运行 `ctest --test-dir build --output-on-failure`。
 
 ## 新增一种语言
 
 1. 在 `Strings::Language` 增加枚举值，并在 `languageCode()` / `tryLanguageFromCode()` / `languages()` 中登记代码；
-2. 在 `assets/json/` 增加 `strings_<code>.json`，复制 `strings_en.json` 的全部键并翻译；
+2. 在 `assets/json/` 增加 `strings_<code>.json`，复制 `strings_en_US.json` 的全部键并翻译；
 3. 在 `PreferencesPanel.cpp` 的 `languageNameKey()` 与 JSON 的语言名称键（`engineg.language.*`）中补充显示名；
 4. 如果该语言需要额外字形，在 `configureEditorFonts()` 中补充字体来源；
 5. 在 `src/test/editor_data_tests.cpp` 的 `testStrings()` 中增加断言。

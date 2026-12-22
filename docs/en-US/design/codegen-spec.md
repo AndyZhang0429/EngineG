@@ -1,6 +1,6 @@
 # EngineG Code Generation Specification
 
-> Language: English · [简体中文](../../zh-CN/design/codegen-spec.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/codegen-spec.md)
 > Status: v4 draft (updated 2026-12-22). v4 supersedes v3.
 > Related: [Project Properties and Engine Composition](project-properties.md) ·
 > [Project Structure Design](project-structure.md) ·

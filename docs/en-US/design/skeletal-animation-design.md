@@ -1,6 +1,6 @@
 # EngineG Skeletal Animation System Design (Engine Side)
 
-> Language: English · [简体中文](../../zh-CN/design/skeletal-animation-design.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/skeletal-animation-design.md)
 > Status: Design draft (v1; updated 2026-12-22)
 > Related: [Project Structure Design](project-structure.md) · [Code Generation Specification](codegen-spec.md) · [Script Design](script-design.md) · [Editor Design](editor-design.md)
 > Scope: Engine-side skeletons, skinning, embedded animation clips, and `AnimatorProp`; both the rasterization and ray tracing render paths.

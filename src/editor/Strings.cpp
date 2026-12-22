@@ -70,7 +70,7 @@ const char* catalogFileName(Language language){
             return "strings_zh_cn.json";
         case Language::English:
         default:
-            return "strings_en.json";
+            return "strings_en_US.json";
     }
 }
 
@@ -380,13 +380,13 @@ const char* languageCode(Language language){
             return "zh-CN";
         case Language::English:
         default:
-            return "en";
+            return "en-US";
     }
 }
 
 bool tryLanguageFromCode(std::string_view code, Language& language){
     const std::string compact = compactLanguageCode(code);
-    if(compact == "en" || compact == "enus" || compact == "engb" ||
+    if(compact == "enus" || compact == "engb" ||
        compact == "english"){
         language = Language::English;
         return true;

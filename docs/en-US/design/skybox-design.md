@@ -1,6 +1,6 @@
 # EngineG Skybox and Camera Background Design
 
-> Language: English · [简体中文](../../zh-CN/design/skybox-design.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/skybox-design.md)
 > Status: Implemented (v1, updated 2026-12-22; the actual implementation and
 > design trade-offs are in section 11).
 > Related: [Editor Design](editor-design.md) ·

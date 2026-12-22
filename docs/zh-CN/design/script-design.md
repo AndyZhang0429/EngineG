@@ -1,6 +1,6 @@
 # EngineG 脚本设计
 
-> 语言：简体中文 · [English](../../en-US/design/script-design.md)
+> 语言：简体中文 · [English (United States)](../../en-US/design/script-design.md)
 > 状态：v3（2026-12-22 更新）。取代 v2。
 > 相关文档：[编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [项目结构设计](project-structure.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)
 > 范围：本文是脚本系统的唯一真源。3D 与 2D 各有一套对偶类型，生命周期与挂载规则相同；项目没有 scene 概念；引擎动画通过 `AnimatorProp` 控制，行为新增 `onInit`。

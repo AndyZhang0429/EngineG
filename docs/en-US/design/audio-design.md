@@ -1,6 +1,6 @@
 # EngineG Audio System Design
 
-> Language: English · [简体中文](../../zh-CN/design/audio-design.md)
+> Language: English (United States) · [简体中文](../../zh-CN/design/audio-design.md)
 > Status: Design draft (updated 2026-12-22; audio backend: OpenAL Soft)
 > Related: [Development Plan](plan.md) · [Project Properties and Engine Composition](project-properties.md) · [Project Structure Design](project-structure.md) · [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) · [Script Design](script-design.md)
 > Scope: 3D emitters (`audioEmitter`), 2D sources (`audioSource2D`), recorders (`recorder`), per-object acoustic properties, the Doppler effect, the audio pipeline, and acoustic ray tracing.
