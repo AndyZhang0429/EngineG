@@ -1,10 +1,10 @@
 # EngineG Development Plan
 
-> Updated: 2026-12-19
+> Updated: 2026-12-22
 > Related: [Editor Manual](editor-manual.md) · [Editor Design](editor-design.md) ·
 > [Project Structure](project-structure.md) · [Code Generation Specification](codegen-spec.md) ·
 > [Script Design](script-design.md) · [Skeletal Animation Design](skeletal-animation-design.md) ·
-> [Audio System Design](audio-design.md)
+> [Audio System Design](audio-design.md) · [Project Properties and Engine Composition](project-properties.md)
 
 ## 1. Current stage
 
@@ -185,6 +185,7 @@ The editor now supports the complete authoring loop:
 
 | Priority | Work | Completion signal |
 | --- | --- | --- |
+| P1 | Project properties and engine composition (planning): `data.json` v2 `engine.graphics.window` / `engine.audio`, `EngineProperties` owned by `Engine`, `Engine` split into Graphics and Audio parts, generated `EngineProperties.hpp` | v1 projects migrate on load/save; generated programs create the window and audio from project properties; editor round-trips window position/size/title/resizable and audio defaults. |
 | P1 | Image graph parity: route per-camera ray tracing and OIT through image tools | Image-tool graphs produce the same camera output as the normal raster/RT path and pass validation. |
 | P1 | Project shader catalog: load and reload `Assets/Shaders/` for in-editor preview/runtime | Adding or changing a project shader config affects the in-editor Game runtime without a standalone build. |
 | P2 | Asset workflow: filtered image/model picker, shader compilation/validation UI, tool thumbnails | Users can select assets without typing paths; tool nodes show a preview. |

@@ -1,7 +1,7 @@
 # EngineG 生成代码规范（v4）
 
-> 状态：v4 草案（2026-12-16 更新）。取代 v3（[归档](archive/codegen-spec-v3.md)）。
-> 配套：[项目结构](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
+> 状态：v4 草案（2026-12-22 更新）。取代 v3（[归档](archive/codegen-spec-v3.md)）。
+> 配套：[项目属性与引擎组成](project-properties.md) · [项目结构](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md)
 > 本版没有 scene 概念：输入是 `data.json` + `Objects/`（物体 + 引擎状态），输出是 `Generated/`（Classes + EngineState + main）；已对接 `AnimatorProp` 与 `onInit` 生命周期。
 
 ## 1. 输入与输出
@@ -9,7 +9,7 @@
 输入：
 
 ```text
-<Project>/data.json                 # 工程属性：name / target / window（默认窗口设置）
+<Project>/data.json                 # 项目属性：name / target / engine（graphics.window + audio）
 <Project>/Objects/engine.json      # 引擎状态：roots / pipes
 <Project>/Objects/<id>.json        # 每个物体一个文件
 <Project>/Scripts/**/*.hpp         # 脚本（类名 = 文件名词干；编译期源码，不进运行期）
@@ -21,6 +21,7 @@
 <Project>/Generated/
 ├─ Classes/<Class>.hpp|.cpp        # 每个物体一个类（3D + 2D）
 ├─ EngineState.hpp|.cpp            # 所有物体实例、层级装配、pipe 绑定
+├─ EngineProperties.hpp            # data.json.engine → EngineProperties
 ├─ main.cpp
 └─ .manifest.json
 ```
@@ -34,12 +35,33 @@
 ```json
 {
   "format": "engineg.data",
-  "version": 1,
+  "version": 2,
   "name": "Demo",
   "target": "Demo",
-  "window": { "width": 1600, "height": 900, "title": "Demo" }
+  "engine": {
+    "graphics": {
+      "window": {
+        "x": null,
+        "y": null,
+        "width": 1600,
+        "height": 900,
+        "title": "Demo",
+        "resizable": true
+      }
+    },
+    "audio": {
+      "pipeline": "Audio/pipeline.json",
+      "masterVolume": 0.85,
+      "muted": false
+    }
+  }
 }
 ```
+
+- `version` 当前为 2；v1 的顶层 `window` 读取时迁移到 `engine.graphics.window`（x/y=null、resizable=true），`engine.audio` 取默认值；保存/生成统一使用 v2；
+- `engine.graphics.window`：`x`/`y` 为 null 或整数（null = 主显示器工作区居中），`width`/`height` > 0，`title` 为字符串，`resizable` 为布尔；
+- `engine.audio`：`pipeline` 为相对 `Assets/` 的路径（默认 `"Audio/pipeline.json"`），`masterVolume ∈ [0,1]`，`muted` 为布尔；`pipeline.json` 描述混音图，输出总音量初值在项目属性中；
+- 生成器不把项目属性散落到 `main.cpp` 的构造实参，而是生成 `EngineProperties.hpp`；细节见[项目属性与引擎组成](project-properties.md)。
 
 ### 2.2 `Objects/engine.json`（引擎状态）
 
@@ -60,7 +82,7 @@
 }
 ```
 
-- 两份文件 `version` 高于 1 拒绝；
+- `data.json` 接受 `version` 1（自动迁移）与 2，高于 2 拒绝；`Objects/engine.json` 高于 1 拒绝；
 - `roots.world3D` / `roots.ui2D` 必须指向对应世界的根物体；
 - `pipes` 只定义图像 `GraphicPipe`（id）；图像管道没有固定尺寸，**没有名字、不存相机/Canvas 绑定**；
 - `propertyPipes` 定义整数属性管道（id、源物体/端口、目标物体/端口）；当前用于把 Canvas 的实际宽高送到相机的目标宽高；
@@ -369,6 +391,7 @@ EngineState::EngineState() {
 ### 4.4 `main.cpp`
 
 ```cpp
+#include "EngineProperties.hpp"
 #include "EngineState.hpp"
 
 #include <engine/Engine.hpp>
@@ -464,7 +487,7 @@ int main() {
         engineg::setAssetRoot(projectRoot / "Assets");
 
         EngineState state;
-        Engine engine(state.root3D(), state.root2D(), 1600, 900, "Demo");
+        Engine engine(state.root3D(), state.root2D(), projectEngineProperties());
 
         std::thread renderThread(renderFrameLoop, std::ref(engine));
 
@@ -493,11 +516,40 @@ int main() {
 }
 ```
 
-- 窗口默认初始尺寸/标题来自 `data.json.window`（Window default width/height/title）；标题默认与项目名一致，窗口可在运行时调整大小；
+- 初始窗口位置/尺寸/标题/可调整大小来自 `data.json.engine.graphics.window`，初始音频配置来自 `data.json.engine.audio`；它们由生成的 `projectEngineProperties()` 传入 `Engine`，由图像部分与音频部分分别消费；
+- `x`/`y` 为 `null` 时由图像部分在主显示器工作区内居中；`masterVolume`/`muted` 是启动默认值，运行期可通过 `engine.audio()` 修改但不回写工程；
 - 资产根 = `<exe 所在 Bin 的父目录>/Assets`；设置后再构造 `EngineState`（模型的 `loadModel` 需要它）；
 - `EngineState` 必须先于 `Engine` 声明（Engine 先析构，触发 behavior 的 `onDestroy`）；
 - 逻辑线程固定 1/60，渲染线程 `render()`；异常处理同 `src/test/main.cpp`；
 - 需要 `Threads::Threads`，并链接 SDK 的 `engineg.dll`（MinGW 可直接把 DLL 作为链接输入；SDK 不提供导入库）；
+
+### 4.5 `EngineProperties.hpp`
+
+由 `data.json.engine` 生成、由 `main.cpp` 包含的只读配置头（完全由生成器重建）：
+
+```cpp
+#pragma once
+
+#include <engine/EngineProperties.hpp>
+
+inline EngineProperties projectEngineProperties() {
+    EngineProperties properties;
+    properties.graphics.window.x = std::nullopt;   // 或整数桌面坐标
+    properties.graphics.window.y = std::nullopt;
+    properties.graphics.window.width = 1600;
+    properties.graphics.window.height = 900;
+    properties.graphics.window.title = "Demo";
+    properties.graphics.window.resizable = true;
+    properties.audio.pipeline = "Audio/pipeline.json";
+    properties.audio.masterVolume = 0.85f;
+    properties.audio.muted = false;
+    return properties;
+}
+```
+
+- `EngineProperties` 定义在 SDK 公共头 `<engine/EngineProperties.hpp>`；生成头只填值，不重复声明结构体；
+- `Engine` 构造签名扩展为 `Engine(BasicObject* root3D, BasicObject2D* root2D, const EngineProperties& properties)`；旧的宽高/标题构造作为过渡重载保留给样例与编辑器预览；
+- 字段、默认值、v1 迁移与 `Engine` 两部件结构以[项目属性与引擎组成](project-properties.md)为准；
 
 ## 5. 再生成策略
 
@@ -512,7 +564,10 @@ int main() {
 
 | 情况 | 处理 |
 | --- | --- |
-| `data.json` / `Objects/engine.json` 缺失/格式/版本过高 | 拒绝 |
+| `data.json` / `Objects/engine.json` 缺失/格式/版本过高 | 拒绝；`data.json` 接受 v1（迁移）与 v2，更高版本拒绝 |
+| `engine.graphics.window` 的 `width/height <= 0`、`x/y` 不是整数或 null、`resizable` 不是布尔 | 拒绝 |
+| `engine.audio.pipeline` 为绝对路径或逃出 `Assets/`；`masterVolume` 不在 `[0,1]`；`muted` 不是布尔 | 拒绝 |
+| `engine.audio.pipeline` 指向的管线文件缺失/不可读/无法映射到 OpenAL EFX | 缺失给警告（运行期回退内置管线）；存在但非法时校验报错 |
 | `Objects` 文件 id 与文件名不符、缺字段 | 拒绝 |
 | 根 id 不存在/不是根/多个根/不可达物体 | 拒绝 |
 | `parent`/`children` 不一致、成环 | 拒绝 |
@@ -552,7 +607,8 @@ int main() {
 | `onReversedUpdate/onReversedRender` 四个聚合方法与 `using` 消歧 | 已有 |
 | `onInit` + 六钩子 behavior 生命周期（含后序回调） | 已有（`onInit` 在窗口/Vulkan 创建前） |
 | `AnimatorProp`、`Skeleton`、`Mesh` 骨骼/影响/clip、`AnimationRuntime`、光栅/光追蒙皮 | 已有（Assimp 路径）；`.egm` 骨骼/动画待实现 |
-| `Engine(BasicObject*, BasicObject2D*, w,h,title)`、`update(dt)`、`render()` | 已有 |
+| `EngineProperties`/`EngineWindowProperties`/`EngineGraphicsProperties`/`EngineAudioProperties`（`<engine/EngineProperties.hpp>`） | 规划新增（见[项目属性与引擎组成](project-properties.md)） |
+| `Engine(BasicObject*, BasicObject2D*, const EngineProperties&)`、`properties()`、`graphics()`、`audio()`、`update(dt)`、`render()` | 构造与两部件接口规划新增；旧的 `(w,h,title)` 构造保留为过渡重载 |
 | `engineg::setAssetRoot(path)` | 新增（SDK 导出的自由函数） |
 | 工具链一致：C++17、同一 MinGW 运行库、engineg.dll 与生成工程 ABI 匹配 | SDK `toolchain.json` |
 
@@ -560,7 +616,7 @@ int main() {
 
 ## 8. 示例
 
-根目录 `data.json`：`name=Demo, target=Demo, window 默认 1600x900`。
+根目录 `data.json`：`name=Demo, target=Demo`，`engine.graphics.window` 默认 1600x900、位置居中、可调整大小，`engine.audio` 使用默认管线与音量/静音。
 
 `Objects/`：
 
@@ -588,6 +644,7 @@ Generated/
 ├─ Classes/GameCanvas.hpp|.cpp
 ├─ Classes/Panel.hpp|.cpp
 ├─ EngineState.hpp|.cpp
+├─ EngineProperties.hpp
 ├─ main.cpp
 └─ .manifest.json
 ```

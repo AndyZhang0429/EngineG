@@ -1,7 +1,7 @@
 # EngineG 编辑器设计（v4）
 
-> 状态：v4 草案（2026-12-17 更新）。取代 v3（[归档](archive/editor-design-v3.md)）。
-> 配套：[开发计划](plan.md) · [项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
+> 状态：v4 草案（2026-12-22 更新）。取代 v3（[归档](archive/editor-design-v3.md)）。
+> 配套：[开发计划](plan.md) · [项目属性与引擎组成](project-properties.md) · [项目结构](project-structure.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
 > 使用手册：[Editor Manual](editor-manual.md)（英文）
 > 本版变化：**没有 scene 概念**；物体与引擎状态在 `Objects/`；`Scripts/` 放脚本（独立于运行期 `Assets/`）；`Generated/` 是生成的类与 `EngineState`；编辑器发行版自带 `engineg.dll` SDK；支持工程 zip 导出/导入；接入已实现的骨骼/蒙皮/动画系统与 `onInit` 生命周期。
 
@@ -12,7 +12,7 @@
 ```mermaid
 flowchart TB
     objects["Objects/<br/>engine.json（引擎状态）+ &lt;id&gt;.json（物体）"]
-    data["data.json<br/>工程属性：name / target；window 为默认窗口设置"]
+    data["data.json<br/>项目属性：name / target；engine.graphics.window 窗口默认，engine.audio 音频默认"]
     scripts["Scripts/<br/>behavior 源码（编译期用，不拷到运行期）"]
     assets["Assets/<br/>运行期资产：Images / Models / Shaders / …"]
     edit(["编辑器编辑"])
@@ -25,7 +25,7 @@ flowchart TB
     assets -.->|"运行期使用"| bin
 ```
 
-- 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，工程属性（name/target）与默认窗口设置（window）在根 `data.json`；
+- 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，项目属性（name/target）与引擎属性（`engine.graphics.window`、`engine.audio`）在根 `data.json`；引擎属性归 `Engine` 所有，详见[项目属性与引擎组成](project-properties.md)；
 - 每个物体生成一个类（3D `BasicObject` / 2D `BasicObject2D`），`EngineState` 持有全部物体实例与 `GraphicPipe`；
 - 脚本在根目录 `Scripts/`（不在 `Assets/` 内；运行期不拷贝），3D 继承 `MonoBehavior`、2D 继承 `MonoBehavior2D`；
 - 模型支持 `.egm` 与**非 egm** 导入（glTF/FBX/OBJ/PMX…）；引擎侧已实现 Assimp 路径的骨骼/蒙皮/动画、`AnimatorProp` 与蒙皮渲染，编辑器导入/预览接入后续；
@@ -58,7 +58,7 @@ flowchart TB
 
 - 工程根判据：`data.json` 与 `Objects/engine.json` 存在；
 - **没有 scene 概念**：没有 scene 文件、没有 Scene 类、没有场景切换；工程 = 一组物体 + 引擎状态；
-- 根 `data.json`：`format/version/name/target` 加上默认窗口设置 `window`，格式版本 1；
+- 根 `data.json`：`format/version/name/target` 加上引擎属性 `engine`（`graphics.window` 默认窗口位置/尺寸/标题/可调整大小；`audio` 管线路径/主音量/静音），格式版本 2（v1 顶层 `window` 读取时自动迁移）；
 - `Objects/engine.json`：`format/version/roots{world3D,ui2D}/pipes[]`，格式版本 1；`pipes` 只定义 pipe 资源（id、尺寸，**没有名字**），**不存绑定**；
 - `Objects/<id>.json`：`id/name/class/world/parent/children/transform/transform2D/props/behavior`；
 - `roots` 指向 3D、2D 各一个根物体；`children` 决定顺序；根 `parent=0`；
@@ -121,6 +121,14 @@ flowchart TB
 - 编辑器不再发 `updateScene`：引擎没有公开加锁入口；脚本只能在引擎回调线程改物体与属性；若需要后台线程计算，结果排队到 `onUpdate` 应用；
 - 脚本 `onInit` 在 Engine 构造、窗口/Vulkan 创建前（可准备网格/clip，不要调用依赖 Impl 的 Engine 方法）；`onStart/onDestroy` 在 Engine 构造/析构线程；`onUpdate/onReversedUpdate` 在逻辑线程；`onRender/onReversedRender` 在渲染线程；
 
+### 4.4 引擎组成与项目属性
+
+- `Engine` 由**图像部分**（窗口/Vulkan/渲染/图形资源）与**音频部分**（OpenAL Soft/解码/声源/声学/EFX）组成，共享 `EngineState` 对象树与 behavior 生命周期；
+- 引擎属性 `EngineProperties` 由 `Engine` 在构造时持有（`engine.properties()` 只读），分为 `graphics`（默认窗口位置/尺寸/标题/可调整大小）与 `audio`（管线资产路径、启动主音量、静音）；
+- 生成器从 `data.json.engine` 生成 `Generated/EngineProperties.hpp`，生成的 `main.cpp` 把它传给 `Engine`；运行期不读取 `data.json`；
+- 编辑器内嵌的 Scene/Game 预览 `Engine` 不套用工程默认窗口位置/大小，使用编辑器预览属性（音频默认静音，受 Audio Preview 开关控制）；Build 后的生成程序才使用工程属性；
+- 数据 schema、v1→v2 迁移、`Engine` 两部件接口与生命周期详见[项目属性与引擎组成](project-properties.md)。
+
 ## 5. 编辑器界面
 
 ### 5.1 面板
@@ -135,7 +143,7 @@ flowchart TB
 | `FileBrowserPanel` | 浏览工程 `Assets/` 与 `Scripts/` 文件树；文件可拖到 Mesh/Shader/Image 路径字段，或拖到 Inspector Behaviors 附加 .hpp 脚本；单击选择，`F2` 重命名文件/文件夹（同步工程引用；脚本 `.hpp/.cpp` 同步类名与 Behaviors；保护必需目录并拒绝重名）；`View → Files` / `Ctrl+6` |
 | `AssetsPanel` | 浏览 `Assets/`：Images、Models、Shaders 等（运行期资产）；**导入非 egm 模型**（复制模型及依赖到 `Assets/Models/`，读取骨骼/动画列表）；图片导入复制到 Images |
 | `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D/2D/未知分类、missing .cpp 提示、被引用次数）；新建 3D/2D 脚本模板、删除脚本（会解除对象引用）、附加到当前选中物体；不放在 `Assets/` 下 |
-| `ProjectPanel` | `data.json` 的 name/target 与默认窗口设置（window）、`engine.json` 的 roots/pipes 摘要；校验与状态；Build 入口；Build 与代码生成走异步弹窗，不显示 Build Log 面板 |
+| `ProjectPanel` | `data.json` 的 name/target 与引擎属性（`engine.graphics.window` 默认窗口位置/尺寸/标题/可调整大小、`engine.audio` pipeline/masterVolume/muted）、`engine.json` 的 roots/pipes 摘要；校验与状态；Build 入口；Build 与代码生成走异步弹窗，不显示 Build Log 面板 |
 | `ConsolePanel` | 生成器/CMake/运行输出 |
 | `CodePanel` | 选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState` 只读预览 |
 | `WelcomePanel` | 新建工程、打开工程目录、导入压缩包、最近工程 |
@@ -156,7 +164,7 @@ flowchart TB
 | 挂脚本/卸脚本/重排脚本（behavior 路径数组） | `AttachBehaviorCommand` / `DetachBehaviorCommand` / `ReorderBehaviorsCommand` |
 | 新建/删除/修改 pipe 定义 | `CreatePipeCommand` / `DeletePipeCommand` / `SetPipeCommand` |
 | 相机/Canvas 绑定 pipe（写 props.graphicPipeInput.pipe / props.canvas.pipe） | `SetObjectPipeCommand` |
-| 改工程属性与默认窗口设置（data.json 的 name/target/window） | `SetProjectCommand` |
+| 改项目属性与引擎属性（data.json 的 name/target/engine.graphics.window/engine.audio） | `SetProjectCommand` |
 | 改引擎状态（roots 外的 pipes 等） | `SetEngineStateCommand` |
 
 - 根物体不可删除/改 parent；删除 pipe 前先清空引用它的相机/Canvas 上的 `props.graphicPipeInput.pipe` / `props.canvas.pipe`；
@@ -182,7 +190,7 @@ flowchart TB
 - `behavior` 路径列表按 `MonoBehavior`/`MonoBehavior2D` 混入；有 behavior 时生成四个 `using` 与析构 `destroyBehaviors()`；构造只 `setOwner` + `registerBehavior`；`onInit` 不需生成，由脚本自行 override，Engine 在构造时调用；
 - `props.animator` 生成 `AnimatorProp` 成员；生成器只写 `clip/speed/loop/autoplay`（缺省 `""/1.0/true/true`），不写 `time/duration/playing/finished`，不自动选 clip；动画由引擎推进；
 - `Generated/EngineState` 持有全部物体与 pipe 成员，装配 `const_children`，并按相机/Canvas props 里的 pipe id 绑定 `camera.pipe` / `canvas.canvas.pipe`；暴露 `root3D()`、`root2D()`；**没有 Scene 类**；
-- `Generated/main.cpp`：定位 exe 所在 `Bin/` → 工程根 → `Assets`，调用 `engineg::setAssetRoot`，再构造 `EngineState`、`Engine`，启动逻辑/渲染线程；
+- 生成 `Generated/EngineProperties.hpp`（由 `data.json.engine` 生成），`Generated/main.cpp` 定位 exe 所在 `Bin/` → 工程根 → `Assets`，调用 `engineg::setAssetRoot`，再构造 `EngineState` 和携带 `projectEngineProperties()` 的 `Engine`（图像/音频两部分随之初始化），启动逻辑/渲染线程；
 - 生成物整体可重建；`.manifest.json` 记录所有权。
 
 ## 7. 预览
@@ -283,6 +291,7 @@ flowchart TB
 | --- | --- |
 | 共享库化 | `engineg` 已是 SHARED；剩余：导出 `ENGINEG_API`、SDK install/export、`EngineGConfig.cmake`（让 `EngineG::engineg` 直接指向 DLL，MinGW 直接链接，不打导入库）；编辑器发行版带 `engineg.dll` + 头文件 |
 | 资产根 | `engineg::setAssetRoot(path)`（SDK 自由函数）；模型/纹理查找接入；未设置时保持旧 cwd 行为；默认 shader 集（SDK）与工程 shader 集两套解析，供场景预览/运行预览使用 |
+| 项目属性与引擎组成（规划） | 公共头 `<engine/EngineProperties.hpp>`；`Engine` 持有 `EngineProperties`，由图像部分 `GraphicsSystem` 与音频部分 `AudioSystem` 组成；生成 `Generated/EngineProperties.hpp`；`data.json` v2（v1 迁移）——详见[项目属性与引擎组成](project-properties.md) |
 | 编辑器接缝 | `window()`、`EngineRenderContext` + `renderContext()`、`setUiOverlay()`、`root2D()`、`reloadSceneAssets()`、`setSceneRoots()`、`setPreviewCamera()`、`setPaused()`（均已实现；前四项用于 ImGui 覆盖层，中间三项用于 Scene/Game 预览切换，`setPaused()` 用于 Game 预览 Start/Stop） |
 | 工具链一致性 | SDK 记录 MinGW/C++17/运行库标识，编辑器构建前校验 |
 | 动画接入（编辑器剩余） | 读取模型骨骼/clip 列表；预览对象 `AnimatorProp`；Inspector 控制与运行态只读显示；校验 `skinVertex`；SDK 头文件打包 `Skeleton.hpp`/`AnimatorProp.hpp`；`.egm` 骨骼/动画块后续 |
@@ -304,6 +313,7 @@ flowchart TB
 | P7 打磨 | 模型/动画 Inspector、2D 手柄、验收 | 见各节 |
 | P8 管线图（基础已完成） | Camera → GraphicPipe → Canvas 节点图；image/int 类型端口、两个圆角区域、单入单出、箭头、右键切断、属性管道与映射图传入渲染器 | 图与数据/校验一致；图编辑可保存、重开并正确生成代码 |
 | P9 图像工具（下一步） | 右键菜单中的 Invert / Blend / Split 与固定输入 Color / Value / Image 节点；管线持久化与拓扑排序；离屏 image render graph | 工具节点可连线、校验、保存；预览与运行时按图显示处理后的图像 |
+| P10 项目属性与引擎组成（规划） | `EngineProperties` 公共类型、`Engine` 拆为图像/音频两部分、`data.json` v2 与 v1 迁移、`EngineProperties.hpp` 生成 | 生成程序按工程属性创建窗口/音频；`Engine` 两部件接口贯通；编辑器往返与迁移测试通过 |
 
 ## 14. 风险与待确认
 

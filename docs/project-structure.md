@@ -1,7 +1,7 @@
 # EngineG 项目结构设计（v4）
 
-> 状态：v4 草案（2026-12-16 更新）。取代 v3（[归档](archive/project-structure-v3.md)）。
-> 配套：[编辑器设计](editor-design.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
+> 状态：v4 草案（2026-12-22 更新）。取代 v3（[归档](archive/project-structure-v3.md)）。
+> 配套：[项目属性与引擎组成](project-properties.md) · [编辑器设计](editor-design.md) · [生成代码规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
 > 本版变化：**没有 scene 概念**；物体与引擎状态存 `Objects/`；`Generated/` 生成代码；`Scripts/` 放脚本（独立于运行期 `Assets/`）；编辑器自带 `engineg.dll` SDK；工程可导出/导入 zip；接入已实现的骨骼/蒙皮/动画系统（`AnimatorProp`、`skinVertex`、`onInit`）。
 
 ## 1. 工程目录
@@ -26,7 +26,7 @@
 ├─ Objects/                    # 真源：物体数据 + 引擎状态
 │  ├─ engine.json
 │  └─ <id>.json                # 每个物体一个文件
-├─ data.json                   # 工程属性（name/target）+ 默认窗口设置（window）
+├─ data.json                   # 项目属性（name/target）+ 引擎属性（engine：graphics/audio）
 ├─ CMakeLists.txt              # 构建入口（不导出，导入/打开时生成）
 └─ .gitignore
 ```
@@ -39,7 +39,7 @@
 
 职责划分：
 
-- `data.json`：工程属性（名称、target）与默认窗口设置（window：Window default title/width/height）；
+- `data.json`：项目属性（名称、target）与引擎属性（`engine`：`graphics.window` 默认窗口属性、`audio` 默认音频配置）；
 - `Objects/engine.json`：引擎状态（3D/2D 根 id、pipes）；
 - `Objects/<id>.json`：物体数据（层级、props、behavior 路径、Transform）；
 - `Scripts/`：behavior 源码，编译进 exe；**不在 `Assets/` 内，也不通过资产根读取**；
@@ -48,23 +48,42 @@
 
 ## 2. `Objects/`：物体与引擎状态（真源）
 
-### 2.1 根目录 `data.json`（工程属性）
+### 2.1 根目录 `data.json`（项目属性，v2 规划）
 
 ```json
 {
   "format": "engineg.data",
-  "version": 1,
+  "version": 2,
   "name": "Demo",
   "target": "Demo",
-  "window": { "width": 1600, "height": 900, "title": "Demo" }
+  "engine": {
+    "graphics": {
+      "window": {
+        "x": null,
+        "y": null,
+        "width": 1600,
+        "height": 900,
+        "title": "Demo",
+        "resizable": true
+      }
+    },
+    "audio": {
+      "pipeline": "Audio/pipeline.json",
+      "masterVolume": 0.85,
+      "muted": false
+    }
+  }
 }
 ```
 
 | 字段 | 说明 |
 | --- | --- |
-| `format` / `version` | `engineg.data` / 1；更高版本拒绝打开 |
+| `format` / `version` | `engineg.data` / 2；更高版本拒绝打开；v1（顶层 `window`）读取时自动迁移到 v2 |
 | `name` / `target` | 显示名 / CMake 目标名（`[A-Za-z_][A-Za-z0-9_]*`） |
-| `window` | 默认窗口设置（Window default title/width/height）：生成工程窗口的初始标题与尺寸；标题默认与项目名一致，窗口可调整大小 |
+| `engine.graphics.window` | 默认窗口属性：`x`/`y`（null 表示在主显示器居中）、`width`/`height`、`title`（默认项目名）、`resizable` |
+| `engine.audio` | 默认音频配置：`pipeline`（相对 `Assets/`，默认 `Audio/pipeline.json`）、`masterVolume`（[0,1]，默认 0.85）、`muted`（默认 false） |
+
+`engine` 是**引擎属性**：由 `Engine` 持有并通过 `engine.properties()` 只读访问，生成器将其嵌入 `Generated/EngineProperties.hpp`。完整字段、迁移规则和 `Engine` 两部件结构见[项目属性与引擎组成](project-properties.md)；`Objects/engine.json` 仍是引擎状态（roots/pipes），不存放这些属性。
 
 ### 2.2 `Objects/engine.json`（引擎状态）
 
@@ -203,12 +222,14 @@ Generated/
 │  ├─ GameCanvas.hpp/.cpp
 │  └─ Panel.hpp/.cpp
 ├─ EngineState.hpp/.cpp      # 所有物体实例 + 层级装配 + GraphicPipe 绑定
+├─ EngineProperties.hpp      # data.json.engine 生成的 EngineProperties（窗口/音频默认）
 ├─ main.cpp                  # 逻辑线程/渲染线程启动
 └─ .manifest.json
 ```
 
 - **没有 `Scene`、`Scene3D_*`、`Scene2D_*`、`Scene_Main` 类**；原来的"场景装配"改为 `EngineState`；
 - `EngineState` 持有所有物体（3D DFS 序 + 2D DFS 序）与 `GraphicPipe` 成员，暴露 `root3D()` / `root2D()`；
+- `EngineProperties.hpp` 由生成器从 `data.json.engine` 生成，提供 `projectEngineProperties()`，由 `main.cpp` 传给 `Engine` 构造；工程属性不进入物体类；
 - 每个物体一个类（3D：`BasicObject` 派生；2D：`BasicObject2D` 派生；2D 根用 `Root2D`），类名 = 文件名；
 - 3D 相机/2D Canvas 若 `props.graphicPipeInput.pipe` / `props.canvas.pipe` 非空，则生成 `GraphicPipeInputProp`/`CanvasProp` 并绑定到对应 pipe；2D Canvas 始终有 `CanvasProp`；
 - `Generated/` 完全由生成器重建（`.manifest.json` 记录所有权）；不手改；
@@ -236,9 +257,10 @@ Generated/
 ```cpp
 engineg::setAssetRoot(projectRoot / "Assets");
 EngineState state;
-Engine engine(state.root3D(), state.root2D(), width, height, title);
+Engine engine(state.root3D(), state.root2D(), projectEngineProperties());
 ```
 
+- 窗口位置/尺寸/标题/可调整大小与默认音频配置来自 `projectEngineProperties()`（即 `data.json.engine`），由 `Engine` 的图像部分与音频部分分别消费；
 - 模型、shader 配置、纹理查找从资产根开始，不再依赖进程 cwd；
 - 没设置时保持旧行为（从 cwd 向上找 `assets/...`），兼容 `src/test`；
 - 编辑器预览打开工程时同样切换资产根并重载纹理/网格资源；
@@ -395,7 +417,7 @@ flowchart LR
 ### 7.2 导入
 
 1. 选择 zip → 解压到临时目录；
-2. 校验：无绝对路径/`..`/符号链接；条目大小与数量上限；必须存在 `data.json`（`format=engineg.data`、`version <= 1`）、`Objects/engine.json`（`format=engineg.engine`、`version <= 1`）；`Scripts/` 可空，缺失时编辑器创建空目录；
+2. 校验：无绝对路径/`..`/符号链接；条目大小与数量上限；必须存在 `data.json`（`format=engineg.data`、`version <= 2`；v1 自动迁移到 v2）、`Objects/engine.json`（`format=engineg.engine`、`version <= 1`）；`Scripts/` 可空，缺失时编辑器创建空目录；
 3. **导入 = 新建工程**：选择一个**新的空文件夹**作为目标；不覆盖、不合并已有工程；编辑器在该文件夹创建项目并迁移内容；
 4. 原子移入目标目录；
 5. 打开工程：加载 `data.json`、`Objects/`，校验物体/管道；重新生成 `Generated/`、`CMakeLists.txt`、`.gitignore`；
@@ -422,6 +444,7 @@ flowchart LR
 
 ## 8. 当前仓库与迁移
 
+- 项目属性（`data.json` v2）与 `Engine` 拆分为图像/音频两部分的[规划](project-properties.md)尚未落地到 C++；当前代码仍使用 `data.json` v1 与旧的 `Engine` 构造方式；
 - 引擎库已 `add_library(engineg SHARED ...)`（`engineg.dll`）；仍需 `ENGINEG_API`、install/export、SDK 打包；
 - 骨骼动画已加入：`src/engine/objects/properties/Skeleton.hpp`、`AnimatorProp.hpp/.cpp`、`src/engine/animation/AnimationRuntime.hpp/.cpp`，`Mesh` 增加骨骼/影响/clip/revision；`engineg_samples animation`/`animation_tests` 仅作为引擎侧样例与测试；
 - 引擎已实现 `window()/root2D()/renderContext()/setUiOverlay()` 并接入编辑器 ImGui 覆盖层；`reloadSceneAssets()/setSceneRoots()/setPreviewCamera()/setPaused()` 已用于 Scene/Game 预览；`setAssetRoot` 待 SDK 阶段补上；
