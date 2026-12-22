@@ -1,6 +1,7 @@
 # EngineG Editor User Manual
 
-> Updated: 2026-12-19
+> Language: English · [简体中文](../../../zh-CN/help/use/editor-manual.md)
+> Updated: 2026-12-22
 > Applies to the current development build of EngineG Editor.
 
 The EngineG Editor is the authoring tool for EngineG projects. You build a
@@ -8,7 +9,7 @@ project from 3D and 2D objects, attach properties and scripts, connect cameras
 and canvases through the Pipeline graph, preview the result, and generate and
 run the project as a real EngineG runtime.
 
-Typical workflow:
+A typical workflow:
 
 1. Create or open a project.
 2. Add objects and edit their properties and behaviors.
@@ -19,12 +20,12 @@ Typical workflow:
 
 For internal architecture and file formats, see [Related documentation](#related-documentation).
 
-The manual includes worked examples. They use Windows-style paths and the
-example project `D:\Projects\MyFirstProject` with target `MyFirstGame`; replace
-them with paths and names on your machine. The examples use the sample model
-`assets/models/ninja_head.obj` from the EngineG source tree when a model is
-needed; a fresh project has no model files, so you can substitute another model
-under `Assets/Models/` or skip the optional mesh steps.
+Worked examples use Windows-style paths and the example project
+`D:\Projects\MyFirstProject` with target `MyFirstGame`; replace them with paths
+and names that match your machine. Examples that need a model use the sample
+model `assets/models/ninja_head.obj` from the EngineG source tree; a fresh
+project has no model files, so you can substitute another model under
+`Assets/Models/` or skip the optional mesh steps.
 
 For a complete runnable walkthrough, start with
 [Quick start: a camera-to-canvas scene](#quick-start-a-camera-to-canvas-scene).
@@ -53,10 +54,10 @@ templates into `Assets/Shaders/`.
 
 ### Step 2 — Add and position the camera
 
-1. In Objects, right-click `Root3D` and choose **Add Child → Camera**.
-2. Click the new `CameraObject` in Objects, press `F2`, type `MainCamera`, and
-   press Enter.
-3. With `MainCamera` selected, open Inspector. In **Transform**, set
+1. In the Objects panel, right-click `Root3D` and choose **Add Child → Camera**.
+2. Click the new `CameraObject` in the Objects panel, press `F2`, type
+   `MainCamera`, and press Enter.
+3. With `MainCamera` selected, open the Inspector. In **Transform**, set
    **Translate** to `(0, 1, 4)` and leave **Rotate** at `(0, 0, 0, 1)` and
    **Scale** at `(1, 1, 1)`.
 4. In the **Camera** component, leave **FOV**, **Near**, **Far**, **Ray
@@ -84,8 +85,8 @@ the scene near the origin.
    - **GameCanvas** `actualWidth` output → **MainCamera** `targetWidth` input.
    - **GameCanvas** `actualHeight` output → **MainCamera** `targetHeight`
      input.
-4. Save (`Ctrl+S`) and check that the Project panel Validation section has no
-   errors.
+4. Save (`Ctrl+S`) and check that the Validation section of the Project panel
+   has no errors.
 
 The first link creates the image pipe and binds it to both objects. The two
 integer links make the camera render at the canvas's current size. This is the
@@ -146,7 +147,7 @@ screen. The New Project dialog contains:
 | Field | Purpose |
 | --- | --- |
 | **Name** | Project name and the name of the project folder under the parent folder. |
-| **Target** | Generated executable/CMake target name. It must be a valid identifier such as `MyGame`. |
+| **Target** | Generated executable and CMake target name. It must be a valid identifier such as `MyGame`. |
 | **Window default title** | Default initial title of the generated game window. It matches the project name by default. |
 | **Window default width**, **Window default height** | Default initial size of the generated game window. The window can be resized. |
 | **Parent folder** | Folder where the project folder will be created. **Browse...** opens a folder chooser. |
@@ -276,8 +277,8 @@ Pipeline panel use the same selection.
 ### 3.1 Toolbar actions
 
 - **Rename** renames the selected object. The same action is available by
-  double-clicking an object row, by pressing `F2` while Objects is focused, or
-  by right-clicking and choosing **Rename**.
+  double-clicking an object row, by pressing `F2` while the Objects panel is
+  focused, or by right-clicking and choosing **Rename**.
 - **Duplicate** copies the selected object and its descendants.
 - **Delete** removes the selected object and all of its descendants.
 - **Deselect** clears the selection. With nothing selected, dragging in the
@@ -314,8 +315,8 @@ otherwise it is added under the appropriate root.
 - Drag an object onto another object to reparent it. Objects can only be
   reparented within the same world, and an object cannot be moved into its own
   descendant subtree.
-- Duplicating a camera or canvas resets its duplicated `Pipe` binding to
-  unbound. Reconnect it in the Pipeline panel.
+- Duplicating a camera or canvas leaves the copy's `Pipe` binding unbound.
+  Reconnect it in the Pipeline panel.
 - Deleting an object removes its descendants too. The delete action asks for
   confirmation and cannot be undone.
 - After deleting a camera or canvas, review the Pipeline panel and Project
@@ -399,7 +400,7 @@ Ray-tracing settings are per camera:
 - **Raytracing shader** is optional. Leave it empty to use the built-in ray
   tracer (`rt_hw.comp.spv` when hardware ray tracing is available, otherwise
   `rt.comp`). Otherwise, enter a JSON config under `Assets/Shaders/` (or drag a
-  JSON file from Files). The JSON identifies a computed SPIR-V file:
+   JSON file from Files). The JSON identifies a compiled SPIR-V file:
 
   ```json
   {
@@ -435,9 +436,10 @@ The editor edits shader references; it does not compile GLSL. Shader files must
 already exist as compiled SPIR-V under `Assets/Shaders/`.
 
 Building a project refreshes the built-in `rt.comp.spv`, `rt_hw.comp.spv`,
-`mesh.frag.spv`, and `mesh_oit.frag.spv` from the editor's engine templates, and adds built-in `.spv`
-files that are missing, such as the skybox shaders. Put custom ray-tracing
-shaders in separate files and select them with **Raytracing shader**.
+`mesh.frag.spv`, and `mesh_oit.frag.spv` from the editor's engine templates,
+and adds built-in `.spv` files that are missing, such as the skybox shaders.
+Put custom ray-tracing shaders in separate files and select them with
+**Raytracing shader**.
 
 #### Example — Render one camera with ray tracing
 
@@ -742,8 +744,7 @@ project references, like Unity's project-window rename:
 
 - References in the project are updated: Mesh **Source**, Shader **Config**,
   Camera **Raytracing shader**, Camera **Skybox JSON**, Image tool paths, and
-  **Behaviors** are rewritten
-  when they point into the renamed file or folder.
+  **Behaviors** are rewritten when they point into the renamed file or folder.
 - Renaming a script `.hpp`/`.cpp` file also renames its paired source file,
   updates the class name inside the files, and rewrites **Behaviors** entries to
   the new script path.
@@ -752,9 +753,8 @@ project references, like Unity's project-window rename:
 - Renaming a skybox face image or skybox `.spv` updates the matching relative
   paths inside the JSON files under `Assets/Skyboxes/`.
 - The required folders `Assets/Models`, `Assets/Shaders`, `Assets/Skyboxes`,
-  `Assets/Images`, and
-  the project roots `Assets` and `Scripts` cannot be renamed. Target-name
-  collisions are refused.
+  `Assets/Images`, and the project roots `Assets` and `Scripts` cannot be
+  renamed. Target-name collisions are refused.
 - References inside model files and C++ references to a renamed script class in
   other script files are not rewritten automatically.
 
@@ -1207,9 +1207,9 @@ again.
 
 ## Related documentation
 
-- [Editor Design](editor-design.md)
-- [Project Structure](project-structure.md)
-- [Code Generation Specification](codegen-spec.md)
-- [Script Design](script-design.md)
-- [Skeletal Animation Design (engine side)](skeletal-animation-design.md)
-- [Development Plan](plan.md)
+- [Editor Design](../../design/editor-design.md)
+- [Project Structure Design](../../design/project-structure.md)
+- [Code Generation Specification](../../design/codegen-spec.md)
+- [Script Design](../../design/script-design.md)
+- [Skeletal Animation System Design (Engine Side)](../../design/skeletal-animation-design.md)
+- [Development Plan](../../design/plan.md)
