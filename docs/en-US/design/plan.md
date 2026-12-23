@@ -2,13 +2,13 @@
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/plan.md)
 > Updated: 2026-12-23
-> Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](editor-design.md) ·
-> [Project Structure Design](project-structure.md) · [Code Generation Specification](codegen-spec.md) ·
-> [Script Design](script-design.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md) ·
-> [Audio System Design](audio-design.md) · [Project Properties and Engine Composition](project-properties.md) ·
-> [Audio/Video Export Design](media-export-design.md)
+> Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](details/editor-design.md) ·
+> [Project Structure Design](details/project-structure.md) · [Code Generation Specification](details/codegen-spec.md) ·
+> [Script Design](details/script-design.md) · [Skeletal Animation System Design (Engine Side)](details/skeletal-animation-design.md) ·
+> [Audio System Design](details/audio-design.md) · [Project Properties and Engine Composition](details/project-properties.md) ·
+> [Audio/Video Export Design](details/media-export-design.md)
 
-## 1. Current stage
+## Current stage
 
 The editor now supports the complete authoring workflow:
 
@@ -18,189 +18,69 @@ The editor now supports the complete authoring workflow:
 4. Preview in Scene, Game, and 2D Layout.
 5. Save, generate code, build, and run the project as a real EngineG runtime.
 
-### Completed
+## Specific content
 
-#### Project lifecycle
+### Project lifecycle
 
-- New Project dialog with name, target, window default title, window default width
-  and height, parent folder, and a native folder chooser.
-- Open/save/close/exit flows, a recent-project list, and unsaved-change prompts
-  with **Save & Continue**, **Discard**, and **Cancel**.
-- Standard project folders, root objects, CMake files, `.gitignore`, and SDK
-  shader template copying for new projects.
-- `Generated/` is treated as generated output; stale generated classes are
-  detected and removed during regeneration.
+See [lifecycle.md](details/lifecycle.md).
 
-#### Preferences and shortcuts
+### Preferences and shortcuts
 
-- **File → Preferences...** (`Ctrl+,`) opens a non-modal Preferences window.
-- **Panel Focus Shortcuts** maps each `Ctrl+1`-`Ctrl+0` slot to a panel,
-  **Reset Layout**, or **None**. Defaults are Scene, Game, 2D Layout, Pipeline,
-  Scripts, Files, Objects, Inspector, Project, and Reset Layout respectively.
-- Shortcut changes take effect immediately and are persisted in `editor.json`;
-  **Restore Defaults** restores the default mapping.
-- Function keys `F1`-`F12` are no longer used for panel focus. `F2` is
-  assigned to object/file/folder rename.
+See [preferences-shortcuts.md](details/preferences-shortcuts.md).
 
-#### Object, property, and script editing
+### Object, property, and script editing
 
-- Objects tree with 3D and 2D roots, selection, rename, duplicate, delete,
-  drag-to-reparent, and right-click **Add Child** presets.
-- Presets: Empty, Mesh, Camera, Light, Rect, Canvas. Camera presets include
-  `graphicPipeInput`; Mesh presets include a default shader.
-- Inspector with a built-in Transform, add/remove property components, and an
-  attached **Behaviors** list with up/down ordering.
-- Scripts panel creates 3D/2D `MonoBehavior` scripts, lists existing scripts,
-  attaches them to the selected object, and deletes scripts with reference
-  cleanup.
-- Files panel browses `Assets/` and `Scripts/`; files can be dragged onto Mesh
-  Source, Shader Config, Camera Raytracing shader, Image path, or Behaviors.
-- `F2` renames the selected object in Objects, or the selected file/folder in
-  Files. File and folder renames update known project references (Mesh Source,
-  Shader Config, Camera Raytracing shader, Image paths, Behaviors, and matching
-  shader-config SPIR-V paths). Script `.hpp`/`.cpp` renames also rename the
-  paired file, synchronize the class name, and update Behaviors. Required
-  project folders are protected, and target-name collisions are rejected.
-- Component fields are validated and serialized to the project data format.
+See [object-property-script-editing.md](details/object-property-script-editing.md).
 
-#### Previews and runtime
+### Previews and runtime
 
-- **Scene:** 3D editing viewport with the editor camera, object picking, and
-  View/Move/Rotate/Scale gizmos.
-- **Game:** project camera/canvas preview when stopped; **Start** builds and
-  loads the generated project runtime in-process; **Stop** unloads it.
-- Scene and Game can be docked side by side, with the editor camera in Scene and
-  the project/runtime camera in Game.
-- **2D Layout** panel with multiple edit-frame aspect ratios, normalized
-  coordinates, drag move, eight resize handles, and shared selection.
+See [preview-runtime.md](details/preview-runtime.md).
 
-#### Pipeline and image tools
+### Pipeline and image tools
 
-- Camera and Canvas nodes with typed `image` and `int` ports.
-- Camera `image` output, Canvas `image` input, Canvas `actualWidth`/`actualHeight`
-  outputs, and Camera `targetWidth`/`targetHeight` inputs.
-- Single-connection-per-port rules, type checking, connection replacement,
-  right-click pipe cutting, Delete/Disconnect, and optional integer property
-  pipes.
-- Hidden-camera detection and **Add Graphic Pipe Input to Cameras**.
-- Image tools: Invert, Blend, Split, Copy, Color, Value, and Image.
-- Offscreen image graph with topological execution, validation messages, and
-  Canvas output.
-- Image pipes carry no fixed per-pipe resolution; camera target size comes from
-  the camera's integer inputs and Canvas stretches the received image when sizes
-  differ.
+See [pipeline-image-tools.md](details/pipeline-image-tools.md).
 
-#### Build, code generation, and runtime modules
+### Build, code generation, and runtime modules
 
-- Build and Start run asynchronously on a background worker thread with a modal
-  build log; the editor stays responsive.
-- **Build** performs full code generation and an incremental CMake build.
-- **Rebuild (full)** performs full code generation, removes `Bin/build`, and
-  rebuilds the project from scratch.
-- **Start** automatically generates/compiles as needed and runs the generated
-  runtime module in the editor.
-- Before Start, the editor scans `Generated/` against the current object set and
-  manifest; missing files, stale classes, or manifest mismatches trigger a full
-  regeneration.
-- Unchanged generated files are not rewritten, keeping CMake incremental
-  compilation effective.
-- Build subprocesses use a project-local temporary directory, isolating them
-  from inaccessible system temp directories.
-- Build errors are reported in the editor with the build log; the full log is
-  written to `Bin/build.log`.
+See [build-codegen-runtime.md](details/build-codegen-runtime.md).
 
-#### Rendering and camera settings
+### Rendering and camera settings
 
-- Raster cameras use each mesh's `Shader` property.
-- Cameras can independently enable ray tracing with per-camera supersampling.
-  Supersampling is passed to the ray-tracing shader through push constants.
-- Cameras can specify `raytracingShader` as a JSON config under
-  `Assets/Shaders/`; the JSON's `shader` entry names a compute SPIR-V shader.
-  An empty setting selects the built-in `rt.comp`.
-- Mixed raster and ray-tracing cameras are supported; each camera is rendered
-  independently.
-- Raster and ray-traced views use the camera's canvas mapping and per-camera
-  viewport.
+See [rendering-camera.md](details/rendering-camera.md).
 
-#### Platform and tooling
+### Platform and tooling
 
-- Folder selection uses portable-file-dialogs.
-- Child process execution and logging use reproc.
-- Runtime module loading/unloading uses dylib.
-- Platform-specific code is limited to configuration paths, file naming, and
-  atomic replacement helpers.
-- Editor layout, model, codegen, and project-data tests are automated through
-  the existing test targets.
+See [platform-tooling.md](details/platform-tooling.md).
 
-#### Documentation
+### Documentation
 
-- The [Editor User Manual](../help/use/editor-manual.md) covers project
-  management, panels, build actions, shortcuts, and current limitations.
-- Architecture and schemas remain in [Editor Design](editor-design.md),
-  [Project Structure Design](project-structure.md), and
-  [Code Generation Specification](codegen-spec.md).
-- The audio/video export configuration model, Engine capability queries, and
-  camera rendering options are described in
-  [Audio/Video Export Design](media-export-design.md).
-
-## 2. Known gaps
+See [documentation.md](details/documentation.md).
 
 ### Image graph parity
 
-- The image-tool path currently uses the raster offscreen camera path. Ray
-  tracing and OIT transparency are not yet available through image tools.
-- Camera targets in the image graph do not carry the full per-camera
-  raster/ray-tracing feature set.
-- Image-tool nodes have no thumbnail previews.
+See [image-graph-parity.md](details/image-graph-parity.md).
 
 ### Asset workflow
 
-- The **Image** fixed input has a text path field and accepts drag-and-drop from
-  Files, but there is no filtered asset picker.
-- The editor does not compile GLSL; shader sources must be compiled to SPIR-V
-  outside the editor.
-- Project shader discovery happens at engine startup. In-editor preview/runtime
-  does not currently reload the project's `Assets/Shaders/` catalog the way the
-  standalone generated executable does; custom shaders must be verified in a
-  standalone build until this is unified.
-- Project/model import workflows are still manual. Skeleton/clip metadata and
-  animation editing are not exposed as an editor UI.
-- Rename does not rewrite C++ references to a renamed script class inside other
-  script files, nor paths embedded inside model files.
+See [asset-workflow.md](details/asset-workflow.md).
 
 ### Project distribution
 
-- Project export/import (zip) and distributable SDK packaging are not exposed
-  as editor UI workflows.
-- The SDK install/export path is still being designed.
+See [project-distribution.md](details/project-distribution.md).
 
 ### Editing ergonomics
 
-- There is no undo/redo history.
-- Object deletion, script deletion, and property removal are permanent.
-- Destructive operations rely on confirmation dialogs rather than an undo stack.
+See [editing-ergonomics.md](details/editing-ergonomics.md).
 
 ### Rendering and animation follow-up
 
-- Multi-view rendering and transparent-object handling need further work for
-  image-tool graphs.
-- `.egm` skeleton/animation blocks and editor-side animation timeline/clip
-  editing remain future work.
+See [rendering-animation-follow-up.md](details/rendering-animation-follow-up.md).
 
 ### Audio/video export
 
-- The editor does not support audio/video export yet; export containers,
-  encoders, and the export UI are not designed.
-- `CameraProp` and `RecorderProp` still have a single configuration set. They are
-  planned to split into Preview (Default) and Export (Default) sets, with a
-  drop-down at the top-right of each property block.
-- `Engine` has no public hardware ray-tracing or DLSS availability queries yet,
-  and cameras have no `tryHardwareRayTracing` or `dlssMode` options.
-- Audio/video export jobs need explicit sample rate, logic frame rate, render
-  frame rate, and simulation frames/time parameters; output size is planned to
-  use the project default window size. These are not implemented yet.
+See [audio-video-export.md](details/audio-video-export.md).
 
-## 3. Next priorities
+## Next priorities
 
 | Priority | Work | Completion signal |
 | --- | --- | --- |
@@ -213,7 +93,7 @@ The editor now supports the complete authoring workflow:
 | P3 | Animation/editor tooling: skeleton/clip inspection, animation timeline, `.egm` skeleton/animation support | Skinned models can be inspected and animated in the editor. |
 | P3 | Editor history: undo/redo for object, property, and pipeline edits | Common edit/delete operations can be undone safely. |
 
-## 4. Verification checklist
+## Verification checklist
 
 ### Project and editing
 
@@ -264,7 +144,7 @@ The editor now supports the complete authoring workflow:
 - Confirm Build/Start failures show the build log and preserve editor state.
 - Run the automated editor data and animation tests.
 
-## 5. Working notes
+## Working notes
 
 - Build and runtime artifacts are disposable: `Generated/` is owned by the code
   generator and `Bin/` is owned by the build.

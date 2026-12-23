@@ -1,7 +1,7 @@
 # EngineG Editor User Manual
 
 > Language: English (United States) · [简体中文](../../../zh-CN/help/use/editor-manual.md)
-> Updated: 2026-12-22
+> Updated: 2026-12-23
 > Applies to the current development build of EngineG Editor.
 
 The EngineG Editor is the authoring tool for EngineG projects. You build a
@@ -18,7 +18,7 @@ A typical workflow:
 5. Save the project.
 6. Build the project, or press **Start** in the Game panel to build and run it.
 
-For internal architecture and file formats, see [Related documentation](#related-documentation).
+For internal architecture and file formats, see [developer documentation](../../README.md#developer-documentation).
 
 Worked examples use Windows-style paths and the example project
 `D:\Projects\MyFirstProject` with target `MyFirstGame`; replace them with paths
@@ -1207,9 +1207,9 @@ again.
 
 ## Related documentation
 
-- [Editor Design](../../design/editor-design.md)
-- [Project Structure Design](../../design/project-structure.md)
-- [Code Generation Specification](../../design/codegen-spec.md)
-- [Script Design](../../design/script-design.md)
-- [Skeletal Animation System Design (Engine Side)](../../design/skeletal-animation-design.md)
+- [Editor Design](../../design/details/editor-design.md)
+- [Project Structure Design](../../design/details/project-structure.md)
+- [Code Generation Specification](../../design/details/codegen-spec.md)
+- [Script Design](../../design/details/script-design.md)
+- [Skeletal Animation System Design (Engine Side)](../../design/details/skeletal-animation-design.md)
 - [Development Plan](../../design/plan.md)

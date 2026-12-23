@@ -1,7 +1,7 @@
 # EngineG 编辑器用户手册
 
 > 语言：简体中文 · [English (United States)](../../../en-US/help/use/editor-manual.md)
-> 更新：2026-12-22
+> 更新：2026-12-23
 > 适用于 EngineG 编辑器当前开发构建版本。
 
 EngineG 编辑器是 EngineG 项目的创作工具。你可以用 3D 和 2D 物体搭建项目，为物体附加属性和脚本，通过管线图连接相机与画布，预览结果，并将项目代码生成后作为真正的 EngineG 运行时来运行。
@@ -15,7 +15,7 @@ EngineG 编辑器是 EngineG 项目的创作工具。你可以用 3D 和 2D 物�
 5. 保存项目。
 6. 构建项目，或在“游戏”面板中点击**开始**，由编辑器构建并运行项目。
 
-关于内部架构和文件格式，请参阅[相关文档](#相关文档)。
+关于内部架构和文件格式，请参阅[开发者文档](../../README.md#开发者文档)。
 
 本手册中的示例使用 Windows 风格路径，示例项目为 `D:\Projects\MyFirstProject`，目标名为 `MyFirstGame`；请将这些路径和名称替换为你机器上的实际值。需要模型的示例会使用 EngineG 源码树中的示例模型 `assets/models/ninja_head.obj`；新建项目不包含模型文件，因此可以换成 `Assets/Models/` 下的其他模型，或者跳过可选的网格步骤。
 
@@ -859,9 +859,9 @@ Assets/
 
 ## 相关文档
 
-- [编辑器设计](../../design/editor-design.md)
-- [项目结构设计](../../design/project-structure.md)
-- [代码生成规范](../../design/codegen-spec.md)
-- [脚本设计](../../design/script-design.md)
-- [骨骼动画系统设计（引擎侧）](../../design/skeletal-animation-design.md)
+- [编辑器设计](../../design/details/editor-design.md)
+- [项目结构设计](../../design/details/project-structure.md)
+- [代码生成规范](../../design/details/codegen-spec.md)
+- [脚本设计](../../design/details/script-design.md)
+- [骨骼动画系统设计（引擎侧）](../../design/details/skeletal-animation-design.md)
 - [开发计划](../../design/plan.md)

@@ -7,24 +7,50 @@ the same directory layout, file names, and section structure.
 ## Design documents
 
 - [Development Plan](design/plan.md)
-- [Project Structure Design](design/project-structure.md)
-- [Project Properties and Engine Composition](design/project-properties.md)
-- [Editor Design](design/editor-design.md)
-- [Editor Localization (Strings)](design/editor-localization.md)
-- [Code Generation Specification](design/codegen-spec.md)
-- [Script Design](design/script-design.md)
-- [Skeletal Animation System Design (Engine Side)](design/skeletal-animation-design.md)
-- [Audio System Design](design/audio-design.md)
-- [Audio/Video Export Design](design/media-export-design.md)
-- [Skybox and Camera Background Design](design/skybox-design.md)
+- [Project Structure Design](design/details/project-structure.md)
+- [Project Properties and Engine Composition](design/details/project-properties.md)
+- [Editor Design](design/details/editor-design.md)
+- [Editor Functional Design](design/details/editor-function.md)
+- [Editor UI](design/details/editor-ui.md)
+- [Editor Localization (Strings)](design/details/editor-localization.md)
+- [Code Generation Specification](design/details/codegen-spec.md)
+- [Script Design](design/details/script-design.md)
+- [Skeletal Animation System Design (Engine Side)](design/details/skeletal-animation-design.md)
+- [Audio System Design](design/details/audio-design.md)
+- [Audio/Video Export Design](design/details/media-export-design.md)
+- [Skybox and Camera Background Design](design/details/skybox-design.md)
+
+Detailed descriptions of the functions in the plan live in `design/details/` and
+are reachable from the [Development Plan](design/plan.md).
 
 ## User documentation
 
 - [Editor User Manual](help/use/editor-manual.md)
 
+## Developer documentation
+
+- [Developer Documentation](help/develop/README.md)
+- [Engine Code Documentation](help/develop/src/engine/README.md)
+- [Editor Code Documentation](help/develop/src/editor/README.md)
+
 ## Conventions
 
-- Design documents live in `design/`; user documentation lives in `help/use/`.
+- Design documents live in `design/` and `design/details/` and keep overviews,
+  design details, and functions; implementation code lives in source files.
+- Every entry in a Features section must be a link to an external document;
+  features that cannot be linked go under Items, design details go under Design
+  Details, and summary-only content goes under Overview.
+- Design Details may contain design explanations, Mermaid diagrams, tables,
+  JSON/data structures, and algorithm summaries; source files are the truth for
+  implementation code.
+- Items use positive, actionable wording for the work to do; avoid
+  incomplete-status phrasing such as “not yet done” or “still needs work.”
+- User documentation lives in `help/use/`; developer documentation lives in
+  `help/develop/`, covers `src/editor` and `src/engine`, and is organized by source
+  folder, file pair, and header type.
+- Developer documentation contains folder/file/class overviews, source comments,
+  and usage examples; overviews use the page language, while source comments and
+  examples keep their original text.
 - Every document has a Simplified Chinese and an English (United States) version
   with the same base file name. The language is identified by the `en-US/` or
   `zh-CN/` folder.
