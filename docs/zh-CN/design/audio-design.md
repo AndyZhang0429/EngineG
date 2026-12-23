@@ -1,8 +1,8 @@
 # EngineG 音频系统设计
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/audio-design.md)
-> 状态：设计草案（2026-12-22 更新，声音后端采用 OpenAL Soft）
-> 相关文档：[开发计划](plan.md) · [项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md)
+> 状态：设计草案（2026-12-23 更新，声音后端采用 OpenAL Soft）
+> 相关文档：[开发计划](plan.md) · [项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [音视频导出设计](media-export-design.md)
 > 范围：3D 发声体（`audioEmitter`）、2D 声源（`audioSource2D`）、录音器（`recorder`）、物体声学性质、多普勒效应、音频管线与声学射线追踪。
 > 后端：OpenAL Soft（OpenAL 1.1 + EFX）负责设备输出、混音、3D 空间化、多普勒和 EFX 效果；引擎负责声源与声学语义、PCM 解码和声学射线追踪，并把结果映射到 OpenAL。
 
@@ -220,6 +220,8 @@ flowchart TB
 - 可挂载到 3D 相机或任意 3D 物体上；位置、朝向和速度由世界变换得到。
 - v1 只保留一个有效 `recorder`。存在多个 `recorder` 时，编辑器发出警告，运行时取场景遍历中的第一个；没有录音器时，3D 声音静音并给出一次警告，2D 声音不受影响。
 - 编辑器场景预览可使用编辑器相机作为临时录音器；游戏预览与由“开始”启动的运行使用项目的 `recorder`。只有当前获得焦点的预览视图驱动声音。
+
+> 规划中的音视频导出将 RecorderProp 的配置同样拆分为 Preview (Default) 与 Export (Default) 两套；项目预览与音视频导出分别只读取对应配置集，互不回退。详见[音视频导出设计](media-export-design.md)。
 
 ## 4. 音频管线
 

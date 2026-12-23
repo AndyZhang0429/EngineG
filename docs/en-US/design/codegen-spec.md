@@ -1,11 +1,12 @@
 # EngineG Code Generation Specification
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/codegen-spec.md)
-> Status: v4 draft (updated 2026-12-22). v4 supersedes v3.
+> Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
 > Related: [Project Properties and Engine Composition](project-properties.md) ·
 > [Project Structure Design](project-structure.md) ·
 > [Editor Design](editor-design.md) · [Script Design](script-design.md) ·
-> [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md)
+> [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md) ·
+> [Audio/Video Export Design](media-export-design.md)
 > Scope: This version has no scene concept: input is `data.json` + `Objects/`
 > (objects + engine state) and output is `Generated/` (Classes + EngineState +
 > main); `AnimatorProp` and the `onInit` lifecycle are already integrated.
@@ -181,6 +182,10 @@ and it may have several at once:
 - The camera IO `targetWidth` / `targetHeight` are required inputs, fed from the
   canvas's `actualWidth` / `actualHeight` property outputs via `propertyPipes`;
   validation reports an error when they are not connected.
+- **Planned audio/video export**: camera and recorder properties will split into
+  `preview` / `export` configuration sets and gain `tryHardwareRayTracing` /
+  `dlssMode`; the current templates still describe a single set. See
+  [Audio/Video Export Design](media-export-design.md).
 
 ## 3. Naming
 

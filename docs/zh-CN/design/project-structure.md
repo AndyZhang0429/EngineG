@@ -1,8 +1,8 @@
 # EngineG 项目结构设计
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/project-structure.md)
-> 状态：v4 草案（2026-12-22 更新）。取代 v3。
-> 相关文档：[项目属性与引擎组成](project-properties.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
+> 状态：v4 草案（2026-12-23 更新）。取代 v3。
+> 相关文档：[项目属性与引擎组成](project-properties.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md) · [音视频导出设计](media-export-design.md)
 > 本版变化：**没有 scene 概念**；物体与引擎状态存 `Objects/`；`Generated/` 生成代码；`Scripts/` 放脚本（独立于运行期 `Assets/`）；编辑器自带 `engineg.dll` SDK；项目 zip 导出/导入工作流为规划内容，尚未实现；接入已实现的骨骼/蒙皮/动画系统（`AnimatorProp`、`skinVertex`、`onInit`）。
 
 ## 1. 项目目录
@@ -203,6 +203,7 @@
 - `props.animator` 的 `clip` 为空表示静止姿态（引擎**不会**自动选择第一个动画片段）；`speed` 为 `float`（负值倒放，0 不推进）；`loop`/`autoplay` 为 bool；
 - `mesh.source` 相对 `Assets/Models/`，`shader.config` 和相机的 `raytracingShader` 相对 `Assets/Shaders/`；相机的 `skybox` 相对 `Assets/Skyboxes/`；栅格化用物体自己的 `shader`，光追用相机的 `raytracingShader`（为空则用内置 `rt.comp.spv`）；
 - 相机光追配置 JSON 的 `shader` 字段指向一个计算 spv；该着色器使用与 `rt.comp` 相同的描述符集、push constant 和 `resultImage` 输出约定，超采样从 push constant 的 `counts.z` 读取。
+- **规划中的音视频导出**：相机与录音器属性将拆分为 `preview` 与 `export` 两套配置，并增加相机字段 `tryHardwareRayTracing` / `dlssMode`；本节当前 schema 仍按单套描述，迁移与字段定义见[音视频导出设计](media-export-design.md)。
 
 ### 2.4 写入规则
 

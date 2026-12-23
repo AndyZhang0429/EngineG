@@ -15,6 +15,7 @@ the same directory layout, file names, and section structure.
 - [Script Design](design/script-design.md)
 - [Skeletal Animation System Design (Engine Side)](design/skeletal-animation-design.md)
 - [Audio System Design](design/audio-design.md)
+- [Audio/Video Export Design](design/media-export-design.md)
 - [Skybox and Camera Background Design](design/skybox-design.md)
 
 ## User documentation

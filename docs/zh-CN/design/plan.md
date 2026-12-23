@@ -1,8 +1,8 @@
 # EngineG 开发计划
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/plan.md)
-> 更新：2026-12-22
-> 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](editor-design.md) · [项目结构设计](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md) · [项目属性与引擎组成](project-properties.md)
+> 更新：2026-12-23
+> 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](editor-design.md) · [项目结构设计](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md) · [项目属性与引擎组成](project-properties.md) · [音视频导出设计](media-export-design.md)
 
 ## 1. 当前阶段
 
@@ -88,6 +88,7 @@
 
 - [编辑器用户手册](../help/use/editor-manual.md)涵盖项目管理、面板、构建操作、快捷键和当前限制。
 - 架构与 schema 仍记录在[编辑器设计](editor-design.md)、[项目结构设计](project-structure.md)和[代码生成规范](codegen-spec.md)中。
+- 音视频导出的配置模型、Engine 能力查询与相机渲染选项在[音视频导出设计](media-export-design.md)中定义。
 
 ## 2. 已知缺口
 
@@ -121,6 +122,13 @@
 - 图像工具图的多视图渲染与透明物体处理仍需进一步完善。
 - `.egm` 骨骼/动画块以及编辑器侧的动画时间线/动画片段编辑仍属于后续工作。
 
+### 音视频导出
+
+- 编辑器尚不支持音视频导出；导出容器、编码器和导出界面尚未设计。
+- `CameraProp` 与 `RecorderProp` 仍为单套配置；计划拆分为 Preview (Default) 与 Export (Default) 两套，并在属性块右上角提供下拉切换。
+- `Engine` 尚无硬件光追可用性与 DLSS 可用性的公共查询；相机尚无 `tryHardwareRayTracing` 与 `dlssMode` 选项。
+- 音视频导出任务需要指定采样率、逻辑帧率、渲染帧率与模拟帧数/时间；输出大小计划使用项目默认窗口大小，尚未实现。
+
 ## 3. 后续优先事项
 
 | 优先级 | 工作 | 完成标志 |
@@ -130,6 +138,7 @@
 | P1 | 项目着色器目录：为编辑器内预览/运行时加载并重新加载 `Assets/Shaders/` | 添加或修改项目着色器配置后，无需独立构建即可在编辑器内的游戏运行时中生效。 |
 | P2 | 资源工作流：带筛选的图像/模型选择器、着色器编译/校验界面、工具缩略图 | 用户无需输入路径即可选择资源；工具节点显示预览。 |
 | P2 | 项目分发：压缩包导入/导出与 SDK 打包界面 | 项目可导出、导入到新文件夹、重新生成并构建。 |
+| P3 | 音视频导出与能力查询：相机/录音机的 Preview (Default) / Export (Default) 两套配置、预览/导出隔离、Engine 硬件光追与 DLSS 可行性查询、相机的 `tryHardwareRayTracing` / `dlssMode`，以及导出任务的采样率、逻辑/渲染帧率、模拟帧数/时间与默认窗口大小输出 | 预览只用预览配置、导出只用导出配置；能力查询驱动 UI 与校验；导出任务按指定参数产出音视频文件且输出大小等于默认窗口大小。 |
 | P3 | 动画/编辑器工具：骨骼/动画片段检查、动画时间线、`.egm` 骨骼/动画支持 | 蒙皮模型可在编辑器中检查并进行动画制作。 |
 | P3 | 编辑器历史：物体、属性和管线的撤销/重做 | 常见的编辑/删除操作可以安全撤销。 |
 

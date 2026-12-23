@@ -1,8 +1,8 @@
 # EngineG 项目属性与引擎组成
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/project-properties.md)
-> 状态：规划草案（2026-12-22 更新）
-> 相关文档：[项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [音频系统设计](audio-design.md) · [开发计划](plan.md)
+> 状态：规划草案（2026-12-23 更新）
+> 相关文档：[项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [音频系统设计](audio-design.md) · [开发计划](plan.md) · [音视频导出设计](media-export-design.md)
 > 实现现状：本文定义目标设计；当前 C++ 实现仍使用 `data.json` v1 与旧的 `Engine` 构造方式，将按本规划分阶段接入。
 
 ## 1. 目标与归属
@@ -53,6 +53,8 @@
 | `resizable` | bool | `true` | 窗口是否允许用户调整大小 |
 
 窗口属性只在图像部分创建窗口时生效；运行期用户调整大小由窗口系统处理，不回写项目属性。
+
+音视频导出的输出宽度和高度同样使用这里定义的默认窗口宽度与高度；见[音视频导出设计](media-export-design.md)。
 
 ### 2.2 `engine.audio`（默认音频配置）
 

@@ -1,8 +1,8 @@
 # EngineG Editor Design
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/editor-design.md)
-> Status: v4 draft (updated 2026-12-22). v4 supersedes v3.
-> Related: [Development Plan](plan.md) · [Project Properties and Engine Composition](project-properties.md) · [Project Structure Design](project-structure.md) · [Code Generation Specification](codegen-spec.md) · [Script Design](script-design.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md) · [Audio System Design](audio-design.md)
+> Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
+> Related: [Development Plan](plan.md) · [Project Properties and Engine Composition](project-properties.md) · [Project Structure Design](project-structure.md) · [Code Generation Specification](codegen-spec.md) · [Script Design](script-design.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md) · [Audio System Design](audio-design.md) · [Audio/Video Export Design](media-export-design.md)
 > Manual: [Editor User Manual](../help/use/editor-manual.md)
 > Changes in this revision: **no scene concept**; objects and engine state live in `Objects/`; `Scripts/` holds scripts (separate from the runtime `Assets/`); `Generated/` holds the generated classes and `EngineState`; the editor distribution bundles the `engineg.dll` SDK; project ZIP export/import, project properties (`data.json` v2 / `EngineProperties`), and the two-part `Engine` are planned and not yet implemented; the implemented skeletal/skinning/animation system and the `onInit` lifecycle are integrated.
 
@@ -231,6 +231,8 @@ See [Development Plan](plan.md) §1 for the full source layout.
 | `CodePanel` | Read-only preview of the selected object's `Generated/Classes/<Class>.cpp` or `EngineState`. |
 | `WelcomePanel` | New Project, Open Project, Import archive, Recent Projects. |
 | `StatsPanel` | 3D/2D object count, camera/canvas/pipe count, frame time. |
+
+The planned audio/video export adds a **Preview (Default) / Export (Default)** drop-down at the top-right of each Camera and Recorder property block to switch the configuration set being edited; the drop-down does not affect which set preview or export uses. See [Audio/Video Export Design](media-export-design.md).
 
 **No project open by default**: the editor shows only the Welcome panel at
 startup (new, open, import, recent); while no project is open, the Objects,
@@ -572,6 +574,7 @@ skinning variant.
 | P8 Pipeline graph (basic version complete) | Camera → GraphicPipe → Canvas node graph; image/int typed ports, two rounded areas, single input/output, arrows, right-click cut, property pipes and the mapping graph passed to the renderer | The graph matches data and validation; edits can be saved and reopened, and code is generated correctly |
 | P9 Image tools (implemented) | Invert / Blend / Split / Copy and fixed-input Color / Value / Image nodes in the context menu; pipeline persistence and topological sorting; offscreen image render graph; remaining limitations: raster-only path, no thumbnails, no filtered asset picker | Tool nodes can be connected, validated, and saved; preview and runtime display processed images according to the graph |
 | P10 Project properties and engine composition (planned) | `EngineProperties` public types, splitting `Engine` into graphics/audio parts, `data.json` v2 and v1 migration, `EngineProperties.hpp` generation | The generated program creates its window and audio from project properties; the two `Engine` parts work end to end; editor round-trip and migration tests pass |
+| P11 Audio/video export and capability queries (planned) | Preview (Default) / Export (Default) configuration for cameras and recorders with the top-right property-block drop-down; Engine `hardwareRayTracingAvailable()` / `dlssAvailable()` queries; camera `tryHardwareRayTracing` and `dlssMode`; export-job parameters (sample rate, logic frame rate, render frame rate, simulation frames/time) and default-window-size output (see [Audio/Video Export Design](media-export-design.md)) | Preview uses only preview configuration and export uses only export configuration; capability queries drive the UI and validation; export jobs produce audio/video files with the specified parameters and output size equal to the default window size |
 
 ## 14. Risks and open questions
 

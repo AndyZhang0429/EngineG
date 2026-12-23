@@ -13,6 +13,7 @@
 - [脚本设计](design/script-design.md)
 - [骨骼动画系统设计（引擎侧）](design/skeletal-animation-design.md)
 - [音频系统设计](design/audio-design.md)
+- [音视频导出设计](design/media-export-design.md)
 - [天空盒与相机背景设计](design/skybox-design.md)
 
 ## 使用文档

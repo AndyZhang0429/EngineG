@@ -1,8 +1,8 @@
 # EngineG Audio System Design
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/audio-design.md)
-> Status: Design draft (updated 2026-12-22; audio backend: OpenAL Soft)
-> Related: [Development Plan](plan.md) · [Project Properties and Engine Composition](project-properties.md) · [Project Structure Design](project-structure.md) · [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) · [Script Design](script-design.md)
+> Status: Design draft (updated 2026-12-23; audio backend: OpenAL Soft)
+> Related: [Development Plan](plan.md) · [Project Properties and Engine Composition](project-properties.md) · [Project Structure Design](project-structure.md) · [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) · [Script Design](script-design.md) · [Audio/Video Export Design](media-export-design.md)
 > Scope: 3D emitters (`audioEmitter`), 2D sources (`audioSource2D`), recorders (`recorder`), per-object acoustic properties, the Doppler effect, the audio pipeline, and acoustic ray tracing.
 > Backend: OpenAL Soft (OpenAL 1.1 + EFX) handles device output, mixing, 3D spatialization, Doppler, and EFX effects; the engine handles source and acoustic semantics, PCM decoding, and acoustic ray tracing, and maps the results to OpenAL.
 
@@ -308,6 +308,11 @@ acoustic tracing results and serves as the receive end for mixing and recording:
 - The editor's Scene preview can use the editor camera as a temporary recorder;
   Game preview and runs launched with Start use the project's `recorder`. Only
   the preview view that currently has focus drives sound.
+
+> The planned audio/video export also splits the RecorderProp configuration into
+> Preview (Default) and Export (Default) sets; project preview and audio/video
+> export read only their respective set, with no cross-set fallback. See
+> [Audio/Video Export Design](media-export-design.md).
 
 ## 4. Audio pipeline
 

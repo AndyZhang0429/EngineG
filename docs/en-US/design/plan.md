@@ -1,11 +1,12 @@
 # EngineG Development Plan
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/plan.md)
-> Updated: 2026-12-22
+> Updated: 2026-12-23
 > Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](editor-design.md) ·
 > [Project Structure Design](project-structure.md) · [Code Generation Specification](codegen-spec.md) ·
 > [Script Design](script-design.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md) ·
-> [Audio System Design](audio-design.md) · [Project Properties and Engine Composition](project-properties.md)
+> [Audio System Design](audio-design.md) · [Project Properties and Engine Composition](project-properties.md) ·
+> [Audio/Video Export Design](media-export-design.md)
 
 ## 1. Current stage
 
@@ -138,6 +139,9 @@ The editor now supports the complete authoring workflow:
 - Architecture and schemas remain in [Editor Design](editor-design.md),
   [Project Structure Design](project-structure.md), and
   [Code Generation Specification](codegen-spec.md).
+- The audio/video export configuration model, Engine capability queries, and
+  camera rendering options are described in
+  [Audio/Video Export Design](media-export-design.md).
 
 ## 2. Known gaps
 
@@ -183,6 +187,19 @@ The editor now supports the complete authoring workflow:
 - `.egm` skeleton/animation blocks and editor-side animation timeline/clip
   editing remain future work.
 
+### Audio/video export
+
+- The editor does not support audio/video export yet; export containers,
+  encoders, and the export UI are not designed.
+- `CameraProp` and `RecorderProp` still have a single configuration set. They are
+  planned to split into Preview (Default) and Export (Default) sets, with a
+  drop-down at the top-right of each property block.
+- `Engine` has no public hardware ray-tracing or DLSS availability queries yet,
+  and cameras have no `tryHardwareRayTracing` or `dlssMode` options.
+- Audio/video export jobs need explicit sample rate, logic frame rate, render
+  frame rate, and simulation frames/time parameters; output size is planned to
+  use the project default window size. These are not implemented yet.
+
 ## 3. Next priorities
 
 | Priority | Work | Completion signal |
@@ -192,6 +209,7 @@ The editor now supports the complete authoring workflow:
 | P1 | Project shader catalog: load and reload `Assets/Shaders/` for in-editor preview/runtime | Adding or changing a project shader config affects the in-editor Game runtime without a standalone build. |
 | P2 | Asset workflow: filtered image/model picker, shader compilation/validation UI, tool thumbnails | Users can select assets without typing paths; tool nodes show a preview. |
 | P2 | Project distribution: zip import/export and SDK packaging UI | A project can be exported, imported into a new folder, regenerated, and built. |
+| P3 | Audio/video export and capability queries: Preview (Default) / Export (Default) sets for cameras and recorders, preview/export isolation, Engine hardware ray-tracing and DLSS availability queries, camera `tryHardwareRayTracing` / `dlssMode`, and export-job parameters for sample rate, logic/render frame rate, simulation frames/time, and default-window-size output | Preview uses only preview configuration and export uses only export configuration; capability queries drive the UI and validation; export jobs produce audio/video files with the specified parameters and output size equal to the default window size. |
 | P3 | Animation/editor tooling: skeleton/clip inspection, animation timeline, `.egm` skeleton/animation support | Skinned models can be inspected and animated in the editor. |
 | P3 | Editor history: undo/redo for object, property, and pipeline edits | Common edit/delete operations can be undone safely. |
 

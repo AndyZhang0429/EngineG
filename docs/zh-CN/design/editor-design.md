@@ -1,8 +1,8 @@
 # EngineG 编辑器设计
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/editor-design.md)
-> 状态：v4 草案（2026-12-22 更新）。v4 取代 v3。
-> 相关文档：[开发计划](plan.md) · [项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md)
+> 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
+> 相关文档：[开发计划](plan.md) · [项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [代码生成规范](codegen-spec.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音频系统设计](audio-design.md) · [音视频导出设计](media-export-design.md)
 > 使用手册：[编辑器用户手册](../help/use/editor-manual.md)
 > 本版变化：**没有 scene 概念**；物体与引擎状态在 `Objects/`；`Scripts/` 存放脚本（独立于运行期 `Assets/`）；`Generated/` 存放生成的类与 `EngineState`；编辑器发行版自带 `engineg.dll` SDK；项目 zip 导出/导入、项目属性（`data.json` v2 / `EngineProperties`）与 `Engine` 两部件仍为规划，尚未实现；接入已实现的骨骼、蒙皮与动画系统以及 `onInit` 生命周期。
 
@@ -151,6 +151,8 @@ flowchart TB
 | `CodePanel` | 只读预览选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState`。 |
 | `WelcomePanel` | 新建项目、打开项目、导入压缩包、最近的项目。 |
 | `StatsPanel` | 3D/2D 物体数，相机/画布/pipe 数，帧时间。 |
+
+规划中的音视频导出为 Camera 与 Recorder 属性块各增加一个位于右上角的下拉框，用于在 Preview (Default) 与 Export (Default) 两套配置之间切换；该下拉框只切换当前编辑的配置集，不决定预览或导出实际使用哪套配置。详见[音视频导出设计](media-export-design.md)。
 
 **默认不打开项目**：编辑器启动时只显示欢迎面板（新建、打开、导入、最近的项目）；未打开项目时，对象、检视器、预览、项目、控制台与代码面板禁用，构建、运行与导出也禁用。新建项目前不创建项目目录；导入按第 9 节新建项目到新文件夹。
 
@@ -321,6 +323,7 @@ flowchart TB
 | P8 管线图（基础已完成） | Camera → GraphicPipe → Canvas 节点图；image/int 类型端口、两个圆角区域、单入单出、箭头、右键切断、属性管道与映射图传入渲染器 | 图与数据及校验一致；图可编辑、保存并重新打开，代码生成正确 |
 | P9 图像工具（已实现） | 右键菜单中的**反相** / **混合** / **分离** / **复制**与固定输入**颜色** / **数值** / **图像**节点；管线持久化与拓扑排序；离屏图像渲染图；剩余限制：仅光栅路径、无缩略图、无筛选资源选择器 | 工具节点可连线、校验与保存；预览与运行时按图显示处理后的图像 |
 | P10 项目属性与引擎组成（规划） | `EngineProperties` 公共类型、`Engine` 拆为图像/音频两部分、`data.json` v2 与 v1 迁移、`EngineProperties.hpp` 生成 | 生成程序按项目属性创建窗口与音频；`Engine` 两部分的接口贯通；编辑器的往返与迁移测试通过 |
+| P11 音视频导出与能力查询（规划） | 相机/录音器的 Preview (Default) / Export (Default) 配置与属性块右上角下拉；Engine 的 `hardwareRayTracingAvailable()` / `dlssAvailable()` 查询；相机的 `tryHardwareRayTracing` 与 `dlssMode`；导出任务参数（采样率、逻辑帧率、渲染帧率、模拟帧数/时间）与默认窗口大小输出（详见[音视频导出设计](media-export-design.md)） | 预览只用预览配置、导出只用导出配置；能力查询驱动 UI 与校验；导出任务按指定参数产出音视频文件且输出大小等于默认窗口大小 |
 
 ## 14. 风险与待确认
 

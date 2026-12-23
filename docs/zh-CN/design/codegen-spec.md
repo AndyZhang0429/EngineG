@@ -1,8 +1,8 @@
 # EngineG 代码生成规范
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/codegen-spec.md)
-> 状态：v4 草案（2026-12-22 更新）。v4 取代 v3。
-> 相关文档：[项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)
+> 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
+> 相关文档：[项目属性与引擎组成](project-properties.md) · [项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [脚本设计](script-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md) · [音视频导出设计](media-export-design.md)
 > 范围：本版没有 scene 概念：输入是 `data.json` + `Objects/`（物体 + 引擎状态），输出是 `Generated/`（Classes + EngineState + main）；已对接 `AnimatorProp` 与 `onInit` 生命周期。
 
 ## 1. 输入与输出
@@ -132,6 +132,7 @@
 - `props.animator`：`clip` 可以为空（静止姿态）；非空 clip 对应模型内嵌的动画片段，可能由脚本的 `onInit` 注入；`speed` 为 float（负值倒放），`loop`/`autoplay` 为 bool；生成器不会自动选择第一个 clip。
 - 图像 pipe 绑定：`props.graphicPipeInput.pipe`（相机）与 `props.canvas.pipe`（画布）引用 `engine.json.pipes[].id`；每个 pipe 最多有一个相机输入和一个画布输出。
 - 相机 IO 的 `targetWidth` / `targetHeight` 是必需输入，通过 `propertyPipes` 从画布的 `actualWidth` / `actualHeight` 属性输出接入；未连接时校验报错。
+- **规划中的音视频导出**：相机与录音器属性将拆分为 `preview` / `export` 两套配置，并增加 `tryHardwareRayTracing` / `dlssMode`；当前生成模板仍按单套字段描述，未来变更见[音视频导出设计](media-export-design.md)。
 
 ## 3. 命名
 

@@ -1,10 +1,11 @@
 # EngineG Project Properties and Engine Composition
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/project-properties.md)
-> Status: Planning draft (updated 2026-12-22)
+> Status: Planning draft (updated 2026-12-23)
 > Related: [Project Structure Design](project-structure.md) ·
 > [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) ·
-> [Audio System Design](audio-design.md) · [Development Plan](plan.md)
+> [Audio System Design](audio-design.md) · [Development Plan](plan.md) ·
+> [Audio/Video Export Design](media-export-design.md)
 > Implementation status: This document defines the target design; the current
 > C++ implementation still uses `data.json` v1 and the old `Engine` construction
 > form. Adoption will proceed in stages per this plan.
@@ -69,6 +70,9 @@
 Window properties take effect only when the graphics part creates the window;
 runtime resizing by the user is handled by the window system and is not written
 back to project properties.
+
+Audio/video export output width and height also use the default window width and
+height defined here; see [Audio/Video Export Design](media-export-design.md).
 
 ### 2.2 `engine.audio` (default audio configuration)
 

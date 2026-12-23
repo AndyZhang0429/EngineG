@@ -1,12 +1,12 @@
 # EngineG Project Structure Design
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/project-structure.md)
-> Status: v4 draft (updated 2026-12-22). Supersedes v3.
+> Status: v4 draft (updated 2026-12-23). Supersedes v3.
 > Related: [Project Properties and Engine Composition](project-properties.md) ·
 > [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) ·
 > [Script Design](script-design.md) ·
 > [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md) ·
-> [Audio System Design](audio-design.md)
+> [Audio System Design](audio-design.md) · [Audio/Video Export Design](media-export-design.md)
 > Changes in this version: **no scene concept**; objects and engine state live under
 > `Objects/`; `Generated/` holds generated code; `Scripts/` holds scripts (separate
 > from the runtime `Assets/`); the editor bundles the `engineg.dll` SDK; the
@@ -264,6 +264,11 @@ a group of objects plus engine state.
   spv; that shader uses the same descriptor sets, push constants, and
   `resultImage` output convention as `rt.comp`, and supersampling is read from
   `counts.z` of the push constants.
+- **Planned audio/video export**: camera and recorder properties will split into
+  `preview` and `export` configuration sets and gain the camera fields
+  `tryHardwareRayTracing` / `dlssMode`; the schema in this section remains
+  single-set for now. See [Audio/Video Export Design](media-export-design.md) for
+  migration and field definitions.
 
 ### 2.4 Write rules
 
