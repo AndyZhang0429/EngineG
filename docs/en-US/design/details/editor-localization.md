@@ -21,8 +21,8 @@ The editor localizes UI text through the global `Strings` namespace and language
 
 | File | Language | `language` code |
 | --- | --- | --- |
-| `assets/json/strings_en_US.json` | English (United States) | `en-US` |
-| `assets/json/strings_zh_cn.json` | Simplified Chinese | `zh-CN` |
+| `assets/json/strings_en-US.json` | English (United States) | `en-US` |
+| `assets/json/strings_zh-CN.json` | Simplified Chinese | `zh-CN` |
 
 Both files are UTF-8 (no BOM):
 
@@ -128,8 +128,8 @@ States) at runtime does not rebuild the font atlas.
 
 1. Replace the hard-coded text in the relevant module under `src/editor/` with
    `Strings::getString("engineg.<module>.<name>")` (or `Strings::format`).
-2. Add one entry to `strings` in both `assets/json/strings_en_US.json` and
-   `assets/json/strings_zh_cn.json`, using the same key.
+2. Add one entry to `strings` in both `assets/json/strings_en-US.json` and
+   `assets/json/strings_zh-CN.json`, using the same key.
 3. Keep placeholders identical in both languages when placeholders are present.
 4. Configure and build with `-DENGINEG_BUILD_TESTS=ON` (off by default), build
    `engineg_editor` and `editor_data_tests`, and run
@@ -140,7 +140,7 @@ States) at runtime does not rebuild the font atlas.
 1. Add a value to `Strings::Language` and register its code in `languageCode()`
    / `tryLanguageFromCode()` / `languages()`.
 2. Add `strings_<code>.json` under `assets/json/`, copy every key from
-   `strings_en_US.json`, and translate the values.
+   `strings_en-US.json`, and translate the values.
 3. Add the display name to `languageNameKey()` in `PreferencesPanel.cpp` and to
    the JSON language-name keys (`engineg.language.*`).
 4. If the language needs extra glyphs, add a font source in

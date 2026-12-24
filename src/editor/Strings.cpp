@@ -67,10 +67,10 @@ std::string compactLanguageCode(std::string_view code){
 const char* catalogFileName(Language language){
     switch(language){
         case Language::Chinese:
-            return "strings_zh_cn.json";
+            return "strings_zh-CN.json";
         case Language::English:
         default:
-            return "strings_en_US.json";
+            return "strings_en-US.json";
     }
 }
 

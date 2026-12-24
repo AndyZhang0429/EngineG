@@ -1178,10 +1178,10 @@ void testStrings(){
     const fs::path catalogDirectory =
         fs::path(ENGINEG_SOURCE_DIR) / "assets" / "json";
     const nlohmann::json english = nlohmann::json::parse(
-        readText(catalogDirectory / "strings_en_US.json")
+        readText(catalogDirectory / "strings_en-US.json")
     );
     const nlohmann::json chinese = nlohmann::json::parse(
-        readText(catalogDirectory / "strings_zh_cn.json")
+        readText(catalogDirectory / "strings_zh-CN.json")
     );
     CHECK(english["format"] == "engineg.strings");
     CHECK(chinese["format"] == "engineg.strings");

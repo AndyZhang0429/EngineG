@@ -21,8 +21,8 @@
 
 | 文件 | 语言 | `language` 代码 |
 | --- | --- | --- |
-| `assets/json/strings_en_US.json` | English (United States) | `en-US` |
-| `assets/json/strings_zh_cn.json` | 简体中文 | `zh-CN` |
+| `assets/json/strings_en-US.json` | English (United States) | `en-US` |
+| `assets/json/strings_zh-CN.json` | 简体中文 | `zh-CN` |
 
 每个文件均为 UTF-8（无 BOM）编码：
 
@@ -94,14 +94,14 @@ ImGui 用窗口标题生成停靠与弹窗 ID，因此不能直接把翻译后�
 ### 新增一条文案
 
 1. 在 `src/editor/` 对应模块里用 `Strings::getString("engineg.<module>.<name>")`（或 `Strings::format`）替换硬编码；
-2. 在 `assets/json/strings_en_US.json` 与 `assets/json/strings_zh_cn.json` 的 `strings` 中各加一条，键名相同；
+2. 在 `assets/json/strings_en-US.json` 与 `assets/json/strings_zh-CN.json` 的 `strings` 中各加一条，键名相同；
 3. 带占位符时保持两种语言的占位符一致；
 4. 以 `-DENGINEG_BUILD_TESTS=ON` 配置并构建（默认关闭），构建 `engineg_editor` 与 `editor_data_tests`，并运行 `ctest --test-dir build --output-on-failure`。
 
 ### 新增一种语言
 
 1. 在 `Strings::Language` 增加枚举值，并在 `languageCode()` / `tryLanguageFromCode()` / `languages()` 中登记代码；
-2. 在 `assets/json/` 增加 `strings_<code>.json`，复制 `strings_en_US.json` 的全部键并翻译；
+2. 在 `assets/json/` 增加 `strings_<code>.json`，复制 `strings_en-US.json` 的全部键并翻译；
 3. 在 `PreferencesPanel.cpp` 的 `languageNameKey()` 与 JSON 的语言名称键（`engineg.language.*`）中补充显示名；
 4. 如果该语言需要额外字形，在 `configureEditorFonts()` 中补充字体来源；
 5. 在 `src/test/editor_data_tests.cpp` 的 `testStrings()` 中增加断言。
