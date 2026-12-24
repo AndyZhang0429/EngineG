@@ -1,9 +1,9 @@
 # EngineG Script Design
 
-> Language: English (United States) · [简体中文](../../../zh-CN/design/details/script-design.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/design/details/script.md)
 > Status: v3 (updated 2026-12-23). Supersedes v2.
 > Code documentation: [MonoBehavior](../../help/develop/src/engine/objects/MonoBehavior.md) · [MonoBehavior2D](../../help/develop/src/engine/objects/MonoBehavior2D.md) · [ScriptCatalog](../../help/develop/src/editor/scripts/ScriptCatalog.hpp.md)
-> Related: [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md)
+> Related: [Editor Design](editor.md) · [Code Generation Specification](codegen-spec.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation.md)
 
 ## Overview
 
@@ -168,7 +168,7 @@ Public interface (`<engine/objects/properties/AnimatorProp.hpp>`, implemented):
 - skinning is rendered by the engine: the default shader provides a `skinVertex`
   variant (raster GPU skinning, OIT, ray-traced CPU skinning); the `.egm`
   skeleton/animation block is not implemented yet; see
-  [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md)
+  [Skeletal Animation System Design (Engine Side)](skeletal-animation.md)
   for the detailed engine design.
 
 ### 5. Generated code contract

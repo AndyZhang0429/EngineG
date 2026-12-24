@@ -2,7 +2,7 @@
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/project-distribution.md)
 > Updated: 2026-12-23
-> Related: [Development Plan](../plan.md) · [Editor Design](editor-design.md) · [Project Structure Design](project-structure.md)
+> Related: [Development Plan](../plan.md) · [Editor Design](editor.md) · [Project Structure Design](project-structure.md)
 
 ## Overview
 

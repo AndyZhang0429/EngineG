@@ -1,8 +1,8 @@
 # EngineG 音频系统设计
 
-> 语言：简体中文 · [English (United States)](../../../en-US/design/details/audio-design.md)
+> 语言：简体中文 · [English (United States)](../../../en-US/design/details/audio.md)
 > 状态：设计草案（2026-12-23 更新，声音后端采用 OpenAL Soft）
-> 相关文档：[音视频导出设计](media-export-design.md) · [项目属性与引擎组成](project-properties.md)
+> 相关文档：[音视频导出设计](audio-video-export.md) · [项目属性与引擎组成](project-properties.md)
 
 ## 概述
 
@@ -232,7 +232,7 @@ flowchart TB
 - v1 只保留一个有效 `recorder`。存在多个 `recorder` 时，编辑器发出警告，运行时取场景遍历中的第一个；没有录音器时，3D 声音静音并给出一次警告，2D 声音不受影响。
 - 编辑器场景预览可使用编辑器相机作为临时录音器；游戏预览与由“开始”启动的运行使用项目的 `recorder`。只有当前获得焦点的预览视图驱动声音。
 
-> 规划中的音视频导出将 RecorderProp 的配置同样拆分为 Preview (Default) 与 Export (Default) 两套；项目预览与音视频导出分别只读取对应配置集，互不回退。详见[音视频导出设计](media-export-design.md)。
+> 规划中的音视频导出将 RecorderProp 的配置同样拆分为 Preview (Default) 与 Export (Default) 两套；项目预览与音视频导出分别只读取对应配置集，互不回退。详见[音视频导出设计](audio-video-export.md)。
 
 ### 4. 音频管线
 

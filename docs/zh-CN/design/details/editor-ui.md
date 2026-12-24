@@ -3,7 +3,7 @@
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/editor-ui.md)
 > 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
 > 代码文档：[src/editor](../../help/develop/src/editor/README.md)
-> 相关文档：[编辑器设计](editor-design.md) · [编辑器功能设计](editor-function.md)
+> 相关文档：[编辑器设计](editor.md) · [编辑器功能设计](editor-function.md)
 
 ## 概述
 

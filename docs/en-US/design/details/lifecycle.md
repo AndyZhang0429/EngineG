@@ -2,7 +2,7 @@
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/lifecycle.md)
 > Updated: 2026-12-23
-> Related: [Development Plan](../plan.md) · [Editor Design](editor-design.md) · [Project Structure Design](project-structure.md) · [Editor User Manual](../../help/use/editor-manual.md)
+> Related: [Development Plan](../plan.md) · [Editor Design](editor.md) · [Project Structure Design](project-structure.md) · [Editor User Manual](../../help/use/editor-manual.md)
 
 ## Overview
 

@@ -7,16 +7,16 @@
 - [开发计划](design/plan.md)
 - [项目结构设计](design/details/project-structure.md)
 - [项目属性与引擎组成](design/details/project-properties.md)
-- [编辑器设计](design/details/editor-design.md)
+- [编辑器设计](design/details/editor.md)
 - [编辑器功能设计](design/details/editor-function.md)
 - [编辑器 UI](design/details/editor-ui.md)
 - [编辑器本地化（Strings）](design/details/editor-localization.md)
 - [代码生成规范](design/details/codegen-spec.md)
-- [脚本设计](design/details/script-design.md)
-- [骨骼动画系统设计（引擎侧）](design/details/skeletal-animation-design.md)
-- [音频系统设计](design/details/audio-design.md)
-- [音视频导出设计](design/details/media-export-design.md)
-- [天空盒与相机背景设计](design/details/skybox-design.md)
+- [脚本设计](design/details/script.md)
+- [骨骼动画系统设计（引擎侧）](design/details/skeletal-animation.md)
+- [音频系统设计](design/details/audio.md)
+- [音视频导出设计](design/details/audio-video-export.md)
+- [天空盒与相机背景设计](design/details/skybox.md)
 
 计划中各项功能的详细说明位于 `design/details/`，可从[开发计划](design/plan.md)进入。
 
@@ -40,4 +40,5 @@
 - 开发者文档包含目录/文件/类概述、源码注释与用例；概述使用当前语言，源码注释与用例保留原文。
 - 每篇文档都有简体中文与英文两个版本，基础文件名相同，语言由 `en-US/` 或 `zh-CN/` 目录标识。
 - 文档内链接指向同一语言的文档；每篇文档的头部都提供语言切换链接。
+- 文件名按文档主题命名，不使用提示未完成或已完成状态的词汇，也不包含 `design`。
 - 所有文件均为 UTF-8（无 BOM）编码的 Markdown。

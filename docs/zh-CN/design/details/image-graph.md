@@ -1,8 +1,8 @@
 # EngineG 图像图功能对等
 
-> 语言：简体中文 · [English (United States)](../../../en-US/design/details/image-graph-parity.md)
+> 语言：简体中文 · [English (United States)](../../../en-US/design/details/image-graph.md)
 > 更新：2026-12-23
-> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor-design.md)
+> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor.md)
 
 ## 概述
 

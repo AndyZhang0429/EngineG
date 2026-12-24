@@ -1,8 +1,8 @@
 # EngineG Image Graph Parity
 
-> Language: English (United States) · [简体中文](../../../zh-CN/design/details/image-graph-parity.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/design/details/image-graph.md)
 > Updated: 2026-12-23
-> Related: [Development Plan](../plan.md) · [Editor Design](editor-design.md)
+> Related: [Development Plan](../plan.md) · [Editor Design](editor.md)
 
 ## Overview
 

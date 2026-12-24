@@ -3,7 +3,7 @@
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/editor-localization.md)
 > Status: Implemented (updated 2026-12-23)
 > Code documentation: [Strings.hpp.md](../../help/develop/src/editor/Strings.hpp.md)
-> Related: [Editor Design](editor-design.md) · [Editor UI](editor-ui.md)
+> Related: [Editor Design](editor.md) · [Editor UI](editor-ui.md)
 
 ## Overview
 

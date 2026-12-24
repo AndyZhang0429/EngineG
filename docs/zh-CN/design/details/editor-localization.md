@@ -3,7 +3,7 @@
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/editor-localization.md)
 > 状态：已实现（2026-12-23 更新）
 > 代码文档：[Strings.hpp.md](../../help/develop/src/editor/Strings.hpp.md)
-> 相关文档：[编辑器设计](editor-design.md) · [编辑器 UI](editor-ui.md)
+> 相关文档：[编辑器设计](editor.md) · [编辑器 UI](editor-ui.md)
 
 ## 概述
 

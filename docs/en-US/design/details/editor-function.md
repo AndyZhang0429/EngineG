@@ -3,7 +3,7 @@
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/editor-function.md)
 > Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
 > Code documentation: [src/editor](../../help/develop/src/editor/README.md)
-> Related: [Editor Design](editor-design.md) · [Editor UI](editor-ui.md) · [Development Plan](../plan.md)
+> Related: [Editor Design](editor.md) · [Editor UI](editor-ui.md) · [Development Plan](../plan.md)
 
 ## Overview
 
@@ -28,9 +28,9 @@ Editor functionality is built around code-generated 3D/2D projects: the user cre
 - [Scene, Game, and 2D Layout previews, plus starting/stopping the in-editor runtime.](preview-runtime.md)
 - [Code generation, asynchronous builds, full rebuilds, and automatic generation synchronization.](build-codegen-runtime.md)
 - [Project archive export/import and SDK/game packages (planned).](project-distribution.md)
-- [Script system integration.](script-design.md)
-- [Skeletal animation system integration.](skeletal-animation-design.md)
-- [Audio system integration.](audio-design.md)
-- [Camera and skybox system integration.](skybox-design.md)
+- [Script system integration.](script.md)
+- [Skeletal animation system integration.](skeletal-animation.md)
+- [Audio system integration.](audio.md)
+- [Camera and skybox system integration.](skybox.md)
 - [Editor preferences and shortcuts.](preferences-shortcuts.md)
 - [Editor localization settings.](editor-localization.md)

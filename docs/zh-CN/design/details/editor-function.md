@@ -3,7 +3,7 @@
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/editor-function.md)
 > 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
 > 代码文档：[src/editor](../../help/develop/src/editor/README.md)
-> 相关文档：[编辑器设计](editor-design.md) · [编辑器 UI](editor-ui.md) · [开发计划](../plan.md)
+> 相关文档：[编辑器设计](editor.md) · [编辑器 UI](editor-ui.md) · [开发计划](../plan.md)
 
 ## 概述
 
@@ -28,9 +28,9 @@
 - [场景、游戏与 2D 布局预览，以及开始/停止编辑器内运行时。](preview-runtime.md)
 - [代码生成、异步构建、重新构建与自动生成同步。](build-codegen-runtime.md)
 - [项目压缩包导出/导入与 SDK/游戏运行包（规划）。](project-distribution.md)
-- [脚本系统集成。](script-design.md)
-- [骨骼动画系统集成。](skeletal-animation-design.md)
-- [音频系统集成。](audio-design.md)
-- [相机与天空盒系统集成。](skybox-design.md)
+- [脚本系统集成。](script.md)
+- [骨骼动画系统集成。](skeletal-animation.md)
+- [音频系统集成。](audio.md)
+- [相机与天空盒系统集成。](skybox.md)
 - [编辑器首选项与快捷键。](preferences-shortcuts.md)
 - [编辑器本地化设置。](editor-localization.md)

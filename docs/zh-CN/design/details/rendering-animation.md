@@ -1,8 +1,8 @@
 # EngineG 渲染与动画后续工作
 
-> 语言：简体中文 · [English (United States)](../../../en-US/design/details/rendering-animation-follow-up.md)
+> 语言：简体中文 · [English (United States)](../../../en-US/design/details/rendering-animation.md)
 > 更新：2026-12-23
-> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)
+> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation.md)
 
 ## 概述
 

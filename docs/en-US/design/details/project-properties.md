@@ -2,7 +2,7 @@
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/project-properties.md)
 > Status: Planning draft (updated 2026-12-23)
-> Related: [Project Structure Design](project-structure.md) · [Editor Design](editor-design.md) · [Audio/Video Export Design](media-export-design.md)
+> Related: [Project Structure Design](project-structure.md) · [Editor Design](editor.md) · [Audio/Video Export Design](audio-video-export.md)
 
 ## Overview
 
@@ -78,7 +78,7 @@ runtime resizing by the user is handled by the window system and is not written
 back to project properties.
 
 Audio/video export output width and height also use the default window width and
-height defined here; see [Audio/Video Export Design](media-export-design.md).
+height defined here; see [Audio/Video Export Design](audio-video-export.md).
 
 #### 2.2 `engine.audio` (default audio configuration)
 
@@ -186,7 +186,7 @@ runtime parts:
 | Part | Responsibilities |
 | --- | --- |
 | Graphics part `GraphicsSystem` | Creates the window from `properties.graphics.window` (position/size/title/resizable); GLFW/Vulkan context, renderer, graphics resource cache, cameras/previews, `render()`, and graphics reload |
-| Audio part `AudioSystem` | Initializes OpenAL Soft from `properties.audio`, loads the pipeline asset, and sets initial volume/mute; PCM decoding and buffer queues, 3D/2D sources, recorder listener, acoustic tracing, and EFX mapping (see [Audio System Design](audio-design.md)) |
+| Audio part `AudioSystem` | Initializes OpenAL Soft from `properties.audio`, loads the pipeline asset, and sets initial volume/mute; PCM decoding and buffer queues, 3D/2D sources, recorder listener, acoustic tracing, and EFX mapping (see [Audio System Design](audio.md)) |
 
 Shared scene roots, the `EngineState` object tree, behavior lifecycle,
 `update(dt)` scheduling, and thread synchronization remain the responsibility of

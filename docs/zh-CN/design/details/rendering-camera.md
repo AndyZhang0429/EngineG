@@ -2,7 +2,7 @@
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/rendering-camera.md)
 > 更新：2026-12-23
-> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor-design.md) · [天空盒与相机背景设计](skybox-design.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)
+> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor.md) · [天空盒与相机背景设计](skybox.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation.md)
 
 ## 概述
 

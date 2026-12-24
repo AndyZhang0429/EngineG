@@ -1,6 +1,6 @@
 # EngineG Editor Design
 
-> Language: English (United States) · [简体中文](../../../zh-CN/design/details/editor-design.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/design/details/editor.md)
 > Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
 > Code documentation: [src/editor](../../help/develop/src/editor/README.md)
 > Related: [Development Plan](../plan.md) · [Editor Functional Design](editor-function.md) · [Editor UI](editor-ui.md)
@@ -74,7 +74,7 @@ flowchart TB
 | Image pipes have one input and one output and no fixed resolution; a canvas exposes `actualWidth/Height` (two integers), and camera IO receives `targetWidth/Height`, connected through `propertyPipes` | Validate port types, single connections, and required inputs, and topologically sort by dynamic image edges |
 | A single mapping logic graph (`PipelineMappingGraph`) is handed to the renderer; nodes only reference existing cameras and canvases | The editor preview and the generated runtime both pass in the same graph; cameras are not created dynamically |
 | The camera's `rayTracing`/`rayTracingSupersampling`/`raytracingShader` fields are per camera (supersampling is a **positive integer**: 1 = off, 2 = 2×2); the engine renders per camera and can mix rasterization and ray tracing; supersampling is passed to the shader as a push constant on that camera's ray-tracing dispatch; ray tracing can use the `shader` compute SPIR-V named in a JSON config instead of the built-in `rt.comp.spv`, while rasterization still uses the object's own shader | Supersampling must be an integer >= 1; an empty `raytracingShader` uses the built-in shader, and a non-empty value must be a JSON under `Assets/Shaders/` that declares a `shader` compute file |
-| Cameras have per-camera `skyboxMode`/`skybox`/`skyboxTime`/`skyboxVariant`/`clearColor` fields; `Assets/Skyboxes/` stores cubemaps and custom skybox definitions; the engine draws the background per camera, and the image-tool path preserves the camera image's alpha | The Inspector provides a Skybox group, Clear Color, the JSON path, and two int32 shader parameters; validation, code generation, and F2 reference updates are wired in; see [Skybox and Camera Background Design](skybox-design.md) |
+| Cameras have per-camera `skyboxMode`/`skybox`/`skyboxTime`/`skyboxVariant`/`clearColor` fields; `Assets/Skyboxes/` stores cubemaps and custom skybox definitions; the engine draws the background per camera, and the image-tool path preserves the camera image's alpha | The Inspector provides a Skybox group, Clear Color, the JSON path, and two int32 shader parameters; validation, code generation, and F2 reference updates are wired in; see [Skybox and Camera Background Design](skybox.md) |
 | `MonoBehavior`/`MonoBehavior2D` implement `onInit/onStart/onUpdate/onReversedUpdate/onRender/onReversedRender/onDestroy`; `Engine` owns attach → init → start → destroy → detach; `onInit` is called before the window and Vulkan are created | Generated classes only register behaviors; scripts prepare meshes/clips in `onInit` (do not call `Engine` methods that depend on `Impl`), handle pre-first-frame work in `onStart`, and clean up inside the engine destructor in `onDestroy` |
 | `Engine::update(dt)` locks `sceneMutex_` and drives 3D+2D; `render()` runs `onRender` and collects draws inside the lock, then releases it | The editor is single-threaded; generated projects keep the two-thread model of `src/test/main.cpp` |
 | `engineg` has been changed to SHARED (`engineg.dll`), but `ENGINEG_API` exports and SDK install/export are still missing; resource lookup searches upward from cwd for `assets/...` | Interface exports and SDK packaging are still needed, along with an asset root setting (`Assets/`) |
@@ -237,7 +237,7 @@ The repository's `src/` tree is the source of truth for the full source layout.
 | `WelcomePanel` | New Project, Open Project, Import archive, Recent Projects. |
 | `StatsPanel` | 3D/2D object count, camera/canvas/pipe count, frame time. |
 
-The planned audio/video export adds a **Preview (Default) / Export (Default)** drop-down at the top-right of each Camera and Recorder property block to switch the configuration set being edited; the drop-down does not affect which set preview or export uses. See [Audio/Video Export Design](media-export-design.md).
+The planned audio/video export adds a **Preview (Default) / Export (Default)** drop-down at the top-right of each Camera and Recorder property block to switch the configuration set being edited; the drop-down does not affect which set preview or export uses. See [Audio/Video Export Design](audio-video-export.md).
 
 **No project open by default**: the editor shows only the Welcome panel at
 startup (new, open, import, recent); while no project is open, the Objects,
@@ -425,7 +425,7 @@ See [Code Generation Specification](codegen-spec.md) for the full contract.
   runtime preview uses the project's `Assets/Shaders`, and if the config lacks a
   usable `skinVertex`, skinned meshes fall back to the bind pose with a warning
   (see
-  [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md)).
+  [Skeletal Animation System Design (Engine Side)](skeletal-animation.md)).
 
 ### 8. Build, run, and SDK
 
@@ -517,7 +517,7 @@ See [Code Generation Specification](codegen-spec.md) for the full contract.
   owned by `Engine`.
 - Scripts do not run in the editor preview; generated projects use two threads
   by default.
-- See [Script Design](script-design.md) for the full rules.
+- See [Script Design](script.md) for the full rules.
 
 ### 11. ImGui integration
 
@@ -571,7 +571,7 @@ skinning variant.
 | P8 Pipeline graph (basic version complete) | Camera → GraphicPipe → Canvas node graph; image/int typed ports, two rounded areas, single input/output, arrows, right-click cut, property pipes and the mapping graph passed to the renderer | The graph matches data and validation; edits can be saved and reopened, and code is generated correctly |
 | P9 Image tools (implemented) | Invert / Blend / Split / Copy and fixed-input Color / Value / Image nodes in the context menu; pipeline persistence and topological sorting; offscreen image render graph; remaining limitations: raster-only path, no thumbnails, no filtered asset picker | Tool nodes can be connected, validated, and saved; preview and runtime display processed images according to the graph |
 | P10 Project properties and engine composition (planned) | `EngineProperties` public types, splitting `Engine` into graphics/audio parts, `data.json` v2 and v1 migration, `EngineProperties.hpp` generation | The generated program creates its window and audio from project properties; the two `Engine` parts work end to end; editor round-trip and migration tests pass |
-| P11 Audio/video export and capability queries (planned) | Preview (Default) / Export (Default) configuration for cameras and recorders with the top-right property-block drop-down; Engine `hardwareRayTracingAvailable()` / `dlssAvailable()` queries; camera `tryHardwareRayTracing` and `dlssMode`; export-job parameters (sample rate, logic frame rate, render frame rate, simulation frames/time) and default-window-size output (see [Audio/Video Export Design](media-export-design.md)) | Preview uses only preview configuration and export uses only export configuration; capability queries drive the UI and validation; export jobs produce audio/video files with the specified parameters and output size equal to the default window size |
+| P11 Audio/video export and capability queries (planned) | Preview (Default) / Export (Default) configuration for cameras and recorders with the top-right property-block drop-down; Engine `hardwareRayTracingAvailable()` / `dlssAvailable()` queries; camera `tryHardwareRayTracing` and `dlssMode`; export-job parameters (sample rate, logic frame rate, render frame rate, simulation frames/time) and default-window-size output (see [Audio/Video Export Design](audio-video-export.md)) | Preview uses only preview configuration and export uses only export configuration; capability queries drive the UI and validation; export jobs produce audio/video files with the specified parameters and output size equal to the default window size |
 
 ### 14. Risks and open questions
 

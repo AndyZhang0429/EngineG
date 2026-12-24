@@ -1,9 +1,9 @@
 # EngineG Skeletal Animation System Design (Engine Side)
 
-> Language: English (United States) · [简体中文](../../../zh-CN/design/details/skeletal-animation-design.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/design/details/skeletal-animation.md)
 > Status: Design draft (v1; updated 2026-12-23)
 > Code documentation: [Mesh](../../help/develop/src/engine/objects/properties/Mesh.md) · [AnimationRuntime](../../help/develop/src/engine/animation/AnimationRuntime.md) · [AnimatorProp](../../help/develop/src/engine/objects/properties/AnimatorProp.md)
-> Related: [Project Structure Design](project-structure.md) · [Script Design](script-design.md) · [Editor Design](editor-design.md)
+> Related: [Project Structure Design](project-structure.md) · [Script Design](script.md) · [Editor Design](editor.md)
 
 ## Overview
 

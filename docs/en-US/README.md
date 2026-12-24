@@ -9,16 +9,16 @@ the same directory layout, file names, and section structure.
 - [Development Plan](design/plan.md)
 - [Project Structure Design](design/details/project-structure.md)
 - [Project Properties and Engine Composition](design/details/project-properties.md)
-- [Editor Design](design/details/editor-design.md)
+- [Editor Design](design/details/editor.md)
 - [Editor Functional Design](design/details/editor-function.md)
 - [Editor UI](design/details/editor-ui.md)
 - [Editor Localization (Strings)](design/details/editor-localization.md)
 - [Code Generation Specification](design/details/codegen-spec.md)
-- [Script Design](design/details/script-design.md)
-- [Skeletal Animation System Design (Engine Side)](design/details/skeletal-animation-design.md)
-- [Audio System Design](design/details/audio-design.md)
-- [Audio/Video Export Design](design/details/media-export-design.md)
-- [Skybox and Camera Background Design](design/details/skybox-design.md)
+- [Script Design](design/details/script.md)
+- [Skeletal Animation System Design (Engine Side)](design/details/skeletal-animation.md)
+- [Audio System Design](design/details/audio.md)
+- [Audio/Video Export Design](design/details/audio-video-export.md)
+- [Skybox and Camera Background Design](design/details/skybox.md)
 
 Detailed descriptions of the functions in the plan live in `design/details/` and
 are reachable from the [Development Plan](design/plan.md).
@@ -56,4 +56,6 @@ are reachable from the [Development Plan](design/plan.md).
   `zh-CN/` folder.
 - Links point to documents in the same language. Each document has a language
   switch in its header.
+- File names describe the document topic, avoid wording that signals unfinished
+  or finished status, and do not contain `design`.
 - All files are Markdown in UTF-8 without BOM.

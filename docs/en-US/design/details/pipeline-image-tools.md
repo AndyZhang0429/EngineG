@@ -2,7 +2,7 @@
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/pipeline-image-tools.md)
 > Updated: 2026-12-23
-> Related: [Development Plan](../plan.md) · [Editor Design](editor-design.md) · [Code Generation Specification](codegen-spec.md)
+> Related: [Development Plan](../plan.md) · [Editor Design](editor.md) · [Code Generation Specification](codegen-spec.md)
 
 ## Overview
 

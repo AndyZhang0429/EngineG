@@ -1,9 +1,9 @@
 # EngineG 脚本设计
 
-> 语言：简体中文 · [English (United States)](../../../en-US/design/details/script-design.md)
+> 语言：简体中文 · [English (United States)](../../../en-US/design/details/script.md)
 > 状态：v3（2026-12-23 更新）。取代 v2。
 > 代码文档：[MonoBehavior](../../help/develop/src/engine/objects/MonoBehavior.md) · [MonoBehavior2D](../../help/develop/src/engine/objects/MonoBehavior2D.md) · [ScriptCatalog](../../help/develop/src/editor/scripts/ScriptCatalog.hpp.md)
-> 相关文档：[编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)
+> 相关文档：[编辑器设计](editor.md) · [代码生成规范](codegen-spec.md) · [骨骼动画系统设计（引擎侧）](skeletal-animation.md)
 
 ## 概述
 
@@ -112,7 +112,7 @@ sequenceDiagram
 - 推进时机：`Engine::update` 对每个 3D 物体执行 `onUpdate → stepAnimator(该物体) → 子物体 → onReversedUpdate`；`onUpdate` 中的修改当帧生效，`onReversedUpdate/onRender` 中的修改下一步生效；`onInit/onStart`/构造函数中的修改在首个动画步生效；
 - 动画器按 `Mesh*` + `Mesh::revision` 懒绑定：在 `onInit` 中加载模型或修改 `mesh.clips` 后，首个动画步会重新解析；
 - `AnimatorProp` 所在物体没有 `MeshProp`，或模型没有骨骼/动画时，引擎告警并跳过/保持静止；
-- 蒙皮渲染由引擎完成：默认 shader 提供 `skinVertex` 变体（光栅 GPU 蒙皮、OIT、光追 CPU 蒙皮）；`.egm` 的骨骼/动画块尚未实现；详细引擎设计见[骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)。
+- 蒙皮渲染由引擎完成：默认 shader 提供 `skinVertex` 变体（光栅 GPU 蒙皮、OIT、光追 CPU 蒙皮）；`.egm` 的骨骼/动画块尚未实现；详细引擎设计见[骨骼动画系统设计（引擎侧）](skeletal-animation.md)。
 
 ### 5. 生成代码契约
 

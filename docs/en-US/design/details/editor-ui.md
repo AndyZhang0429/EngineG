@@ -3,7 +3,7 @@
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/editor-ui.md)
 > Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
 > Code documentation: [src/editor](../../help/develop/src/editor/README.md)
-> Related: [Editor Design](editor-design.md) · [Editor Functional Design](editor-function.md)
+> Related: [Editor Design](editor.md) · [Editor Functional Design](editor-function.md)
 
 ## Overview
 

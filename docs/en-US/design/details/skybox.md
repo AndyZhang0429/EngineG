@@ -1,9 +1,9 @@
 # EngineG Skybox and Camera Background Design
 
-> Language: English (United States) · [简体中文](../../../zh-CN/design/details/skybox-design.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/design/details/skybox.md)
 > Status: Implemented (v1; updated 2026-12-23)
 > Code documentation: [Engine](../../help/develop/src/engine/Engine.md) · [Camera](../../help/develop/src/engine/objects/properties/Camera.md)
-> Related: [Editor Design](editor-design.md) · [Project Structure Design](project-structure.md)
+> Related: [Editor Design](editor.md) · [Project Structure Design](project-structure.md)
 
 ## Overview
 

@@ -1,16 +1,17 @@
 # EngineG Development Plan
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/plan.md)
-> Updated: 2026-12-23
-> Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](details/editor-design.md) ·
+> Updated: 2026-12-24
+> Current development version: 0.0.1
+> Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](details/editor.md) ·
 > [Project Structure Design](details/project-structure.md) · [Code Generation Specification](details/codegen-spec.md) ·
-> [Script Design](details/script-design.md) · [Skeletal Animation System Design (Engine Side)](details/skeletal-animation-design.md) ·
-> [Audio System Design](details/audio-design.md) · [Project Properties and Engine Composition](details/project-properties.md) ·
-> [Audio/Video Export Design](details/media-export-design.md)
+> [Script Design](details/script.md) · [Skeletal Animation System Design (Engine Side)](details/skeletal-animation.md) ·
+> [Audio System Design](details/audio.md) · [Project Properties and Engine Composition](details/project-properties.md) ·
+> [Audio/Video Export Design](details/audio-video-export.md)
 
 ## Current stage
 
-The editor now supports the complete authoring workflow:
+The editor now supports the core authoring workflow:
 
 1. Create or open a project.
 2. Edit 3D/2D objects, properties, behaviors, scripts, and assets.
@@ -18,82 +19,42 @@ The editor now supports the complete authoring workflow:
 4. Preview in Scene, Game, and 2D Layout.
 5. Save, generate code, build, and run the project as a real EngineG runtime.
 
-## Specific content
+The current baseline has completed the following plan features:
 
-### Project lifecycle
+- [Project Lifecycle](details/lifecycle.md)
+- [Preferences and Shortcuts](details/preferences-shortcuts.md)
+- [Object, Property, and Script Editing](details/object-property-script-editing.md)
+- [Previews and Runtime](details/preview-runtime.md)
+- [Pipeline and Image Tools](details/pipeline-image-tools.md)
+- [Build, Code Generation, and Runtime Modules](details/build-codegen-runtime.md)
+- [Rendering and Camera Settings](details/rendering-camera.md)
+- [Platform and Tooling](details/platform-tooling.md)
+- [Documentation](details/documentation.md)
 
-See [lifecycle.md](details/lifecycle.md).
+## Release plan
 
-### Preferences and shortcuts
+The table lists planned releases from `0.1.0` onward. Each version includes all capabilities of the previous version; the Scope column lists only work added or completed in that version. `0.1.0`, `0.2.0`, `0.3.0`, and `0.4.0` correspond to P1, P2, P3, and P4; `1.0.0` is the stable release. Specific release dates are set after the version scope is confirmed.
 
-See [preferences-shortcuts.md](details/preferences-shortcuts.md).
+| Version | Priority | Scope | Release gate |
+| --- | --- | --- | --- |
+| 0.1.0 | P1 | [Project Properties and Engine Composition](details/project-properties.md) (property model, `EngineProperties`, window defaults, and generation/editor flows; the audio part lands with the audio system in `0.2.0`); [Image Graph Parity](details/image-graph.md) (ray tracing, OIT, and [multi-view rendering](details/rendering-animation.md)); project shader catalog (see [Asset Workflow](details/asset-workflow.md)) | Old projects migrate; the editor round-trips the `0.1.0` project-property scope; RT/OIT and multi-view image-tool output match the regular paths; project shaders load and reload in the editor; related tests pass. |
+| 0.2.0 | P2 | [Audio System](details/audio.md) and the audio part of project properties; the remaining [Asset Workflow](details/asset-workflow.md) scope (asset selection, in-editor GLSL compilation, model import, reference updates after renames); [Project Distribution](details/project-distribution.md) and [Project Structure](details/project-structure.md) project archive and SDK packaging; [Image Graph Parity](details/image-graph.md) tool-node thumbnails | The audio part of project properties, the Audio v1 scope, the `0.2.0` asset-workflow scope, and project distribution are complete; tool-node thumbnails work; related tests and verification pass. |
+| 0.3.0 | P3 | [Audio/Video Export](details/audio-video-export.md) (configuration, capability queries, and export jobs); skeleton/animation clip metadata and the animation editor UI from [Asset Workflow](details/asset-workflow.md); `.egm` skeleton/animation and the editor animation timeline from [Rendering and Animation Follow-up](details/rendering-animation.md) and [Skeletal Animation System Design (Engine Side)](details/skeletal-animation.md); [Editing Ergonomics](details/editing-ergonomics.md) | Preview/export configuration and export jobs, skeleton/animation metadata and timeline, `.egm` skeleton/animation support, and undo/redo are complete; related tests and verification pass. |
+| 0.4.0 | P4 | [Property and Item Extensions](details/properties.md): collision box, SVG, plain text, LaTeX text, and HTML text properties | Collision box, SVG, and the three text-property types work; related tests and verification pass. |
+| 1.0.0 | Stable | Complete all scope in `0.1.0`–`0.4.0` | All release gates and verification checks pass; documentation is in sync; no release-blocking issues remain. |
 
-### Object, property, and script editing
+### Release rules
 
-See [object-property-script-editing.md](details/object-property-script-editing.md).
-
-### Previews and runtime
-
-See [preview-runtime.md](details/preview-runtime.md).
-
-### Pipeline and image tools
-
-See [pipeline-image-tools.md](details/pipeline-image-tools.md).
-
-### Build, code generation, and runtime modules
-
-See [build-codegen-runtime.md](details/build-codegen-runtime.md).
-
-### Rendering and camera settings
-
-See [rendering-camera.md](details/rendering-camera.md).
-
-### Platform and tooling
-
-See [platform-tooling.md](details/platform-tooling.md).
-
-### Documentation
-
-See [documentation.md](details/documentation.md).
-
-### Image graph parity
-
-See [image-graph-parity.md](details/image-graph-parity.md).
-
-### Asset workflow
-
-See [asset-workflow.md](details/asset-workflow.md).
-
-### Project distribution
-
-See [project-distribution.md](details/project-distribution.md).
-
-### Editing ergonomics
-
-See [editing-ergonomics.md](details/editing-ergonomics.md).
-
-### Rendering and animation follow-up
-
-See [rendering-animation-follow-up.md](details/rendering-animation-follow-up.md).
-
-### Audio/video export
-
-See [audio-video-export.md](details/audio-video-export.md).
-
-## Next priorities
-
-| Priority | Work | Completion signal |
-| --- | --- | --- |
-| P1 | Project properties and engine composition (planning): `data.json` v2 `engine.graphics.window` / `engine.audio`, `EngineProperties` owned by `Engine`, `Engine` split into Graphics and Audio parts, generated `EngineProperties.hpp` | v1 projects migrate on load/save; generated programs create the window and audio from project properties; the editor round-trips window position, size, title, resizable state, and audio defaults. |
-| P1 | Image graph parity: route per-camera ray tracing and OIT through image tools | Image-tool graphs produce the same camera output as the normal raster/RT path and pass validation. |
-| P1 | Project shader catalog: load and reload `Assets/Shaders/` for in-editor preview/runtime | Adding or changing a project shader config affects the in-editor Game runtime without a standalone build. |
-| P2 | Asset workflow: filtered image/model picker, shader compilation/validation UI, tool thumbnails | Users can select assets without typing paths; tool nodes show a preview. |
-| P2 | Project distribution: zip import/export and SDK packaging UI | A project can be exported, imported into a new folder, regenerated, and built. |
-| P3 | Audio/video export and capability queries: Preview (Default) / Export (Default) sets for cameras and recorders, preview/export isolation, Engine hardware ray-tracing and DLSS availability queries, camera `tryHardwareRayTracing` / `dlssMode`, and export-job parameters for sample rate, logic/render frame rate, simulation frames/time, and default-window-size output | Preview uses only preview configuration and export uses only export configuration; capability queries drive the UI and validation; export jobs produce audio/video files with the specified parameters and output size equal to the default window size. |
-| P3 | Animation/editor tooling: skeleton/clip inspection, animation timeline, `.egm` skeleton/animation support | Skinned models can be inspected and animated in the editor. |
-| P3 | Editor history: undo/redo for object, property, and pipeline edits | Common edit/delete operations can be undone safely. |
+- Version scope follows the corresponding design/plan documents; close the items for this version when they are complete, and continue cross-version items in later versions.
+- A version is frozen when its scope work and release gates are complete; this plan sets no fixed release dates.
+- Before release, run automated tests and the verification checklist, add checks for the new scope, and update the user manual, design docs, developer docs, and release notes.
+- At release, update the project version in `CMakeLists.txt`, the current development version in this plan, and create the version tag.
+- Execute version dependencies in table order: the `0.2.0` audio part depends on `0.1.0` project properties and the Engine foundation; `0.3.0` audio/video export depends on the `0.2.0` audio system.
+- The `0.4.0` property and item extensions use the project-property, asset, and editing capabilities of the preceding versions.
 
 ## Verification checklist
+
+The checks below cover the current baseline; each later release adds checks for its new scope before release.
 
 ### Project and editing
 

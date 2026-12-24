@@ -1207,9 +1207,9 @@ again.
 
 ## Related documentation
 
-- [Editor Design](../../design/details/editor-design.md)
+- [Editor Design](../../design/details/editor.md)
 - [Project Structure Design](../../design/details/project-structure.md)
 - [Code Generation Specification](../../design/details/codegen-spec.md)
-- [Script Design](../../design/details/script-design.md)
-- [Skeletal Animation System Design (Engine Side)](../../design/details/skeletal-animation-design.md)
+- [Script Design](../../design/details/script.md)
+- [Skeletal Animation System Design (Engine Side)](../../design/details/skeletal-animation.md)
 - [Development Plan](../../design/plan.md)

@@ -1,12 +1,13 @@
 # EngineG 开发计划
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/plan.md)
-> 更新：2026-12-23
-> 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](details/editor-design.md) · [项目结构设计](details/project-structure.md) · [代码生成规范](details/codegen-spec.md) · [脚本设计](details/script-design.md) · [骨骼动画系统设计（引擎侧）](details/skeletal-animation-design.md) · [音频系统设计](details/audio-design.md) · [项目属性与引擎组成](details/project-properties.md) · [音视频导出设计](details/media-export-design.md)
+> 更新：2026-12-24
+> 当前开发版本：0.0.1
+> 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](details/editor.md) · [项目结构设计](details/project-structure.md) · [代码生成规范](details/codegen-spec.md) · [脚本设计](details/script.md) · [骨骼动画系统设计（引擎侧）](details/skeletal-animation.md) · [音频系统设计](details/audio.md) · [项目属性与引擎组成](details/project-properties.md) · [音视频导出设计](details/audio-video-export.md)
 
 ## 当前阶段
 
-编辑器现已支持完整的创作流程：
+编辑器现已支持核心创作流程：
 
 1. 创建或打开项目。
 2. 编辑 3D/2D 物体、属性、行为、脚本和资源。
@@ -14,82 +15,42 @@
 4. 在场景、游戏和 2D 布局中预览。
 5. 保存、生成代码、构建，并作为真正的 EngineG 运行时运行项目。
 
-## 具体内容
+当前基础版本已完成以下计划功能：
 
-### 项目生命周期
+- [项目生命周期](details/lifecycle.md)
+- [首选项与快捷键](details/preferences-shortcuts.md)
+- [物体、属性与脚本编辑](details/object-property-script-editing.md)
+- [预览与运行时](details/preview-runtime.md)
+- [管线与图像工具](details/pipeline-image-tools.md)
+- [构建、代码生成与运行时模块](details/build-codegen-runtime.md)
+- [渲染与相机设置](details/rendering-camera.md)
+- [平台与工具](details/platform-tooling.md)
+- [文档](details/documentation.md)
 
-见 [lifecycle.md](details/lifecycle.md)。
+## 发布计划
 
-### 首选项与快捷键
+下表列出 `0.1.0` 及之后的计划发布。每个版本都包含前一版本的全部能力；范围列只列该版本新增或需要完成的工作。`0.1.0`、`0.2.0`、`0.3.0`、`0.4.0` 分别对应 P1、P2、P3、P4，`1.0.0` 为稳定版。具体发布日期在版本范围确认后确定。
 
-见 [preferences-shortcuts.md](details/preferences-shortcuts.md)。
+| 版本 | 优先级 | 范围 | 发布门槛 |
+| --- | --- | --- | --- |
+| 0.1.0 | P1 | [项目属性与引擎组成](details/project-properties.md)（属性模型、`EngineProperties`、窗口默认值与生成/编辑器流程；音频部分随 `0.2.0` 的音频系统接入）；[图像图功能对等](details/image-graph.md)（光线追踪、OIT 与[多视图渲染](details/rendering-animation.md)）；项目着色器目录（见[资源工作流](details/asset-workflow.md)） | 旧项目可迁移；编辑器可往返保存 `0.1.0` 范围的项目属性；RT/OIT 与多视图图像工具输出与常规路径一致；项目着色器可在编辑器内加载并重载；相关测试通过。 |
+| 0.2.0 | P2 | [音频系统](details/audio.md)及项目属性的音频部分；[资源工作流](details/asset-workflow.md)的其余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名引用）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 项目属性的音频部分、音频设计 v1 范围、`0.2.0` 的资源工作流范围与项目分发完成；工具节点缩略图可用；相关测试与验证通过。 |
+| 0.3.0 | P3 | [音视频导出](details/audio-video-export.md)（配置、能力查询与导出任务）；[资源工作流](details/asset-workflow.md)中的骨骼/动画片段元数据与动画编辑界面；[渲染与动画后续工作](details/rendering-animation.md)和[骨骼动画系统设计](details/skeletal-animation.md)中的 `.egm` 骨骼/动画与编辑器动画时间线；[编辑器历史](details/editing-ergonomics.md) | 预览/导出配置与导出任务、骨骼/动画元数据与时间线、`.egm` 骨骼/动画支持、撤销/重做均完成；相关测试与验证通过。 |
+| 0.4.0 | P4 | [属性与物品扩展](details/properties.md)：碰撞箱、SVG、普通文字、LaTeX 文字和 HTML 文字属性 | 碰撞箱、SVG 与三类文字属性均可用；相关测试与验证通过。 |
+| 1.0.0 | 稳定版 | 完成 `0.1.0`–`0.4.0` 的全部范围 | 所有发布门槛和验证清单通过；文档同步；无阻碍发布的问题。 |
 
-### 物体、属性与脚本编辑
+### 发布规则
 
-见 [object-property-script-editing.md](details/object-property-script-editing.md)。
-
-### 预览与运行时
-
-见 [preview-runtime.md](details/preview-runtime.md)。
-
-### 管线与图像工具
-
-见 [pipeline-image-tools.md](details/pipeline-image-tools.md)。
-
-### 构建、代码生成与运行时模块
-
-见 [build-codegen-runtime.md](details/build-codegen-runtime.md)。
-
-### 渲染与相机设置
-
-见 [rendering-camera.md](details/rendering-camera.md)。
-
-### 平台与工具
-
-见 [platform-tooling.md](details/platform-tooling.md)。
-
-### 文档
-
-见 [documentation.md](details/documentation.md)。
-
-### 图像图功能对等
-
-见 [image-graph-parity.md](details/image-graph-parity.md)。
-
-### 资源工作流
-
-见 [asset-workflow.md](details/asset-workflow.md)。
-
-### 项目分发
-
-见 [project-distribution.md](details/project-distribution.md)。
-
-### 编辑体验
-
-见 [editing-ergonomics.md](details/editing-ergonomics.md)。
-
-### 渲染与动画后续工作
-
-见 [rendering-animation-follow-up.md](details/rendering-animation-follow-up.md)。
-
-### 音视频导出
-
-见 [audio-video-export.md](details/audio-video-export.md)。
-
-## 后续优先事项
-
-| 优先级 | 工作 | 完成标志 |
-| --- | --- | --- |
-| P1 | 项目属性与引擎组成（规划）：`data.json` v2 的 `engine.graphics.window` / `engine.audio`、由 `Engine` 持有的 `EngineProperties`、将 `Engine` 拆分为图形与音频两部分，以及生成的 `EngineProperties.hpp` | v1 项目在加载/保存时迁移；生成的程序根据项目属性创建窗口和音频；编辑器可完整往返保存和恢复窗口位置、尺寸、标题、可调整大小状态及音频默认值。 |
-| P1 | 图像图功能对等：让逐相机光线追踪和 OIT 通过图像工具 | 图像工具图产生与常规光栅化/光线追踪路径相同的相机输出，并通过校验。 |
-| P1 | 项目着色器目录：为编辑器内预览/运行时加载并重新加载 `Assets/Shaders/` | 添加或修改项目着色器配置后，无需独立构建即可在编辑器内的游戏运行时中生效。 |
-| P2 | 资源工作流：带筛选的图像/模型选择器、着色器编译/校验界面、工具缩略图 | 用户无需输入路径即可选择资源；工具节点显示预览。 |
-| P2 | 项目分发：压缩包导入/导出与 SDK 打包界面 | 项目可导出、导入到新文件夹、重新生成并构建。 |
-| P3 | 音视频导出与能力查询：相机/录音机的 Preview (Default) / Export (Default) 两套配置、预览/导出隔离、Engine 硬件光追与 DLSS 可行性查询、相机的 `tryHardwareRayTracing` / `dlssMode`，以及导出任务的采样率、逻辑/渲染帧率、模拟帧数/时间与默认窗口大小输出 | 预览只用预览配置、导出只用导出配置；能力查询驱动 UI 与校验；导出任务按指定参数产出音视频文件且输出大小等于默认窗口大小。 |
-| P3 | 动画/编辑器工具：骨骼/动画片段检查、动画时间线、`.egm` 骨骼/动画支持 | 蒙皮模型可在编辑器中检查并进行动画制作。 |
-| P3 | 编辑器历史：物体、属性和管线的撤销/重做 | 常见的编辑/删除操作可以安全撤销。 |
+- 版本范围以对应设计/计划文档为准；本版本范围内的事项在完成后关闭，跨版本部分在后续版本继续。
+- 版本在范围工作与发布门槛全部完成时冻结；本计划不预设发布日期。
+- 发布前运行自动化测试并执行验证清单，为新增范围补充验证项；同步更新用户手册、设计文档、开发者文档和发布说明。
+- 发布时更新 `CMakeLists.txt` 的项目版本、本计划的当前开发版本，并创建版本标签。
+- 按表中顺序执行版本依赖：`0.2.0` 的音频部分依赖 `0.1.0` 的项目属性与 Engine 基础，`0.3.0` 的音视频导出依赖 `0.2.0` 的音频系统。
+- `0.4.0` 的属性与物品扩展使用前序版本的项目属性、资源与编辑能力。
 
 ## 验证清单
+
+以下清单覆盖当前基础功能；后续版本在发布前需为本版本新增范围补充验证项。
 
 ### 项目与编辑
 

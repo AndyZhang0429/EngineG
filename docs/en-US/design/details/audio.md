@@ -1,8 +1,8 @@
 # EngineG Audio System Design
 
-> Language: English (United States) · [简体中文](../../../zh-CN/design/details/audio-design.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/design/details/audio.md)
 > Status: Design draft (updated 2026-12-23; OpenAL Soft backend)
-> Related: [Audio/Video Export Design](media-export-design.md) · [Project Properties and Engine Composition](project-properties.md)
+> Related: [Audio/Video Export Design](audio-video-export.md) · [Project Properties and Engine Composition](project-properties.md)
 
 ## Overview
 
@@ -323,7 +323,7 @@ acoustic tracing results and serves as the receive end for mixing and recording:
 > The planned audio/video export also splits the RecorderProp configuration into
 > Preview (Default) and Export (Default) sets; project preview and audio/video
 > export read only their respective set, with no cross-set fallback. See
-> [Audio/Video Export Design](media-export-design.md).
+> [Audio/Video Export Design](audio-video-export.md).
 
 ### 4. Audio pipeline
 

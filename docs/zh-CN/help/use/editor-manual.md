@@ -859,9 +859,9 @@ Assets/
 
 ## 相关文档
 
-- [编辑器设计](../../design/details/editor-design.md)
+- [编辑器设计](../../design/details/editor.md)
 - [项目结构设计](../../design/details/project-structure.md)
 - [代码生成规范](../../design/details/codegen-spec.md)
-- [脚本设计](../../design/details/script-design.md)
-- [骨骼动画系统设计（引擎侧）](../../design/details/skeletal-animation-design.md)
+- [脚本设计](../../design/details/script.md)
+- [骨骼动画系统设计（引擎侧）](../../design/details/skeletal-animation.md)
 - [开发计划](../../design/plan.md)

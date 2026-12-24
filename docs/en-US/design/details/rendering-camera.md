@@ -2,7 +2,7 @@
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/rendering-camera.md)
 > Updated: 2026-12-23
-> Related: [Development Plan](../plan.md) · [Editor Design](editor-design.md) · [Skybox and Camera Background Design](skybox-design.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md)
+> Related: [Development Plan](../plan.md) · [Editor Design](editor.md) · [Skybox and Camera Background Design](skybox.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation.md)
 
 ## Overview
 

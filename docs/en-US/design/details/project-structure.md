@@ -3,7 +3,7 @@
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/project-structure.md)
 > Status: v4 draft (updated 2026-12-23). Supersedes v3.
 > Code documentation: [ProjectSession](../../help/develop/src/editor/project/ProjectSession.md) · [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md) · [GamePackager](../../help/develop/src/editor/build/GamePackager.hpp.md)
-> Related: [Project Properties and Engine Composition](project-properties.md) · [Editor Design](editor-design.md)
+> Related: [Project Properties and Engine Composition](project-properties.md) · [Editor Design](editor.md)
 
 ## Overview
 
@@ -237,7 +237,7 @@ a group of objects plus engine state.
 | --- | --- | --- | --- |
 | `mesh` | 3D | `MeshProp` | `source` (relative to `Assets/Models/`), `color` |
 | `shader` | 3D | `ShaderProp` | `config` (relative to `Assets/Shaders/`) |
-| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader/skyboxMode/skybox/skyboxTime/skyboxVariant/clearColor` (supersampling is a **positive integer**: 1=off, 2=2×2; empty `raytracingShader`=built-in `rt.comp`, otherwise it points to a JSON under `Assets/Shaders/` that declares a compute spv via `shader`; see [Skybox and Camera Background Design](skybox-design.md) for the skybox fields) |
+| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader/skyboxMode/skybox/skyboxTime/skyboxVariant/clearColor` (supersampling is a **positive integer**: 1=off, 2=2×2; empty `raytracingShader`=built-in `rt.comp`, otherwise it points to a JSON under `Assets/Shaders/` that declares a compute spv via `shader`; see [Skybox and Camera Background Design](skybox.md) for the skybox fields) |
 | `light` | 3D | `LightProp` | `type/color/intensity/range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe` (pipe id) |
 | `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay` (defaults `""/1.0/true/true`) |
@@ -271,7 +271,7 @@ a group of objects plus engine state.
 - **Planned audio/video export**: camera and recorder properties will split into
   `preview` and `export` configuration sets and gain the camera fields
   `tryHardwareRayTracing` / `dlssMode`; the schema in this section remains
-  single-set for now. See [Audio/Video Export Design](media-export-design.md) for
+  single-set for now. See [Audio/Video Export Design](audio-video-export.md) for
   migration and field definitions.
 
 #### 2.4 Write rules
@@ -429,7 +429,7 @@ generated main sets it before constructing objects):
   `AnimatorProp`/`AnimationRuntime`, raster/ray-tracing skinning, and the
   default shader variants are implemented; `.egm` skeleton/animation blocks and
   editor/SDK integration are not implemented yet; for details, see
-  [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md);
+  [Skeletal Animation System Design (Engine Side)](skeletal-animation.md);
 - On import, the editor reads the model's skeleton/animation clip list for
   Inspector selection; at runtime the engine loads the model itself and does
   not depend on the editor; non-egm imported models require copying their

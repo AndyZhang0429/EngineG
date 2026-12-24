@@ -2,7 +2,7 @@
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/project-properties.md)
 > 状态：规划草案（2026-12-23 更新）
-> 相关文档：[项目结构设计](project-structure.md) · [编辑器设计](editor-design.md) · [音视频导出设计](media-export-design.md)
+> 相关文档：[项目结构设计](project-structure.md) · [编辑器设计](editor.md) · [音视频导出设计](audio-video-export.md)
 
 ## 概述
 
@@ -65,7 +65,7 @@
 
 窗口属性只在图像部分创建窗口时生效；运行期用户调整大小由窗口系统处理，不回写项目属性。
 
-音视频导出的输出宽度和高度同样使用这里定义的默认窗口宽度与高度；见[音视频导出设计](media-export-design.md)。
+音视频导出的输出宽度和高度同样使用这里定义的默认窗口宽度与高度；见[音视频导出设计](audio-video-export.md)。
 
 #### 2.2 `engine.audio`（默认音频配置）
 
@@ -142,7 +142,7 @@ flowchart TB
 | 部分 | 职责 |
 | --- | --- |
 | 图像部分 `GraphicsSystem` | 按 `properties.graphics.window` 创建窗口（位置/大小/标题/可调整大小）；GLFW/Vulkan 上下文、渲染器、图形资源缓存、相机/预览、`render()` 与图形重载 |
-| 音频部分 `AudioSystem` | 按 `properties.audio` 初始化 OpenAL Soft、加载管线资产、设置初始音量/静音；PCM 解码与 buffer 队列、3D/2D 声源、录音器 listener、声学追踪与 EFX 映射（详见[音频系统设计](audio-design.md)） |
+| 音频部分 `AudioSystem` | 按 `properties.audio` 初始化 OpenAL Soft、加载管线资产、设置初始音量/静音；PCM 解码与 buffer 队列、3D/2D 声源、录音器 listener、声学追踪与 EFX 映射（详见[音频系统设计](audio.md)） |
 
 共享的场景根、`EngineState` 物体树、行为生命周期、`update(dt)` 调度和线程同步仍由 `Engine` 门面负责；它们不是第三个“部分”，只负责协调图像与音频。
 

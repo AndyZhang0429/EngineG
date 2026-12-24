@@ -3,7 +3,7 @@
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/project-structure.md)
 > 状态：v4 草案（2026-12-23 更新）。取代 v3。
 > 代码文档：[ProjectSession](../../help/develop/src/editor/project/ProjectSession.md) · [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md) · [GamePackager](../../help/develop/src/editor/build/GamePackager.hpp.md)
-> 相关文档：[项目属性与引擎组成](project-properties.md) · [编辑器设计](editor-design.md)
+> 相关文档：[项目属性与引擎组成](project-properties.md) · [编辑器设计](editor.md)
 
 ## 概述
 
@@ -203,7 +203,7 @@
 | --- | --- | --- | --- |
 | `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color` |
 | `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
-| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader/skyboxMode/skybox/skyboxTime/skyboxVariant/clearColor`（超采样为**正整数**：1=关闭，2=2×2；`raytracingShader` 为空=内置 `rt.comp`，否则指向 `Assets/Shaders/` 下通过 `shader` 声明计算 spv 的 JSON；天空盒字段见[天空盒与相机背景设计](skybox-design.md)） |
+| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader/skyboxMode/skybox/skyboxTime/skyboxVariant/clearColor`（超采样为**正整数**：1=关闭，2=2×2；`raytracingShader` 为空=内置 `rt.comp`，否则指向 `Assets/Shaders/` 下通过 `shader` 声明计算 spv 的 JSON；天空盒字段见[天空盒与相机背景设计](skybox.md)） |
 | `light` | 3D | `LightProp` | `type/color/intensity/range` |
 | `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（管线 id） |
 | `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay`（默认 `""/1.0/true/true`） |
@@ -216,7 +216,7 @@
 - `props.animator` 的 `clip` 为空表示静止姿态（引擎**不会**自动选择第一个动画片段）；`speed` 为 `float`（负值倒放，0 不推进）；`loop`/`autoplay` 为 bool；
 - `mesh.source` 相对 `Assets/Models/`，`shader.config` 和相机的 `raytracingShader` 相对 `Assets/Shaders/`；相机的 `skybox` 相对 `Assets/Skyboxes/`；栅格化用物体自己的 `shader`，光追用相机的 `raytracingShader`（为空则用内置 `rt.comp.spv`）；
 - 相机光追配置 JSON 的 `shader` 字段指向一个计算 spv；该着色器使用与 `rt.comp` 相同的描述符集、push constant 和 `resultImage` 输出约定，超采样从 push constant 的 `counts.z` 读取。
-- **规划中的音视频导出**：相机与录音器属性将拆分为 `preview` 与 `export` 两套配置，并增加相机字段 `tryHardwareRayTracing` / `dlssMode`；本节当前 schema 仍按单套描述，迁移与字段定义见[音视频导出设计](media-export-design.md)。
+- **规划中的音视频导出**：相机与录音器属性将拆分为 `preview` 与 `export` 两套配置，并增加相机字段 `tryHardwareRayTracing` / `dlssMode`；本节当前 schema 仍按单套描述，迁移与字段定义见[音视频导出设计](audio-video-export.md)。
 
 #### 2.4 写入规则
 
@@ -303,7 +303,7 @@ Generated/
 - 动画器与网格采用懒绑定（`Mesh*` + `revision`）：脚本在 `onInit` 里 `mesh.loadModel(...)` 或向 `mesh.clips` 添加动画片段后，首个动画步会重新解析；没有 `MeshProp` 的 `AnimatorProp` 告警一次并跳过；
 - 渲染（已实现）：光栅化为 GPU 蒙皮（含 OIT 透明路径），光线追踪为 CPU 蒙皮，两者共用同一调色板；骨骼数和每顶点影响数不设固定上限；
 - 着色器约定：配置增加可选的 `skinVertex` 与 `skinFragment`；`skinVertex` 非空即声明蒙皮能力；默认 `mesh.json` 为 `"skinVertex": "mesh_skin.vert.spv"`；缺少 `skinVertex` 的着色器对蒙皮网格告警并回退到绑定姿态；
-- 引擎侧状态：Assimp 路径的加载、`AnimatorProp`/`AnimationRuntime`、光栅/光追蒙皮与默认着色器变体已实现；`.egm` 骨骼/动画块、编辑器/SDK 接入尚未实现；详细方案见 [骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)；
+- 引擎侧状态：Assimp 路径的加载、`AnimatorProp`/`AnimationRuntime`、光栅/光追蒙皮与默认着色器变体已实现；`.egm` 骨骼/动画块、编辑器/SDK 接入尚未实现；详细方案见 [骨骼动画系统设计（引擎侧）](skeletal-animation.md)；
 - 编辑器导入时读取模型的骨骼/动画片段列表，供检视器选择；运行期由引擎自己从模型加载，不依赖编辑器；非 egm 导入模型需复制其引用的纹理/依赖；
 - 编辑器预览：场景预览用 SDK 默认蒙皮着色器，游戏预览用项目 `Assets/Shaders`；预览不跑脚本，但带 `AnimatorProp` 的物体仍会随 `Engine::update` 播放模型内嵌动画片段（脚本注入的动画片段不会在预览中出现）；
 - `AnimatorProp` 是引擎属性，不是脚本；脚本可以用 `dynamic_cast<AnimatorProp*>(owner())` 控制播放；

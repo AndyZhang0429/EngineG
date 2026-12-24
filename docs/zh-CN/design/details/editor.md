@@ -1,6 +1,6 @@
 # EngineG 编辑器设计
 
-> 语言：简体中文 · [English (United States)](../../../en-US/design/details/editor-design.md)
+> 语言：简体中文 · [English (United States)](../../../en-US/design/details/editor.md)
 > 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
 > 代码文档：[src/editor](../../help/develop/src/editor/README.md)
 > 相关文档：[开发计划](../plan.md) · [编辑器功能设计](editor-function.md) · [编辑器 UI](editor-ui.md)
@@ -55,7 +55,7 @@ flowchart TB
 | 图像 pipe 单输入单输出且没有固定分辨率；画布暴露 `actualWidth/Height`（两个整数），相机 IO 接收 `targetWidth/Height`，通过 `propertyPipes` 连接 | 校验端口类型、单连接与必需输入，并按动态 image 边拓扑排序 |
 | 一份映射逻辑图（`PipelineMappingGraph`）交给渲染器；节点只引用已有相机与画布 | 编辑器预览与生成的运行时都传入同一张图，不动态创建相机 |
 | 相机的 `rayTracing`/`rayTracingSupersampling`/`raytracingShader` 是每相机字段（超采样为**正整数**：1 表示关闭，2 表示 2×2）；引擎逐相机渲染，可混用光栅与光追；超采样作为该相机光追 dispatch 的 push constant 传入 shader；光追时可指定 JSON 配置中的 `shader` 计算 spv 以替代内置 `rt.comp.spv`，栅格仍使用物体自身的 shader | 超采样必须是 ≥1 的整数；`raytracingShader` 为空时使用内置 shader，非空时必须是 `Assets/Shaders/` 下的 JSON，并声明 `shader` 计算文件 |
-| 相机有 `skyboxMode`/`skybox`/`skyboxTime`/`skyboxVariant`/`clearColor` 等每相机字段；`Assets/Skyboxes/` 存放立方体贴图和自定义天空盒定义；引擎逐相机绘制背景，图像工具路径保留相机图像的 alpha | 检视器提供天空盒分组、清除颜色、JSON 路径与两个 int32 shader 参数；校验、代码生成与 F2 引用更新同步接入；详见[天空盒与相机背景设计](skybox-design.md) |
+| 相机有 `skyboxMode`/`skybox`/`skyboxTime`/`skyboxVariant`/`clearColor` 等每相机字段；`Assets/Skyboxes/` 存放立方体贴图和自定义天空盒定义；引擎逐相机绘制背景，图像工具路径保留相机图像的 alpha | 检视器提供天空盒分组、清除颜色、JSON 路径与两个 int32 shader 参数；校验、代码生成与 F2 引用更新同步接入；详见[天空盒与相机背景设计](skybox.md) |
 | `MonoBehavior`/`MonoBehavior2D` 已实现 `onInit/onStart/onUpdate/onReversedUpdate/onRender/onReversedRender/onDestroy`；`Engine` 拥有 attach → init → start → destroy → detach；`onInit` 在窗口与 Vulkan 创建前调用 | 生成类只注册行为脚本；脚本在 `onInit` 中准备网格/clip（不要调用依赖 `Impl` 的 `Engine` 方法）、在 `onStart` 中处理首帧前逻辑、在 `onDestroy` 中处理引擎析构 |
 | `Engine::update(dt)` 锁 `sceneMutex_` 并驱动 3D 与 2D；`render()` 在锁内执行 `onRender` 并收集绘制后释放 | 编辑器单线程；生成的项目沿用 `src/test/main.cpp` 的双线程模型 |
 | `engineg` 已改为 SHARED（`engineg.dll`），但尚无 `ENGINEG_API` 导出与 SDK 安装/导出；资源查找从 cwd 向上查找 `assets/...` | 还需要接口导出与 SDK 打包，并需要资产根设置（`Assets/`） |
@@ -157,7 +157,7 @@ flowchart TB
 | `WelcomePanel` | 新建项目、打开项目、导入压缩包、最近的项目。 |
 | `StatsPanel` | 3D/2D 物体数，相机/画布/pipe 数，帧时间。 |
 
-规划中的音视频导出为 Camera 与 Recorder 属性块各增加一个位于右上角的下拉框，用于在 Preview (Default) 与 Export (Default) 两套配置之间切换；该下拉框只切换当前编辑的配置集，不决定预览或导出实际使用哪套配置。详见[音视频导出设计](media-export-design.md)。
+规划中的音视频导出为 Camera 与 Recorder 属性块各增加一个位于右上角的下拉框，用于在 Preview (Default) 与 Export (Default) 两套配置之间切换；该下拉框只切换当前编辑的配置集，不决定预览或导出实际使用哪套配置。详见[音视频导出设计](audio-video-export.md)。
 
 **默认不打开项目**：编辑器启动时只显示欢迎面板（新建、打开、导入、最近的项目）；未打开项目时，对象、检视器、预览、项目、控制台与代码面板禁用，构建、运行与导出也禁用。新建项目前不创建项目目录；导入按第 9 节新建项目到新文件夹。
 
@@ -244,7 +244,7 @@ flowchart TB
 - 添加 `animator` 属性时默认为 `clip=""`、`speed=1.0`、`loop=true`、`autoplay=true`；空 clip 显示静止姿态，编辑器不自动选择第一个 clip。
 - 预览物体由引擎的 `Engine::update` 推进 `AnimatorProp`；检视器提供 clip/speed/loop/autoplay 编辑与播放控制（play/pause/stop/seek），并只读显示 `time()/duration()/playing()/finished()`；不做时间轴或关键帧编辑。
 - 预览不执行脚本，因此不显示脚本在 `onInit` 中动态加载的模型或动态生成的 clip；这些只在构建并运行时出现。
-- 场景预览的 SDK 默认 shader 已含蒙皮变体；运行预览使用项目的 `Assets/Shaders`，若配置缺少可用的 `skinVertex`，蒙皮网格会回退到绑定姿态并给出警告（详见[骨骼动画系统设计（引擎侧）](skeletal-animation-design.md)）。
+- 场景预览的 SDK 默认 shader 已含蒙皮变体；运行预览使用项目的 `Assets/Shaders`，若配置缺少可用的 `skinVertex`，蒙皮网格会回退到绑定姿态并给出警告（详见[骨骼动画系统设计（引擎侧）](skeletal-animation.md)）。
 
 ### 8. 构建、运行与 SDK
 
@@ -279,7 +279,7 @@ flowchart TB
 - 3D 脚本继承 `MonoBehavior`，2D 脚本继承 `MonoBehavior2D`；生成的类按 `behavior` 路径通过 `registerProperty` 混入。
 - `onInit` 在 `Engine` 构造早期、窗口与 Vulkan 创建之前调用（可准备网格/clip，不要调用依赖 `Impl` 的 `Engine` 方法）；`onStart` 在首帧之前；`onDestroy` 在 `Engine` 析构内；`onUpdate/onRender` 与后序 `onReversedUpdate/onReversedRender` 按树遍历；生命周期由 `Engine` 拥有。
 - 脚本不在编辑器预览中运行；生成的项目默认使用双线程。
-- 完整规则见[脚本设计](script-design.md)。
+- 完整规则见[脚本设计](script.md)。
 
 ### 11. ImGui 集成
 
@@ -320,7 +320,7 @@ flowchart TB
 | P8 管线图（基础已完成） | Camera → GraphicPipe → Canvas 节点图；image/int 类型端口、两个圆角区域、单入单出、箭头、右键切断、属性管道与映射图传入渲染器 | 图与数据及校验一致；图可编辑、保存并重新打开，代码生成正确 |
 | P9 图像工具（已实现） | 右键菜单中的**反相** / **混合** / **分离** / **复制**与固定输入**颜色** / **数值** / **图像**节点；管线持久化与拓扑排序；离屏图像渲染图；剩余限制：仅光栅路径、无缩略图、无筛选资源选择器 | 工具节点可连线、校验与保存；预览与运行时按图显示处理后的图像 |
 | P10 项目属性与引擎组成（规划） | `EngineProperties` 公共类型、`Engine` 拆为图像/音频两部分、`data.json` v2 与 v1 迁移、`EngineProperties.hpp` 生成 | 生成程序按项目属性创建窗口与音频；`Engine` 两部分的接口贯通；编辑器的往返与迁移测试通过 |
-| P11 音视频导出与能力查询（规划） | 相机/录音器的 Preview (Default) / Export (Default) 配置与属性块右上角下拉；Engine 的 `hardwareRayTracingAvailable()` / `dlssAvailable()` 查询；相机的 `tryHardwareRayTracing` 与 `dlssMode`；导出任务参数（采样率、逻辑帧率、渲染帧率、模拟帧数/时间）与默认窗口大小输出（详见[音视频导出设计](media-export-design.md)） | 预览只用预览配置、导出只用导出配置；能力查询驱动 UI 与校验；导出任务按指定参数产出音视频文件且输出大小等于默认窗口大小 |
+| P11 音视频导出与能力查询（规划） | 相机/录音器的 Preview (Default) / Export (Default) 配置与属性块右上角下拉；Engine 的 `hardwareRayTracingAvailable()` / `dlssAvailable()` 查询；相机的 `tryHardwareRayTracing` 与 `dlssMode`；导出任务参数（采样率、逻辑帧率、渲染帧率、模拟帧数/时间）与默认窗口大小输出（详见[音视频导出设计](audio-video-export.md)） | 预览只用预览配置、导出只用导出配置；能力查询驱动 UI 与校验；导出任务按指定参数产出音视频文件且输出大小等于默认窗口大小 |
 
 ### 14. 风险与待确认
 

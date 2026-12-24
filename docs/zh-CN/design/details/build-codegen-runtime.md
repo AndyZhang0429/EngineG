@@ -2,7 +2,7 @@
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/build-codegen-runtime.md)
 > 更新：2026-12-23
-> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor-design.md) · [代码生成规范](codegen-spec.md) · [项目结构设计](project-structure.md)
+> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor.md) · [代码生成规范](codegen-spec.md) · [项目结构设计](project-structure.md)
 
 ## 概述
 

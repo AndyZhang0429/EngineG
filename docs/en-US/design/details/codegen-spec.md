@@ -3,7 +3,7 @@
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/codegen-spec.md)
 > Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
 > Code documentation: [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md)
-> Related: [Project Structure Design](project-structure.md) · [Script Design](script-design.md) · [Editor Design](editor-design.md)
+> Related: [Project Structure Design](project-structure.md) · [Script Design](script.md) · [Editor Design](editor.md)
 
 ## Overview
 
@@ -191,7 +191,7 @@ and it may have several at once:
 - **Planned audio/video export**: camera and recorder properties will split into
   `preview` / `export` configuration sets and gain `tryHardwareRayTracing` /
   `dlssMode`; the current templates still describe a single set. See
-  [Audio/Video Export Design](media-export-design.md).
+  [Audio/Video Export Design](audio-video-export.md).
 
 ### 3. Naming
 
@@ -215,7 +215,7 @@ and it may have several at once:
     GraphicPipeInputProp Rect2DProp AnimatorProp Face SubMesh MeshMaterial MeshTexture AlphaMode LightType
     ```
 
-6. See [Script Design](script-design.md) for behavior path rules: each
+6. See [Script Design](script.md) for behavior path rules: each
    `behavior` entry is a project-relative header stem (for example,
    `Scripts/CameraOrbit`), and the class name equals the file name. Generated
    classes write `#include "<path>.hpp"`, and the project root is added to the

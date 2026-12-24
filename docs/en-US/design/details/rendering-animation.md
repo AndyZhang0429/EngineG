@@ -1,8 +1,8 @@
 # EngineG Rendering and Animation Follow-up
 
-> Language: English (United States) · [简体中文](../../../zh-CN/design/details/rendering-animation-follow-up.md)
+> Language: English (United States) · [简体中文](../../../zh-CN/design/details/rendering-animation.md)
 > Updated: 2026-12-23
-> Related: [Development Plan](../plan.md) · [Editor Design](editor-design.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation-design.md)
+> Related: [Development Plan](../plan.md) · [Editor Design](editor.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation.md)
 
 ## Overview
 

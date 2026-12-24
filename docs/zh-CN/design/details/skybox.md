@@ -1,9 +1,9 @@
 # EngineG 天空盒与相机背景设计
 
-> 语言：简体中文 · [English (United States)](../../../en-US/design/details/skybox-design.md)
+> 语言：简体中文 · [English (United States)](../../../en-US/design/details/skybox.md)
 > 状态：已实现（v1；2026-12-23 更新）
 > 代码文档：[Engine](../../help/develop/src/engine/Engine.md) · [Camera](../../help/develop/src/engine/objects/properties/Camera.md)
-> 相关文档：[编辑器设计](editor-design.md) · [项目结构设计](project-structure.md)
+> 相关文档：[编辑器设计](editor.md) · [项目结构设计](project-structure.md)
 
 ## 概述
 

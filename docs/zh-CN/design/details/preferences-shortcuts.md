@@ -2,7 +2,7 @@
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/preferences-shortcuts.md)
 > 更新：2026-12-23
-> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor-design.md) · [编辑器用户手册](../../help/use/editor-manual.md)
+> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor.md) · [编辑器用户手册](../../help/use/editor-manual.md)
 
 ## 概述
 
