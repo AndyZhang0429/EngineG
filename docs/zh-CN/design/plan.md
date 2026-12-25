@@ -1,7 +1,7 @@
 # EngineG 开发计划
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/plan.md)
-> 更新：2026-12-24
+> 更新：2026-12-25
 > 当前开发版本：0.0.1
 > 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](details/editor.md) · [项目结构设计](details/project-structure.md) · [代码生成规范](details/codegen-spec.md) · [脚本设计](details/script.md) · [骨骼动画系统设计（引擎侧）](details/skeletal-animation.md) · [音频系统设计](details/audio.md) · [项目属性与引擎组成](details/project-properties.md) · [音视频导出设计](details/audio-video-export.md)
 
@@ -36,7 +36,7 @@
 | 0.1.0 | P1 | [项目属性与引擎组成](details/project-properties.md)（属性模型、`EngineProperties`、窗口默认值与生成/编辑器流程；音频部分随 `0.2.0` 的音频系统接入）；[图像图功能对等](details/image-graph.md)（光线追踪、OIT 与[多视图渲染](details/rendering-animation.md)）；项目着色器目录（见[资源工作流](details/asset-workflow.md)） | 旧项目可迁移；编辑器可往返保存 `0.1.0` 范围的项目属性；RT/OIT 与多视图图像工具输出与常规路径一致；项目着色器可在编辑器内加载并重载；相关测试通过。 |
 | 0.2.0 | P2 | [音频系统](details/audio.md)及项目属性的音频部分；[资源工作流](details/asset-workflow.md)的其余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名引用）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 项目属性的音频部分、音频设计 v1 范围、`0.2.0` 的资源工作流范围与项目分发完成；工具节点缩略图可用；相关测试与验证通过。 |
 | 0.3.0 | P3 | [音视频导出](details/audio-video-export.md)（配置、能力查询与导出任务）；[资源工作流](details/asset-workflow.md)中的骨骼/动画片段元数据与动画编辑界面；[渲染与动画后续工作](details/rendering-animation.md)和[骨骼动画系统设计](details/skeletal-animation.md)中的 `.egm` 骨骼/动画与编辑器动画时间线；[编辑器历史](details/editing-ergonomics.md) | 预览/导出配置与导出任务、骨骼/动画元数据与时间线、`.egm` 骨骼/动画支持、撤销/重做均完成；相关测试与验证通过。 |
-| 0.4.0 | P4 | [属性与物品扩展](details/properties.md)：碰撞箱、SVG、普通文字、LaTeX 文字和 HTML 文字属性 | 碰撞箱、SVG 与三类文字属性均可用；相关测试与验证通过。 |
+| 0.4.0 | P4 | [属性与物品](details/properties.md)：碰撞箱、SVG、普通文字、LaTeX 文字和 HTML 文字属性 | 碰撞箱、SVG 与三类文字属性均可用；相关测试与验证通过。 |
 | 1.0.0 | 稳定版 | 完成 `0.1.0`–`0.4.0` 的全部范围 | 所有发布门槛和验证清单通过；文档同步；无阻碍发布的问题。 |
 
 ### 发布规则
@@ -46,7 +46,7 @@
 - 发布前运行自动化测试并执行验证清单，为新增范围补充验证项；同步更新用户手册、设计文档、开发者文档和发布说明。
 - 发布时更新 `CMakeLists.txt` 的项目版本、本计划的当前开发版本，并创建版本标签。
 - 按表中顺序执行版本依赖：`0.2.0` 的音频部分依赖 `0.1.0` 的项目属性与 Engine 基础，`0.3.0` 的音视频导出依赖 `0.2.0` 的音频系统。
-- `0.4.0` 的属性与物品扩展使用前序版本的项目属性、资源与编辑能力。
+- `0.4.0` 新增的属性与物品使用前序版本的项目属性、资源与编辑能力。
 
 ## 验证清单
 

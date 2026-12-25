@@ -1,9 +1,9 @@
 # EngineG Code Generation Specification
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/codegen-spec.md)
-> Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
+> Status: v4 draft (updated 2026-12-25). v4 supersedes v3.
 > Code documentation: [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md)
-> Related: [Project Structure Design](project-structure.md) · [Script Design](script.md) · [Editor Design](editor.md)
+> Related: [Project Structure Design](project-structure.md) · [Properties and Items](properties.md) · [Script Design](script.md) · [Editor Design](editor.md)
 
 ## Overview
 
@@ -148,18 +148,8 @@ Common fields: `id` (matches the file name and is unique within the project),
 ```
 
 **There is no `kind`.** An object's capabilities come entirely from its `props`,
-and it may have several at once:
-
-| props key | World | C++ property | Fields |
-| --- | --- | --- | --- |
-| `mesh` | 3D | `MeshProp` | `source` (relative to `Assets/Models/`), `color:[r,g,b]` |
-| `shader` | 3D | `ShaderProp` | `config` (relative to `Assets/Shaders/`) |
-| `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling, raytracingShader, skyboxMode, skybox, skyboxTime, skyboxVariant, clearColor` (supersampling is a positive integer: 1 = off, 2 = 2×2; `raytracingShader` may be omitted, in which case the built-in `rt.comp` is used, or it is a JSON file under `Assets/Shaders/` with a `shader` field pointing to the compute SPIR-V; `skyboxMode` is `solidColor`/`cubemap`/`shader`, `skybox` is relative to `Assets/Skyboxes/`, `skyboxTime`/`skyboxVariant` are signed 32-bit integers, and `clearColor` is RGBA) |
-| `light` | 3D | `LightProp` | `type, color, intensity, range` |
-| `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe` (pipe id) |
-| `animator` | 3D | `AnimatorProp` | `clip, speed, loop, autoplay` (defaults `""/1.0f/true/true`) |
-| `rect` | 2D | `Rect2DProp` | `color:[r,g,b,a]` |
-| `canvas` | 2D | `CanvasProp` | `pipe` (pipe id) |
+and it may have several property components at once; see [Properties and Items](properties.md)
+for prop keys, fields, defaults, world restrictions, and combination rules.
 
 - `transform` (3D) / `transform2D` (2D) are not props but intrinsic object
   fields, provided by the Transform base classes of
@@ -173,18 +163,6 @@ and it may have several at once:
   `.hpp`; the editor stores it without an extension), for example
   `"Scripts/CameraOrbit"`. The corresponding `<path>.hpp` and `<path>.cpp` must
   exist, and the class name equals the file name.
-- `props.mesh.source` supports `.egm` and non-`.egm` formats (glTF/GLB, FBX,
-  OBJ, PMX/PMD, and others) and is relative to `Assets/Models/`. Skeleton,
-  skinning, and animation are currently supported through the Assimp path; the
-  `.egm` skeleton/animation blocks are not implemented yet.
-- `props.animator`: `clip` may be empty (rest pose); a non-empty clip
-  corresponds to an animation clip embedded in the model, which a script may
-  inject from `onInit`. `speed` is a float (negative values play in reverse),
-  and `loop`/`autoplay` are booleans. The generator does not automatically pick
-  the first clip.
-- Image pipe binding: `props.graphicPipeInput.pipe` (camera) and
-  `props.canvas.pipe` (canvas) reference `engine.json.pipes[].id`. Each pipe has
-  at most one camera input and one canvas output.
 - The camera IO `targetWidth` / `targetHeight` are required inputs, fed from the
   canvas's `actualWidth` / `actualHeight` property outputs via `propertyPipes`;
   validation reports an error when they are not connected.

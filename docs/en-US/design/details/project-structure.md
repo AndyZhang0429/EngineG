@@ -1,9 +1,9 @@
 # EngineG Project Structure Design
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/project-structure.md)
-> Status: v4 draft (updated 2026-12-23). Supersedes v3.
+> Status: v4 draft (updated 2026-12-25). Supersedes v3.
 > Code documentation: [ProjectSession](../../help/develop/src/editor/project/ProjectSession.md) · [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md) · [GamePackager](../../help/develop/src/editor/build/GamePackager.hpp.md)
-> Related: [Project Properties and Engine Composition](project-properties.md) · [Editor Design](editor.md)
+> Related: [Project Properties and Engine Composition](project-properties.md) · [Properties and Items](properties.md) · [Editor Design](editor.md)
 
 ## Overview
 
@@ -227,52 +227,15 @@ a group of objects plus engine state.
 - `children` stores sibling order and must match each child's `parent`;
 - `world`: `3d` / `2d`; determines the object base class, available props, and
   behavior types;
-- **No `kind`**: capabilities are determined by the set of `props`; one object
-  can have several props, for example `mesh + shader + animator` or
-  `camera + graphicPipeInput`;
-- `props` is an object whose keys are property names and whose values are
-  property data; property names correspond to generated base classes:
-
-| props key | 3D/2D | C++ property | Fields |
-| --- | --- | --- | --- |
-| `mesh` | 3D | `MeshProp` | `source` (relative to `Assets/Models/`), `color` |
-| `shader` | 3D | `ShaderProp` | `config` (relative to `Assets/Shaders/`) |
-| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader/skyboxMode/skybox/skyboxTime/skyboxVariant/clearColor` (supersampling is a **positive integer**: 1=off, 2=2×2; empty `raytracingShader`=built-in `rt.comp`, otherwise it points to a JSON under `Assets/Shaders/` that declares a compute spv via `shader`; see [Skybox and Camera Background Design](skybox.md) for the skybox fields) |
-| `light` | 3D | `LightProp` | `type/color/intensity/range` |
-| `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe` (pipe id) |
-| `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay` (defaults `""/1.0/true/true`) |
-| `rect` | 2D | `Rect2DProp` | `color` |
-| `canvas` | 2D | `CanvasProp` | `pipe` (pipe id) |
-
-- `transform` (3D)/`transform2D` (2D) are built-in object fields
-  (corresponding to `TransformProp`/`Transform2DProp`) and are not stored in
-  `props`;
-- `behavior` is a **script path array**, called in order; paths are
-  project-relative header stems (either without an extension or with `.hpp`;
-  the editor always stores them without extension), for example
-  `Scripts/CameraOrbit`; the generator requires the corresponding `.hpp`/`.cpp`
-  to exist, and the class name equals the file name; scripts may live in
-  subdirectories of `Scripts/`;
-- Pipe binding: `graphicPipeInput.pipe` in a camera's props and `canvas.pipe` in
-  a Canvas's props point to `engine.json.pipes[].id`; pipes have no names and
-  are identified only by id;
-- An empty `clip` in `props.animator` means rest pose (the engine **will not**
-  automatically choose the first animation clip); `speed` is a `float` (negative
-  plays backward, 0 does not advance); `loop`/`autoplay` are bool;
-- `mesh.source` is relative to `Assets/Models/`; `shader.config` and a camera's
-  `raytracingShader` are relative to `Assets/Shaders/`; a camera's `skybox` is
-  relative to `Assets/Skyboxes/`; rasterization uses the object's own `shader`,
-  while ray tracing uses the camera's `raytracingShader` (the built-in
-  `rt.comp.spv` when empty);
-- The `shader` field of a camera ray-tracing config JSON points to a compute
-  spv; that shader uses the same descriptor sets, push constants, and
-  `resultImage` output convention as `rt.comp`, and supersampling is read from
-  `counts.z` of the push constants.
-- **Planned audio/video export**: camera and recorder properties will split into
-  `preview` and `export` configuration sets and gain the camera fields
-  `tryHardwareRayTracing` / `dlssMode`; the schema in this section remains
-  single-set for now. See [Audio/Video Export Design](audio-video-export.md) for
-  migration and field definitions.
+- Objects have no `kind`; capabilities are determined by the set of `props`.
+  See [Properties and Items](properties.md) for prop keys, fields, defaults,
+  combinations, and later extensions;
+- `transform`/`transform2D` and `behavior` are object-level fields;
+  `transform`/`transform2D` are not stored in `props`, and script rules are in
+  [Script Design](script.md);
+- Splitting camera and recorder configurations for audio/video export is
+  described in [Audio/Video Export](audio-video-export.md); the current schema
+  describes a single camera configuration.
 
 #### 2.4 Write rules
 

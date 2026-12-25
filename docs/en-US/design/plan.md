@@ -1,7 +1,7 @@
 # EngineG Development Plan
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/plan.md)
-> Updated: 2026-12-24
+> Updated: 2026-12-25
 > Current development version: 0.0.1
 > Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](details/editor.md) ·
 > [Project Structure Design](details/project-structure.md) · [Code Generation Specification](details/codegen-spec.md) ·
@@ -40,7 +40,7 @@ The table lists planned releases from `0.1.0` onward. Each version includes all 
 | 0.1.0 | P1 | [Project Properties and Engine Composition](details/project-properties.md) (property model, `EngineProperties`, window defaults, and generation/editor flows; the audio part lands with the audio system in `0.2.0`); [Image Graph Parity](details/image-graph.md) (ray tracing, OIT, and [multi-view rendering](details/rendering-animation.md)); project shader catalog (see [Asset Workflow](details/asset-workflow.md)) | Old projects migrate; the editor round-trips the `0.1.0` project-property scope; RT/OIT and multi-view image-tool output match the regular paths; project shaders load and reload in the editor; related tests pass. |
 | 0.2.0 | P2 | [Audio System](details/audio.md) and the audio part of project properties; the remaining [Asset Workflow](details/asset-workflow.md) scope (asset selection, in-editor GLSL compilation, model import, reference updates after renames); [Project Distribution](details/project-distribution.md) and [Project Structure](details/project-structure.md) project archive and SDK packaging; [Image Graph Parity](details/image-graph.md) tool-node thumbnails | The audio part of project properties, the Audio v1 scope, the `0.2.0` asset-workflow scope, and project distribution are complete; tool-node thumbnails work; related tests and verification pass. |
 | 0.3.0 | P3 | [Audio/Video Export](details/audio-video-export.md) (configuration, capability queries, and export jobs); skeleton/animation clip metadata and the animation editor UI from [Asset Workflow](details/asset-workflow.md); `.egm` skeleton/animation and the editor animation timeline from [Rendering and Animation Follow-up](details/rendering-animation.md) and [Skeletal Animation System Design (Engine Side)](details/skeletal-animation.md); [Editing Ergonomics](details/editing-ergonomics.md) | Preview/export configuration and export jobs, skeleton/animation metadata and timeline, `.egm` skeleton/animation support, and undo/redo are complete; related tests and verification pass. |
-| 0.4.0 | P4 | [Property and Item Extensions](details/properties.md): collision box, SVG, plain text, LaTeX text, and HTML text properties | Collision box, SVG, and the three text-property types work; related tests and verification pass. |
+| 0.4.0 | P4 | [Properties and Items](details/properties.md): collision box, SVG, plain text, LaTeX text, and HTML text properties | Collision box, SVG, and the three text-property types work; related tests and verification pass. |
 | 1.0.0 | Stable | Complete all scope in `0.1.0`–`0.4.0` | All release gates and verification checks pass; documentation is in sync; no release-blocking issues remain. |
 
 ### Release rules
@@ -50,7 +50,7 @@ The table lists planned releases from `0.1.0` onward. Each version includes all 
 - Before release, run automated tests and the verification checklist, add checks for the new scope, and update the user manual, design docs, developer docs, and release notes.
 - At release, update the project version in `CMakeLists.txt`, the current development version in this plan, and create the version tag.
 - Execute version dependencies in table order: the `0.2.0` audio part depends on `0.1.0` project properties and the Engine foundation; `0.3.0` audio/video export depends on the `0.2.0` audio system.
-- The `0.4.0` property and item extensions use the project-property, asset, and editing capabilities of the preceding versions.
+- The properties and items added in `0.4.0` use the project-property, asset, and editing capabilities of the preceding versions.
 
 ## Verification checklist
 

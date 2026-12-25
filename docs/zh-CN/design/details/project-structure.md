@@ -1,9 +1,9 @@
 # EngineG 项目结构设计
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/project-structure.md)
-> 状态：v4 草案（2026-12-23 更新）。取代 v3。
+> 状态：v4 草案（2026-12-25 更新）。取代 v3。
 > 代码文档：[ProjectSession](../../help/develop/src/editor/project/ProjectSession.md) · [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md) · [GamePackager](../../help/develop/src/editor/build/GamePackager.hpp.md)
-> 相关文档：[项目属性与引擎组成](project-properties.md) · [编辑器设计](editor.md)
+> 相关文档：[项目属性与引擎组成](project-properties.md) · [属性与物品](properties.md) · [编辑器设计](editor.md)
 
 ## 概述
 
@@ -196,27 +196,9 @@
 - 文件名 = `<id>.json`；`id` 在项目内唯一且不复用；根物体 `parent = 0`，由 `engine.json.roots` 引用；
 - `children` 保存兄弟顺序，必须与各子物体的 `parent` 一致；
 - `world`：`3d` / `2d`，决定物体基类、可用 props 与行为类型；
-- **没有 `kind`**：物体能力由 `props` 集合决定，同一个物体可以拥有多个 props，例如 `mesh + shader + animator`、`camera + graphicPipeInput`；
-- `props` 是一个对象：键为属性名，值为属性数据；属性名与生成基类对应：
-
-| props 键 | 3D/2D | C++ 属性 | 字段 |
-| --- | --- | --- | --- |
-| `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color` |
-| `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
-| `camera` | 3D | `CameraProp` | `fov/near/far/rayTracing/rayTracingSupersampling/raytracingShader/skyboxMode/skybox/skyboxTime/skyboxVariant/clearColor`（超采样为**正整数**：1=关闭，2=2×2；`raytracingShader` 为空=内置 `rt.comp`，否则指向 `Assets/Shaders/` 下通过 `shader` 声明计算 spv 的 JSON；天空盒字段见[天空盒与相机背景设计](skybox.md)） |
-| `light` | 3D | `LightProp` | `type/color/intensity/range` |
-| `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（管线 id） |
-| `animator` | 3D | `AnimatorProp` | `clip/speed/loop/autoplay`（默认 `""/1.0/true/true`） |
-| `rect` | 2D | `Rect2DProp` | `color` |
-| `canvas` | 2D | `CanvasProp` | `pipe`（管线 id） |
-
-- `transform`（3D）/`transform2D`（2D）是物体固有字段（对应 `TransformProp`/`Transform2DProp`），不放进 `props`；
-- `behavior` 是**脚本路径数组**，按顺序调用；路径是项目相对的头文件词干（不带扩展名或带 `.hpp` 均可，编辑器统一存不带扩展名），例如 `Scripts/CameraOrbit`；生成器要求对应的 `.hpp`/`.cpp` 存在，类名 = 文件名；脚本可放在 `Scripts/` 子目录；
-- 管线绑定：相机 props 里的 `graphicPipeInput.pipe`、画布 props 里的 `canvas.pipe` 指向 `engine.json.pipes[].id`；管线没有名字，只用 id 标识；
-- `props.animator` 的 `clip` 为空表示静止姿态（引擎**不会**自动选择第一个动画片段）；`speed` 为 `float`（负值倒放，0 不推进）；`loop`/`autoplay` 为 bool；
-- `mesh.source` 相对 `Assets/Models/`，`shader.config` 和相机的 `raytracingShader` 相对 `Assets/Shaders/`；相机的 `skybox` 相对 `Assets/Skyboxes/`；栅格化用物体自己的 `shader`，光追用相机的 `raytracingShader`（为空则用内置 `rt.comp.spv`）；
-- 相机光追配置 JSON 的 `shader` 字段指向一个计算 spv；该着色器使用与 `rt.comp` 相同的描述符集、push constant 和 `resultImage` 输出约定，超采样从 push constant 的 `counts.z` 读取。
-- **规划中的音视频导出**：相机与录音器属性将拆分为 `preview` 与 `export` 两套配置，并增加相机字段 `tryHardwareRayTracing` / `dlssMode`；本节当前 schema 仍按单套描述，迁移与字段定义见[音视频导出设计](audio-video-export.md)。
+- 物体没有 `kind`；能力由 `props` 集合决定。属性键、字段、默认值、组合与后续扩展见[属性与物品](properties.md)；
+- `transform`/`transform2D` 与 `behavior` 是物体级字段；`transform`/`transform2D` 不放进 `props`，脚本规则见[脚本设计](script.md)；
+- 相机与录音器的音视频导出配置集拆分见[音视频导出](audio-video-export.md)；当前 schema 按单套相机配置描述。
 
 #### 2.4 写入规则
 

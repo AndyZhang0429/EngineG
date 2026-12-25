@@ -1,8 +1,8 @@
 # EngineG Object, Property, and Script Editing
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/object-property-script-editing.md)
-> Updated: 2026-12-23
-> Related: [Development Plan](../plan.md) · [Editor Design](editor.md) · [Script Design](script.md) · [Editor User Manual](../../help/use/editor-manual.md)
+> Updated: 2026-12-25
+> Related: [Development Plan](../plan.md) · [Properties and Items](properties.md) · [Editor Design](editor.md) · [Script Design](script.md) · [Editor User Manual](../../help/use/editor-manual.md)
 
 ## Overview
 

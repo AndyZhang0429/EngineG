@@ -1,9 +1,9 @@
 # EngineG 代码生成规范
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/codegen-spec.md)
-> 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
+> 状态：v4 草案（2026-12-25 更新）。v4 取代 v3。
 > 代码文档：[CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md)
-> 相关文档：[项目结构设计](project-structure.md) · [脚本设计](script.md) · [编辑器设计](editor.md)
+> 相关文档：[项目结构设计](project-structure.md) · [属性与物品](properties.md) · [脚本设计](script.md) · [编辑器设计](editor.md)
 
 ## 概述
 
@@ -124,25 +124,11 @@
 }
 ```
 
-**没有 `kind`。** 物体能力完全由 `props` 决定，可以同时拥有多个：
-
-| props 键 | 世界 | C++ 属性 | 字段 |
-| --- | --- | --- | --- |
-| `mesh` | 3D | `MeshProp` | `source`（相对 `Assets/Models/`）、`color:[r,g,b]` |
-| `shader` | 3D | `ShaderProp` | `config`（相对 `Assets/Shaders/`） |
-| `camera` | 3D | `CameraProp` | `fov, near, far, rayTracing, rayTracingSupersampling, raytracingShader, skyboxMode, skybox, skyboxTime, skyboxVariant, clearColor`（超采样为正整数，1 表示关闭，2 表示 2×2；`raytracingShader` 可省略，空则使用内置 `rt.comp`，否则为 `Assets/Shaders/` 下含 `shader` 字段的 JSON，该字段指向计算 SPIR-V 文件；`skyboxMode` 为 `solidColor`/`cubemap`/`shader`，`skybox` 相对 `Assets/Skyboxes/`，`skyboxTime`/`skyboxVariant` 为有符号 32 位整数，`clearColor` 为 RGBA） |
-| `light` | 3D | `LightProp` | `type, color, intensity, range` |
-| `graphicPipeInput` | 3D | `GraphicPipeInputProp` | `pipe`（pipe id） |
-| `animator` | 3D | `AnimatorProp` | `clip, speed, loop, autoplay`（默认 `""/1.0f/true/true`） |
-| `rect` | 2D | `Rect2DProp` | `color:[r,g,b,a]` |
-| `canvas` | 2D | `CanvasProp` | `pipe`（pipe id） |
+**没有 `kind`。** 物体能力完全由 `props` 决定，可以同时拥有多个属性组件；属性键、字段、默认值、世界限制与组合规则见[属性与物品](properties.md)。
 
 - `transform`（3D）/ `transform2D`（2D）不是 props，而是物体的固有字段，由 `BasicObject` / `BasicObject2D` 的 Transform 基类提供。
 - props 与 behavior 的任意组合都允许（生成时按固定顺序组合基类）；`graphicPipeInput` 没有 `camera`、`animator` 没有 `mesh`、`mesh` 没有 `shader` 等组合一般无效，生成器会给出警告。
 - `behavior` 是项目相对的脚本路径数组：每项是根目录 `Scripts/` 下头文件的词干（不带扩展名或带 `.hpp`；编辑器保存时不带扩展名），例如 `"Scripts/CameraOrbit"`。对应的 `<path>.hpp` 与 `<path>.cpp` 必须存在，类名 = 文件名。
-- `props.mesh.source` 支持 `.egm` 与非 `.egm` 格式（glTF/GLB、FBX、OBJ、PMX/PMD 等），且相对 `Assets/Models/`；骨骼、蒙皮与动画当前通过 Assimp 路径支持，`.egm` 的骨骼/动画块尚未实现。
-- `props.animator`：`clip` 可以为空（静止姿态）；非空 clip 对应模型内嵌的动画片段，可能由脚本的 `onInit` 注入；`speed` 为 float（负值倒放），`loop`/`autoplay` 为 bool；生成器不会自动选择第一个 clip。
-- 图像 pipe 绑定：`props.graphicPipeInput.pipe`（相机）与 `props.canvas.pipe`（画布）引用 `engine.json.pipes[].id`；每个 pipe 最多有一个相机输入和一个画布输出。
 - 相机 IO 的 `targetWidth` / `targetHeight` 是必需输入，通过 `propertyPipes` 从画布的 `actualWidth` / `actualHeight` 属性输出接入；未连接时校验报错。
 - **规划中的音视频导出**：相机与录音器属性将拆分为 `preview` / `export` 两套配置，并增加 `tryHardwareRayTracing` / `dlssMode`；当前生成模板仍按单套字段描述，未来变更见[音视频导出设计](audio-video-export.md)。
 

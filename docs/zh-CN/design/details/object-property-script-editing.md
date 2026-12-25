@@ -1,8 +1,8 @@
 # EngineG 物体、属性与脚本编辑
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/object-property-script-editing.md)
-> 更新：2026-12-23
-> 相关文档：[开发计划](../plan.md) · [编辑器设计](editor.md) · [脚本设计](script.md) · [编辑器用户手册](../../help/use/editor-manual.md)
+> 更新：2026-12-25
+> 相关文档：[开发计划](../plan.md) · [属性与物品](properties.md) · [编辑器设计](editor.md) · [脚本设计](script.md) · [编辑器用户手册](../../help/use/editor-manual.md)
 
 ## 概述
 

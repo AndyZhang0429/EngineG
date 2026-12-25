@@ -9,6 +9,7 @@ the same directory layout, file names, and section structure.
 - [Development Plan](design/plan.md)
 - [Project Structure Design](design/details/project-structure.md)
 - [Project Properties and Engine Composition](design/details/project-properties.md)
+- [Properties and Items](design/details/properties.md)
 - [Editor Design](design/details/editor.md)
 - [Editor Functional Design](design/details/editor-function.md)
 - [Editor UI](design/details/editor-ui.md)
@@ -26,6 +27,7 @@ are reachable from the [Development Plan](design/plan.md).
 ## User documentation
 
 - [Editor User Manual](help/use/editor-manual.md)
+- [Scripting Guide](help/use/scripting/scripting.md)
 
 ## Developer documentation
 
@@ -45,9 +47,12 @@ are reachable from the [Development Plan](design/plan.md).
   implementation code.
 - Items use positive, actionable wording for the work to do; avoid
   incomplete-status phrasing such as “not yet done” or “still needs work.”
-- User documentation lives in `help/use/`; developer documentation lives in
-  `help/develop/`, covers `src/editor` and `src/engine`, and is organized by source
-  folder, file pair, and header type.
+- User documentation lives in `help/use/`; the editor manual and scripting guide
+  are grouped into one-level category folders under `help/use/`, each entered
+  through its `README.md` start page, with `help/use/editor-manual.md` as the
+  manual's category entry page. Developer documentation lives in
+  `help/develop/`, covers `src/editor` and `src/engine`, and is organized by
+  source folder, file pair, and header type.
 - Developer documentation contains folder/file/class overviews, source comments,
   and usage examples; overviews use the page language, while source comments and
   examples keep their original text.
