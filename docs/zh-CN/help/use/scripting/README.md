@@ -9,4 +9,3 @@
 ## 本分类页面
 
 - [5. 脚本面板](scripts-panel.md)
-- [脚本编写指南](scripting.md)

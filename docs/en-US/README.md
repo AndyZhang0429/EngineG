@@ -47,12 +47,13 @@ are reachable from the [Development Plan](design/plan.md).
   implementation code.
 - Items use positive, actionable wording for the work to do; avoid
   incomplete-status phrasing such as “not yet done” or “still needs work.”
-- User documentation lives in `help/use/`; the editor manual and scripting guide
-  are grouped into one-level category folders under `help/use/`, each entered
-  through its `README.md` start page, with `help/use/editor-manual.md` as the
-  manual's category entry page. Developer documentation lives in
-  `help/develop/`, covers `src/editor` and `src/engine`, and is organized by
-  source folder, file pair, and header type.
+- User documentation lives in `help/use/`; the editor manual chapter pages are
+  grouped into one-level category folders under `help/use/`, each entered
+  through its `README.md` start page, and the scripting guide lives in the
+  scripting category folder. `help/use/editor-manual.md` is the manual's
+  category entry page. Developer documentation lives in `help/develop/`, covers
+  `src/editor` and `src/engine`, and is organized by source folder, file pair,
+  and header type.
 - Developer documentation contains folder/file/class overviews, source comments,
   and usage examples; overviews use the page language, while source comments and
   examples keep their original text.

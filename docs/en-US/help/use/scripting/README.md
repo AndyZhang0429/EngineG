@@ -9,4 +9,3 @@ This category contains the Scripts panel reference and the scripting guide.
 ## Pages in this category
 
 - [5. Scripts panel](scripts-panel.md)
-- [Scripting Guide](scripting.md)
