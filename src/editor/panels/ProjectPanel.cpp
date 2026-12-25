@@ -4,7 +4,9 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace editor {
 void EditorApp::drawProjectPanel(){
@@ -129,12 +131,62 @@ void EditorApp::drawProjectPanel(){
         displayedPreviewMode_ == PreviewMode::Scene
             ? scenePreview_.errors()
             : gamePreview_.errors();
-    if(!previewErrors.empty()){
+    const bool textureLimitWarning = engine_.hasTextureLimitWarning();
+    std::vector<std::string> affectedObjects;
+    if(textureLimitWarning){
+        for(const BasicObject* object : engine_.textureLimitObjects()){
+            int objectId = scenePreview_.objectIdFor(object);
+            if(objectId == 0){
+                objectId = gamePreview_.objectIdFor(object);
+            }
+            const ObjectData* data = objectId > 0
+                ? project.findObject(objectId)
+                : nullptr;
+            if(data == nullptr){
+                continue;
+            }
+            const std::string label = data->name + " (ID " +
+                std::to_string(objectId) + ")";
+            if(std::find(
+                   affectedObjects.begin(),
+                   affectedObjects.end(),
+                   label
+               ) == affectedObjects.end()){
+                affectedObjects.push_back(label);
+            }
+        }
+    }
+    if(!previewErrors.empty() || textureLimitWarning){
         ImGui::SeparatorText(
             Strings::getString("engineg.project.preview").c_str()
         );
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.80f, 0.35f, 1.0f));
-        ImGui::TextWrapped("%s", previewErrors.c_str());
+        if(!previewErrors.empty()){
+            ImGui::TextWrapped("%s", previewErrors.c_str());
+        }
+        if(textureLimitWarning){
+            std::string warning;
+            if(affectedObjects.empty()){
+                warning = Strings::format(
+                    "engineg.preview.warning.texture_limit",
+                    Engine::materialTextureLimit
+                );
+            }else{
+                std::string names;
+                for(const std::string& name : affectedObjects){
+                    if(!names.empty()){
+                        names += ", ";
+                    }
+                    names += name;
+                }
+                warning = Strings::format(
+                    "engineg.preview.warning.texture_limit_named",
+                    names,
+                    Engine::materialTextureLimit
+                );
+            }
+            ImGui::TextWrapped("%s", warning.c_str());
+        }
         ImGui::PopStyleColor();
     }
 

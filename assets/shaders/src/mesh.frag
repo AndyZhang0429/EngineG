@@ -32,10 +32,12 @@ layout(std140, set = 0, binding = 1) uniform LightUniform {
     Light lights[MAX_LIGHTS];
 } lightData;
 
-// Must match kMaxTextures in Engine.cpp.
-layout(set = 0, binding = 2) uniform sampler2D albedoTextures[16];
-layout(set = 0, binding = 3) uniform sampler2D normalTextures[16];
-layout(set = 0, binding = 4) uniform sampler2D ormTextures[16];
+// Must match kMaxTextures in Engine.cpp. The three texture arrays share one
+// sampler so material slots do not consume a separate sampler per slot.
+layout(set = 0, binding = 2) uniform texture2D albedoTextures[32];
+layout(set = 0, binding = 3) uniform texture2D normalTextures[32];
+layout(set = 0, binding = 4) uniform texture2D ormTextures[32];
+layout(set = 0, binding = 5) uniform sampler materialSampler;
 
 layout(push_constant) uniform ObjectUniform {
     mat4 model;
@@ -71,7 +73,10 @@ vec3 fresnelSchlick(float cosTheta, vec3 f0) {
 }
 
 void main() {
-    vec4 albedoSample = texture(albedoTextures[object.material.x], fragTexCoord);
+    vec4 albedoSample = texture(
+        sampler2D(albedoTextures[object.material.x], materialSampler),
+        fragTexCoord
+    );
 
     if(object.materialParams.w > 0.0 &&
        albedoSample.a * object.color.a < object.materialParams.w) {
@@ -81,7 +86,10 @@ void main() {
     vec3 albedo = albedoSample.rgb * object.color.rgb;
     vec3 geometryNormal = normalize(fragNormal);
 
-    vec3 tangentNormal = texture(normalTextures[object.material.y], fragTexCoord).xyz * 2.0 - 1.0;
+    vec3 tangentNormal = texture(
+        sampler2D(normalTextures[object.material.y], materialSampler),
+        fragTexCoord
+    ).xyz * 2.0 - 1.0;
     tangentNormal.xy *= object.materialParams.z;
     tangentNormal = normalize(tangentNormal);
 
@@ -108,7 +116,10 @@ void main() {
         normal = normalize(tbn * tangentNormal);
     }
 
-    vec3 orm = texture(ormTextures[object.material.z], fragTexCoord).rgb;
+    vec3 orm = texture(
+        sampler2D(ormTextures[object.material.z], materialSampler),
+        fragTexCoord
+    ).rgb;
     float occlusion = orm.r;
     float roughness = clamp(orm.g * object.materialParams.y, 0.04, 1.0);
     float metallic = clamp(orm.b * object.materialParams.x, 0.0, 1.0);

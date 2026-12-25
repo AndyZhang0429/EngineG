@@ -410,6 +410,8 @@
     "engineg.runtime.status.stopped": "已停止 {0} 运行时",
     "engineg.runtime.stop_warning_title": "运行时停止警告",
     "engineg.preview.error.model": "模型 {0}：{1}\n",
+    "engineg.preview.warning.texture_limit": "警告：每类材质纹理最多 {0} 个槽位（包含回退纹理）；超出的纹理使用回退纹理。",
+    "engineg.preview.warning.texture_limit_named": "警告：每类材质纹理槽位已满（最多 {1} 个，包含回退纹理）；以下物品的部分纹理会使用回退纹理：{0}。",
     "engineg.json.error.unknown_field": "未知字段",
     "engineg.json.error.missing_required_field": "缺少必需字段",
     "engineg.json.error.must_be_string": "必须是字符串",

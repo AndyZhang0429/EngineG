@@ -36,6 +36,9 @@ class GamePreviewWorld {
 
         BasicObject* object3D(int projectId) const;
         BasicObject2D* object2D(int projectId) const;
+        // Project object id for a 3D preview object, or 0 when it is not part
+        // of this preview world.
+        int objectIdFor(const BasicObject* object) const;
 
         const std::string& errors() const{
             return errors_;

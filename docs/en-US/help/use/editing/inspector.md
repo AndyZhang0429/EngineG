@@ -90,6 +90,12 @@ Ray-tracing settings are per camera:
 - A custom ray-tracing compute shader must implement the same descriptor set,
   push constant, and `resultImage` interface as the built-in `rt.comp`. It must
   read the per-camera supersampling value from the push constants.
+- The built-in `mesh.frag` and `rt.comp` use `texture2D` arrays at bindings 2–4
+  of descriptor set 0 (32 slots per type, including the fallback texture) and a
+  shared `sampler` at binding 5; custom mesh fragment and ray-tracing shaders
+  must be compiled against this layout. After a type's slots are full, extra
+  textures use the fallback texture and appear in a preview warning in the
+  Project panel, listing the affected objects.
 - The built-in `rt.comp` also receives a per-camera skybox environment set at
   descriptor set 2 and skybox mode/clear-color fields after the original
   push-constant prefix. Custom compute shaders may ignore those additions;

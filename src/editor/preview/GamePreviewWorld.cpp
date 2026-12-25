@@ -182,6 +182,18 @@ BasicObject2D* GamePreviewWorld::object2D(int projectId) const{
     return it != byId2D_.end() ? it->second : nullptr;
 }
 
+int GamePreviewWorld::objectIdFor(const BasicObject* object) const{
+    if(object == nullptr){
+        return 0;
+    }
+    for(const auto& entry : byId3D_){
+        if(entry.second == object){
+            return entry.first;
+        }
+    }
+    return 0;
+}
+
 void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::path& projectRoot){
     clear();
 

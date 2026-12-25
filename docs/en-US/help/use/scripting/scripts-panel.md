@@ -31,8 +31,9 @@ Attach a compatible script to the selected object from either:
 - **Attach to Selected** in the Scripts panel, or
 - **Attach Script...** in the Inspector's Behaviors section.
 
-You can attach the same script to multiple objects through the Inspector. The
-Scripts panel also shows how many objects use each script.
+The same script can be attached to multiple objects; both entry points can
+attach an already used script. Each object owns an independent behavior
+instance. The Scripts panel also shows how many objects use each script.
 
 ## 5.3 Example — Create and run the Bob script
 

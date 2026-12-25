@@ -33,7 +33,7 @@
 
 | 版本 | 优先级 | 范围 | 发布门槛 |
 | --- | --- | --- | --- |
-| 0.1.0 | P1 | [项目属性与引擎组成](details/project-properties.md)（属性模型、`EngineProperties`、窗口默认值与生成/编辑器流程；音频部分随 `0.2.0` 的音频系统接入）；[图像图功能对等](details/image-graph.md)（光线追踪、OIT 与[多视图渲染](details/rendering-animation.md)）；项目着色器目录（见[资源工作流](details/asset-workflow.md)） | 旧项目可迁移；编辑器可往返保存 `0.1.0` 范围的项目属性；RT/OIT 与多视图图像工具输出与常规路径一致；项目着色器可在编辑器内加载并重载；相关测试通过。 |
+| 0.1.0 | P1 | [项目属性与引擎组成](details/project-properties.md)（属性模型、`EngineProperties`、窗口默认值与生成/编辑器流程；音频部分随 `0.2.0` 的音频系统接入）；[图像图功能对等](details/image-graph.md)（光线追踪、OIT 与[多视图渲染](details/rendering-animation.md)）；项目着色器目录（见[资源工作流](details/asset-workflow.md)）；[物体、属性与脚本编辑](details/object-property-script-editing.md)中的脚本多物体附着（同一脚本可继续附加到多个物体，包括从脚本面板附加） | 旧项目可迁移；编辑器可往返保存 `0.1.0` 范围的项目属性；RT/OIT 与多视图图像工具输出与常规路径一致；项目着色器可在编辑器内加载并重载；同一脚本可附着到多个物体且各物体行为实例独立；相关测试通过。 |
 | 0.2.0 | P2 | [音频系统](details/audio.md)及项目属性的音频部分；[资源工作流](details/asset-workflow.md)的其余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名引用）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 项目属性的音频部分、音频设计 v1 范围、`0.2.0` 的资源工作流范围与项目分发完成；工具节点缩略图可用；相关测试与验证通过。 |
 | 0.3.0 | P3 | [音视频导出](details/audio-video-export.md)（配置、能力查询与导出任务）；[资源工作流](details/asset-workflow.md)中的骨骼/动画片段元数据与动画编辑界面；[渲染与动画后续工作](details/rendering-animation.md)和[骨骼动画系统设计](details/skeletal-animation.md)中的 `.egm` 骨骼/动画与编辑器动画时间线；[编辑器历史](details/editing-ergonomics.md) | 预览/导出配置与导出任务、骨骼/动画元数据与时间线、`.egm` 骨骼/动画支持、撤销/重做均完成；相关测试与验证通过。 |
 | 0.4.0 | P4 | [属性与物品](details/properties.md)：碰撞箱、SVG、普通文字、LaTeX 文字和 HTML 文字属性 | 碰撞箱、SVG 与三类文字属性均可用；相关测试与验证通过。 |
@@ -60,6 +60,7 @@
 - 添加、重命名、复制、更改父级并删除物体；确认根物体限制。
 - 添加/移除每个属性组件，并验证检视器的往返读写。
 - 创建、附加、调整顺序并删除脚本；确认物体引用已清理。
+- 将同一脚本分别通过检视器和脚本面板附加到多个物体，确认各物体的行为独立运行、脚本面板的引用计数正确；删除脚本后确认全部引用已清理。
 - 在首选项中重新绑定面板快捷键；验证“视图”菜单标签和键盘聚焦行为，重启编辑器确认设置持久化，然后恢复默认。
 - 使用 `F2` 重命名资源文件/文件夹以及成对的 `.hpp`/`.cpp` 脚本文件；确认项目引用、“行为脚本”和脚本类名已更新；确认对必需项目文件夹的重命名会被拒绝，目标名称冲突也会被拒绝。
 

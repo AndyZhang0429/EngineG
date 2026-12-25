@@ -222,6 +222,18 @@ void PreviewWorld::clear(){
     errors_.clear();
 }
 
+int PreviewWorld::objectIdFor(const BasicObject* object) const{
+    if(object == nullptr){
+        return 0;
+    }
+    for(const auto& entry : byId_){
+        if(entry.second == object){
+            return entry.first;
+        }
+    }
+    return 0;
+}
+
 void PreviewWorld::setViewportRect(float x, float y, float width, float height){
     viewportCanvas_.transform2D.position = {x, y, 0.0};
     viewportCanvas_.transform2D.width = width;

@@ -51,7 +51,9 @@ namespace {
 
 constexpr uint32_t kFramesInFlight = 2;
 constexpr uint32_t kMaxLights = 8;
-constexpr uint32_t kMaxTextures = 16;
+// Material texture slots per role. The built-in shaders declare three
+// texture2D arrays of this size and share one sampler at binding 5.
+constexpr uint32_t kMaxTextures = Engine::materialTextureLimit;
 constexpr uint32_t kSkyboxEnvironmentSize = 256;
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
 
@@ -821,6 +823,12 @@ class Engine::Impl {
         bool isMouseButtonPressed(Engine::MouseButton button) const;
         const MouseState& mouseState() const;
         bool rayTracingAvailable() const;
+        bool textureLimitWarning() const{
+            return textureLimitWarning_;
+        }
+        const std::vector<const BasicObject*>& textureLimitObjects() const{
+            return textureLimitObjects_;
+        }
         bool physicalDeviceExtensionAvailable(const char* name) const;
 
         BasicObject* rootObject() const{
@@ -1464,6 +1472,9 @@ class Engine::Impl {
         AnimationRuntime animationRuntime_;
         bool rayTracingAvailable_ = false;
         bool warnedRayTracingUnavailable_ = false;
+        bool textureLimitWarning_ = false;
+        const BasicObject* currentTextureObject_ = nullptr;
+        std::vector<const BasicObject*> textureLimitObjects_;
 
         std::array<unsigned char, GLFW_KEY_LAST + 1> keysDown_{};
         std::array<unsigned char, GLFW_KEY_LAST + 1> keysPressed_{};
@@ -1981,6 +1992,15 @@ void Engine::setImageAssetRoot(const std::string& root){
 
 bool Engine::rayTracingAvailable() const{
     return impl != nullptr && impl->rayTracingAvailable();
+}
+
+bool Engine::hasTextureLimitWarning() const{
+    return impl != nullptr && impl->textureLimitWarning();
+}
+
+const std::vector<const BasicObject*>& Engine::textureLimitObjects() const{
+    static const std::vector<const BasicObject*> empty;
+    return impl != nullptr ? impl->textureLimitObjects() : empty;
 }
 
 bool Engine::isKeyDown(Key key) const{
@@ -3097,7 +3117,7 @@ void Engine::Impl::createRenderPass(){
 }
 
 void Engine::Impl::createDescriptorSetLayout(){
-    VkDescriptorSetLayoutBinding bindings[5]{};
+    VkDescriptorSetLayoutBinding bindings[6]{};
 
     bindings[0].binding = 0;
     bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
@@ -3113,23 +3133,28 @@ void Engine::Impl::createDescriptorSetLayout(){
     bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     bindings[2].binding = 2;
-    bindings[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     bindings[2].descriptorCount = kMaxTextures;
     bindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     bindings[3].binding = 3;
-    bindings[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     bindings[3].descriptorCount = kMaxTextures;
     bindings[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
     bindings[4].binding = 4;
-    bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     bindings[4].descriptorCount = kMaxTextures;
     bindings[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
+    bindings[5].binding = 5;
+    bindings[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    bindings[5].descriptorCount = 1;
+    bindings[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+
     VkDescriptorSetLayoutCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    createInfo.bindingCount = 5;
+    createInfo.bindingCount = 6;
     createInfo.pBindings = bindings;
 
     checkVk(
@@ -3501,6 +3526,9 @@ void Engine::Impl::loadTextures(BasicObject* object){
     const uint8_t flatNormal[4] = {128, 128, 255, 255};
     const uint8_t defaultOrm[4] = {255, 255, 0, 255};
 
+    textureLimitWarning_ = false;
+    currentTextureObject_ = nullptr;
+    textureLimitObjects_.clear();
     uploadTexturePixels(whitePixel, 1, 1, "", TextureRole::Albedo);
     uploadTexturePixels(flatNormal, 1, 1, "", TextureRole::Normal);
     uploadTexturePixels(defaultOrm, 1, 1, "", TextureRole::Orm);
@@ -3515,12 +3543,16 @@ void Engine::Impl::loadTexturesRecursive(BasicObject* object){
 
     if(MeshProp* meshProp = dynamic_cast<MeshProp*>(object)){
         const Mesh& mesh = meshProp->mesh;
+        const BasicObject* previousTextureObject = currentTextureObject_;
+        currentTextureObject_ = object;
 
         for(const MeshMaterial& material : mesh.materials){
             loadMaterialTexture(mesh, material.albedoTexture, material.albedoPath, TextureRole::Albedo);
             loadMaterialTexture(mesh, material.normalTexture, material.normalPath, TextureRole::Normal);
             loadMaterialTexture(mesh, material.ormTexture, material.ormPath, TextureRole::Orm);
         }
+
+        currentTextureObject_ = previousTextureObject;
     }
 
     for(BasicObject* child : object->const_children){
@@ -3733,7 +3765,27 @@ uint32_t Engine::Impl::uploadTexturePixels(
         ormTextureIndices_;
 
     if(textures.size() >= kMaxTextures){
-        throw std::runtime_error("Too many textures; increase kMaxTextures");
+        if(!textureLimitWarning_){
+            textureLimitWarning_ = true;
+            std::fprintf(
+                stderr,
+                "[engine] warning: material texture limit reached (%u per type); "
+                "using the fallback texture for extra textures\n",
+                kMaxTextures
+            );
+        }
+        if(!key.empty()){
+            indices[key] = 0;
+        }
+        if(currentTextureObject_ != nullptr &&
+           std::find(
+               textureLimitObjects_.begin(),
+               textureLimitObjects_.end(),
+               currentTextureObject_
+           ) == textureLimitObjects_.end()){
+            textureLimitObjects_.push_back(currentTextureObject_);
+        }
+        return 0;
     }
 
     const VkFormat format = role == TextureRole::Albedo
@@ -4108,6 +4160,8 @@ void Engine::Impl::updateTextureDescriptors(){
         std::array<VkDescriptorImageInfo, kMaxTextures> albedoInfos{};
         std::array<VkDescriptorImageInfo, kMaxTextures> normalInfos{};
         std::array<VkDescriptorImageInfo, kMaxTextures> ormInfos{};
+        VkDescriptorImageInfo samplerInfo{};
+        samplerInfo.sampler = textureSampler_;
 
         for(uint32_t textureIndex = 0; textureIndex < kMaxTextures; ++textureIndex){
             const GpuTexture& albedo = albedoTextures_[
@@ -4122,29 +4176,35 @@ void Engine::Impl::updateTextureDescriptors(){
 
             albedoInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             albedoInfos[textureIndex].imageView = albedo.view;
-            albedoInfos[textureIndex].sampler = textureSampler_;
+            albedoInfos[textureIndex].sampler = VK_NULL_HANDLE;
 
             normalInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             normalInfos[textureIndex].imageView = normal.view;
-            normalInfos[textureIndex].sampler = textureSampler_;
+            normalInfos[textureIndex].sampler = VK_NULL_HANDLE;
 
             ormInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             ormInfos[textureIndex].imageView = orm.view;
-            ormInfos[textureIndex].sampler = textureSampler_;
+            ormInfos[textureIndex].sampler = VK_NULL_HANDLE;
         }
 
-        VkWriteDescriptorSet writes[3]{};
+        VkWriteDescriptorSet writes[4]{};
         for(uint32_t writeIndex = 0; writeIndex < 3; ++writeIndex){
             writes[writeIndex].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[writeIndex].dstSet = descriptorSets_[frame];
             writes[writeIndex].dstBinding = 2 + writeIndex;
-            writes[writeIndex].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[writeIndex].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
             writes[writeIndex].descriptorCount = kMaxTextures;
         }
         writes[0].pImageInfo = albedoInfos.data();
         writes[1].pImageInfo = normalInfos.data();
         writes[2].pImageInfo = ormInfos.data();
-        vkUpdateDescriptorSets(device_, 3, writes, 0, nullptr);
+        writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[3].dstSet = descriptorSets_[frame];
+        writes[3].dstBinding = 5;
+        writes[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+        writes[3].descriptorCount = 1;
+        writes[3].pImageInfo = &samplerInfo;
+        vkUpdateDescriptorSets(device_, 4, writes, 0, nullptr);
     }
 }
 
@@ -8923,17 +8983,19 @@ void Engine::Impl::createFrameUniformBuffers(){
 }
 
 void Engine::Impl::createDescriptorPool(){
-    VkDescriptorPoolSize poolSizes[3]{};
+    VkDescriptorPoolSize poolSizes[4]{};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     poolSizes[0].descriptorCount = kFramesInFlight;
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     poolSizes[1].descriptorCount = kFramesInFlight;
-    poolSizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    poolSizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     poolSizes[2].descriptorCount = kMaxTextures * kFramesInFlight * 3;
+    poolSizes[3].type = VK_DESCRIPTOR_TYPE_SAMPLER;
+    poolSizes[3].descriptorCount = kFramesInFlight;
 
     VkDescriptorPoolCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    createInfo.poolSizeCount = 3;
+    createInfo.poolSizeCount = 4;
     createInfo.pPoolSizes = poolSizes;
     createInfo.maxSets = kFramesInFlight;
 
@@ -8967,6 +9029,8 @@ void Engine::Impl::createDescriptorSets(){
         std::array<VkDescriptorImageInfo, kMaxTextures> albedoInfos{};
         std::array<VkDescriptorImageInfo, kMaxTextures> normalInfos{};
         std::array<VkDescriptorImageInfo, kMaxTextures> ormInfos{};
+        VkDescriptorImageInfo samplerInfo{};
+        samplerInfo.sampler = textureSampler_;
 
         for(uint32_t textureIndex = 0; textureIndex < kMaxTextures; ++textureIndex){
             const GpuTexture& albedo = albedoTextures_[
@@ -8981,18 +9045,18 @@ void Engine::Impl::createDescriptorSets(){
 
             albedoInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             albedoInfos[textureIndex].imageView = albedo.view;
-            albedoInfos[textureIndex].sampler = textureSampler_;
+            albedoInfos[textureIndex].sampler = VK_NULL_HANDLE;
 
             normalInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             normalInfos[textureIndex].imageView = normal.view;
-            normalInfos[textureIndex].sampler = textureSampler_;
+            normalInfos[textureIndex].sampler = VK_NULL_HANDLE;
 
             ormInfos[textureIndex].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             ormInfos[textureIndex].imageView = orm.view;
-            ormInfos[textureIndex].sampler = textureSampler_;
+            ormInfos[textureIndex].sampler = VK_NULL_HANDLE;
         }
 
-        VkWriteDescriptorSet writes[5]{};
+        VkWriteDescriptorSet writes[6]{};
 
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = descriptorSets_[index];
@@ -9011,25 +9075,32 @@ void Engine::Impl::createDescriptorSets(){
         writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[2].dstSet = descriptorSets_[index];
         writes[2].dstBinding = 2;
-        writes[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         writes[2].descriptorCount = kMaxTextures;
         writes[2].pImageInfo = albedoInfos.data();
 
         writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[3].dstSet = descriptorSets_[index];
         writes[3].dstBinding = 3;
-        writes[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         writes[3].descriptorCount = kMaxTextures;
         writes[3].pImageInfo = normalInfos.data();
 
         writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[4].dstSet = descriptorSets_[index];
         writes[4].dstBinding = 4;
-        writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[4].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         writes[4].descriptorCount = kMaxTextures;
         writes[4].pImageInfo = ormInfos.data();
 
-        vkUpdateDescriptorSets(device_, 5, writes, 0, nullptr);
+        writes[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[5].dstSet = descriptorSets_[index];
+        writes[5].dstBinding = 5;
+        writes[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+        writes[5].descriptorCount = 1;
+        writes[5].pImageInfo = &samplerInfo;
+
+        vkUpdateDescriptorSets(device_, 6, writes, 0, nullptr);
     }
 }
 

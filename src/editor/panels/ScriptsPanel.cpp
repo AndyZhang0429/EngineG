@@ -428,12 +428,21 @@ void EditorApp::drawScriptsPanel(){
             );
         }
 
+        const bool attachedToSelected =
+            selected != nullptr &&
+            std::any_of(
+                selected->behaviors.begin(),
+                selected->behaviors.end(),
+                [&script](const std::string& behavior){
+                    return behaviorMatchesScript(behavior, script);
+                }
+            );
         const bool canAttach =
             selected != nullptr &&
             script.worldKnown &&
             script.world == selected->world &&
             script.hasSourceFile &&
-            attached == 0;
+            !attachedToSelected;
         ImGui::BeginDisabled(!canAttach);
         if(ImGui::Button(
                Strings::getString("engineg.scripts.attach").c_str()

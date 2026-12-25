@@ -410,6 +410,8 @@
     "engineg.runtime.status.stopped": "Stopped {0} runtime",
     "engineg.runtime.stop_warning_title": "Runtime Stop Warning",
     "engineg.preview.error.model": "Model {0}: {1}\n",
+    "engineg.preview.warning.texture_limit": "Warning: at most {0} material texture slots per type (including the fallback); extra textures use the fallback texture.",
+    "engineg.preview.warning.texture_limit_named": "Warning: material texture slots are full (at most {1} per type, including the fallback); some material textures of these objects use the fallback texture: {0}.",
     "engineg.json.error.unknown_field": "unknown field",
     "engineg.json.error.missing_required_field": "missing required field",
     "engineg.json.error.must_be_string": "must be a string",

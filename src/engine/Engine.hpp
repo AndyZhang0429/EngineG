@@ -93,6 +93,9 @@ class Engine {
         // structures when available, and otherwise falls back to software
         // triangle intersection in rt.comp.
         bool rayTracingAvailable() const;
+        // Maximum number of material textures bound per role (albedo, normal,
+        // orm). Must match the built-in shader array sizes.
+        static constexpr uint32_t materialTextureLimit = 32;
 
         bool shouldClose() const;
         // Pumps window events and advances one variable-delta logic step.
@@ -121,6 +124,12 @@ class Engine {
         // after adding, removing or editing objects and before the next
         // update/render pass.
         void reloadSceneAssets();
+        // True when the last scene asset load exceeded materialTextureLimit.
+        // Excess textures use the fallback texture.
+        bool hasTextureLimitWarning() const;
+        // Objects whose material textures were replaced by fallback textures
+        // during the last scene asset load.
+        const std::vector<const BasicObject*>& textureLimitObjects() const;
 
         // Swaps the active 3D/2D roots (used by the editor's Scene/Game
         // preview switch). The caller should call reloadSceneAssets() before
