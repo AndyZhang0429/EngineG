@@ -806,11 +806,7 @@
     "engineg.audio.graph.port_in_2": "输入 2",
     "engineg.audio.graph.error.input_used": "该输入已连接；请插入混合节点来合并信号。",
     "engineg.audio.graph.port_out_l": "输出 L",
-<<<<<<< HEAD
     "engineg.audio.graph.port_out_r": "输出 R",
     "engineg.audio.graph.context.add_fixed_input": "添加固定输入"
-=======
-    "engineg.audio.graph.port_out_r": "输出 R"
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
   }
 }

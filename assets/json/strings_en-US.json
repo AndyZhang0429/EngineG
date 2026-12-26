@@ -806,11 +806,7 @@
     "engineg.audio.graph.port_in_2": "In 2",
     "engineg.audio.graph.error.input_used": "That input is already connected; insert a Mix node to combine signals.",
     "engineg.audio.graph.port_out_l": "Out L",
-<<<<<<< HEAD
     "engineg.audio.graph.port_out_r": "Out R",
     "engineg.audio.graph.context.add_fixed_input": "Add Fixed Input"
-=======
-    "engineg.audio.graph.port_out_r": "Out R"
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
   }
 }
