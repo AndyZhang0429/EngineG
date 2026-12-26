@@ -1,0 +1,28 @@
+{
+    "id": 8,
+    "name": "AudioSource2D",
+    "class": "AudioSource2D",
+    "world": "2d",
+    "parent": 2,
+    "children": [],
+    "transform2D": {
+        "position": [
+            0.1,
+            0.1,
+            2.0
+        ],
+        "width": 0.25,
+        "height": 0.25
+    },
+    "props": {
+        "audioSource2D": {
+            "clip": "Clips/mafumafu-killing-time.wav",
+            "autoplay": true,
+            "loop": true,
+            "volume": 1.0,
+            "pitch": 1.0,
+            "pan": 0.0
+        }
+    },
+    "behavior": []
+}

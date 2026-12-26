@@ -19,14 +19,6 @@ class AudioControl {
         virtual void setMasterVolume(float volume) = 0;
         virtual void setMuted(bool muted) = 0;
 
-        // Runtime overrides for buses defined in the pipeline. Setting a gain
-        // replaces the pipeline's authored gain for the lifetime of the
-        // engine; muting is independent and multiplies the effective gain by 0.
-        virtual void setBusGain(const std::string& name, float gain) = 0;
-        virtual void setBusMuted(const std::string& name, bool muted) = 0;
-        virtual float busGain(const std::string& name) const = 0;
-        virtual bool busMuted(const std::string& name) const = 0;
-
         // "off", "low", "medium" or "high".
         virtual void setAcousticsQuality(const std::string& quality) = 0;
         virtual std::string acousticsQuality() const = 0;

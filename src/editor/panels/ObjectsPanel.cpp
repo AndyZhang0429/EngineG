@@ -432,6 +432,30 @@ void EditorApp::deleteSubtree(int id){
     for(const int removeId : ids){
         project.objects.erase(removeId);
     }
+    // Audio graph nodes are derived from objects; drop links that referenced
+    // the removed components (same policy as stale image pipeline links:
+    // validation reports anything that remains inconsistent).
+    std::unordered_set<int> removedAudioNodes;
+    for(const int removeId : ids){
+        for(int kind = 0; kind < 3; ++kind){
+            removedAudioNodes.insert(audioComponentNodeId(
+                removeId,
+                static_cast<AudioComponentKind>(kind)
+            ));
+        }
+    }
+    auto& audioLinks = project.engine.audioLinks;
+    audioLinks.erase(
+        std::remove_if(
+            audioLinks.begin(),
+            audioLinks.end(),
+            [&](const AudioLinkData& link){
+                return removedAudioNodes.count(link.sourceNode) != 0 ||
+                    removedAudioNodes.count(link.targetNode) != 0;
+            }
+        ),
+        audioLinks.end()
+    );
 }
 
 void EditorApp::requestRenameSelected(){

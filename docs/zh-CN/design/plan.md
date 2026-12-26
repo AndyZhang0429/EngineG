@@ -1,7 +1,7 @@
 # EngineG 开发计划
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/plan.md)
-> 更新：2026-12-25
+> 更新：2026-12-26
 > 当前开发版本：0.0.1
 > 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](details/editor.md) · [项目结构设计](details/project-structure.md) · [代码生成规范](details/codegen-spec.md) · [脚本设计](details/script.md) · [骨骼动画系统设计（引擎侧）](details/skeletal-animation.md) · [音频系统设计](details/audio.md) · [项目属性与引擎组成](details/project-properties.md) · [音视频导出设计](details/audio-video-export.md)
 
@@ -34,9 +34,9 @@
 | 版本 | 优先级 | 范围 | 发布门槛 |
 | --- | --- | --- | --- |
 | 0.1.0 | P1 | [项目属性与引擎组成](details/project-properties.md)（属性模型、`EngineProperties`、窗口默认值与生成/编辑器流程；音频部分随 `0.2.0` 的音频系统接入）；[图像图功能对等](details/image-graph.md)（光线追踪、OIT 与[多视图渲染](details/rendering-animation.md)）；项目着色器目录（见[资源工作流](details/asset-workflow.md)）；[物体、属性与脚本编辑](details/object-property-script-editing.md)中的脚本多物体附着（同一脚本可继续附加到多个物体，包括从脚本面板附加） | 旧项目可迁移；编辑器可往返保存 `0.1.0` 范围的项目属性；RT/OIT 与多视图图像工具输出与常规路径一致；项目着色器可在编辑器内加载并重载；同一脚本可附着到多个物体且各物体行为实例独立；相关测试通过。 |
-| 0.2.0 | P2 | [音频系统](details/audio.md)及项目属性的音频部分；[资源工作流](details/asset-workflow.md)的其余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名引用）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 项目属性的音频部分、音频设计 v1 范围、`0.2.0` 的资源工作流范围与项目分发完成；工具节点缩略图可用；相关测试与验证通过。 |
+| 0.2.0 | P2 | [音频系统](details/audio.md)及项目属性的音频部分（含音频节点图、按管线路径的引擎侧混音、EQ 曲线编辑，以及 OpenAL 只负责播放的运行时/游戏测试流程；全局音频设置存于 `Objects/engine.json` 的 `audioPipeline`）；[资源工作流](details/asset-workflow.md)的其余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名引用）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 项目属性的音频部分、音频设计 v1 范围（含节点图严格按路径混音与 EQ）、`0.2.0` 的资源工作流范围与项目分发完成；工具节点缩略图可用；相关测试与验证通过。 |
 | 0.3.0 | P3 | [音视频导出](details/audio-video-export.md)（配置、能力查询与导出任务）；[资源工作流](details/asset-workflow.md)中的骨骼/动画片段元数据与动画编辑界面；[渲染与动画后续工作](details/rendering-animation.md)和[骨骼动画系统设计](details/skeletal-animation.md)中的 `.egm` 骨骼/动画与编辑器动画时间线；[编辑器历史](details/editing-ergonomics.md) | 预览/导出配置与导出任务、骨骼/动画元数据与时间线、`.egm` 骨骼/动画支持、撤销/重做均完成；相关测试与验证通过。 |
-| 0.4.0 | P4 | [属性与物品](details/properties.md)：碰撞箱、SVG、普通文字、LaTeX 文字和 HTML 文字属性 | 碰撞箱、SVG 与三类文字属性均可用；相关测试与验证通过。 |
+| 0.4.0 | P4 | [属性与物品](details/properties.md)：碰撞箱、SVG、普通文字、LaTeX 文字和 HTML 文字属性；[管线与图像工具](details/pipeline-image-tools.md)中的视频颜色曲线（Curves）处理节点与曲线编辑器 | 碰撞箱、SVG、三类文字属性以及视频颜色曲线节点与曲线编辑器均可用；相关测试与验证通过。 |
 | 1.0.0 | 稳定版 | 完成 `0.1.0`–`0.4.0` 的全部范围 | 所有发布门槛和验证清单通过；文档同步；无阻碍发布的问题。 |
 
 ### 发布规则
@@ -63,6 +63,15 @@
 - 将同一脚本分别通过检视器和脚本面板附加到多个物体，确认各物体的行为独立运行、脚本面板的引用计数正确；删除脚本后确认全部引用已清理。
 - 在首选项中重新绑定面板快捷键；验证“视图”菜单标签和键盘聚焦行为，重启编辑器确认设置持久化，然后恢复默认。
 - 使用 `F2` 重命名资源文件/文件夹以及成对的 `.hpp`/`.cpp` 脚本文件；确认项目引用、“行为脚本”和脚本类名已更新；确认对必需项目文件夹的重命名会被拒绝，目标名称冲突也会被拒绝。
+
+### 音频
+
+- 2D 音频图严格按连线路径混音：Source2D、处理节点的顺序、Copy 的分支与 Left/Right 输出均与图一致；未连接到输出声道的 2D 声源静音。
+- Equalizer 按控制点曲线（单点曲线作为整体增益）作用于输出；图内处理节点由引擎侧混音器处理，OpenAL 只负责播放最终 PCM。
+- Scene 预览和静态 Game 预览不播放音频；只有运行游戏测试时播放；场景/图外功能保持静音。
+- 3D 发声体不进入音频图，继续使用 OpenAL 3D 空间化路径；声学追踪等图外功能保持可用。
+- 全局音频设置随项目保存在 `Objects/engine.json` 的 `audioPipeline`，代码生成和运行时应用一致；`Assets` 中不存在 `pipeline.json`。
+- 修改音频图或 EQ 曲线后，重新生成并构建项目，游戏测试能听到对应变化。
 
 ### 预览与渲染
 

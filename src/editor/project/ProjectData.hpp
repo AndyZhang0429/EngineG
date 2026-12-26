@@ -1,6 +1,8 @@
 #ifndef EDITOR_PROJECT_PROJECTDATA_HPP
 #define EDITOR_PROJECT_PROJECTDATA_HPP
 
+#include <engine/audio/AudioGraph.hpp>
+
 #include <array>
 #include <cstdint>
 #include <map>
@@ -37,8 +39,6 @@ struct EngineGraphicsData {
 };
 
 struct EngineAudioData {
-    // Relative to the project's Assets directory.
-    std::string pipeline = "Audio/pipeline.json";
     double masterVolume = 0.85;
     bool muted = false;
 };
@@ -187,6 +187,31 @@ struct PipelineLinkData {
     bool image = true;
 };
 
+// Project-side audio pipeline nodes and links, mirroring pipeline tools/links
+// for the image pipeline. Object component nodes are derived from audio props;
+// negative tool ids are processing nodes and -1/-2 are the channel outputs.
+struct AudioEqPointData {
+    double frequency = 1000.0;
+    double gainDb = 0.0;
+};
+
+struct AudioToolData {
+    int id = 0;
+    AudioEffectConfig effect;
+    // Freehand/control-point EQ curve for equalizer tools. The runtime uses the
+    // fitted four-band OpenAL EFX equalizer parameters stored in `effect`.
+    std::vector<AudioEqPointData> eqCurve;
+};
+
+struct AudioLinkData {
+    int sourceNode = 0;
+    int targetNode = 0;
+    // Audio graph ports: normal outputs use "out"; Copy nodes expose "out1"
+    // and "out2". Inputs use "in". Each output port may carry one link.
+    std::string sourcePort = "out";
+    std::string targetPort = "in";
+};
+
 // Contents of <Project>/Objects/engine.json.
 struct EngineStateData {
     std::string format = kEngineStateFormat;
@@ -197,6 +222,11 @@ struct EngineStateData {
     std::vector<PropertyPipeData> propertyPipes;
     std::vector<PipelineToolData> pipelineTools;
     std::vector<PipelineLinkData> pipelineLinks;
+    std::vector<AudioToolData> audioTools;
+    std::vector<AudioLinkData> audioLinks;
+    // Global audio settings (sample rate, voice limit, acoustics, Doppler).
+    // Stored in engine.json like the audio graph; there is no separate asset.
+    AudioPipeline audioPipeline = AudioPipeline::builtinDefault();
 };
 
 enum class World {
@@ -313,7 +343,6 @@ struct AudioEmitterPropData {
     bool loop = true;
     float volume = 1.0f;
     float pitch = 1.0f;
-    std::string bus = "SFX";
     // "inverse", "linear" or "exponential".
     std::string attenuationModel = "inverse";
     float minDistance = 1.0f;
@@ -334,7 +363,6 @@ struct AudioSource2DPropData {
     float volume = 1.0f;
     float pitch = 1.0f;
     float pan = 0.0f;
-    std::string bus = "SFX";
 };
 
 struct AcousticPropData {

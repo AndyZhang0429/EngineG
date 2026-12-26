@@ -7,8 +7,9 @@
 
 class AudioSystem;
 
-// Non-spatialized 2D sound source. It shares buses and the voice budget with
-// 3D emitters but never passes through the recorder, acoustics or Doppler.
+// Non-spatialized 2D sound source. It is routed through the project audio node
+// graph and shares the voice budget with 3D emitters, but never passes through
+// the recorder, acoustics or Doppler.
 class AudioSource2DProp {
     public:
         // Authored fields.
@@ -18,7 +19,6 @@ class AudioSource2DProp {
         float volume = 1.0f;
         float pitch = 1.0f;
         float pan = 0.0f;
-        std::string bus = "SFX";
 
         bool playing() const{
             return runtime_.playing();

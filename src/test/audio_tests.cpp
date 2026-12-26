@@ -1,5 +1,6 @@
 #include <engine/EngineProperties.hpp>
 #include <engine/audio/AudioAcoustics.hpp>
+#include <engine/audio/AudioGraph.hpp>
 #include <engine/audio/AudioPipeline.hpp>
 #include <engine/audio/AudioSystem.hpp>
 #include <engine/objects/properties/AcousticProp.hpp>
@@ -171,7 +172,6 @@ AudioSourceDesc listenerSourceForEmitter(const AudioEmitterProp* emitter){
     desc.loop = emitter->loop;
     desc.volume = emitter->volume;
     desc.pitch = emitter->pitch;
-    desc.bus = emitter->bus;
     desc.occlusion = emitter->occlusion;
     desc.reflections = emitter->reflections;
     desc.minDistance = emitter->minDistance;
@@ -183,12 +183,13 @@ AudioSourceDesc listenerSourceForEmitter(const AudioEmitterProp* emitter){
 
 void testPipelineParsing(){
     const AudioPipeline builtin = AudioPipeline::builtinDefault();
-    CHECK(builtin.findBus("SFX") != nullptr);
-    CHECK(builtin.findBus("Music") != nullptr);
-    CHECK(builtin.findBus("Voice") != nullptr);
-    CHECK(builtin.findBus("UI") != nullptr);
-    CHECK(builtin.findBus("Master") == nullptr);
     CHECK(validateAudioPipeline(builtin).empty());
+    AudioGraph emptyGraph;
+    const AudioGraphRuntime emptyRuntime = buildAudioGraphRuntime(
+        builtin, emptyGraph
+    );
+    CHECK(emptyRuntime.routes.empty());
+    CHECK(emptyRuntime.buses.empty());
 
     const std::string sample = R"({
   "format": "engineg.audiopipeline",
@@ -196,76 +197,45 @@ void testPipelineParsing(){
   "sampleRate": 48000,
   "maxVoices": 64,
   "acoustics": { "quality": "medium", "maxDistance": 100.0 },
-  "doppler": { "enabled": true, "speedOfSound": 343.0, "metersPerUnit": 1.0, "maxShift": 0.5 },
-  "buses": [
-    { "name": "Music", "parent": "Master", "gain": 0.70,
-      "effects": [ { "type": "highpass", "frequency": 60.0 } ],
-      "sends": [ { "bus": "Hall", "gain": 0.20 } ] },
-    { "name": "SFX", "parent": "Master", "gain": 1.0, "effects": [], "sends": [] },
-    { "name": "Hall", "parent": "Master", "gain": 0.50,
-      "effects": [ { "type": "reverb", "room": 0.70, "damping": 0.50, "wet": 1.0 } ],
-      "sends": [] }
-  ]
+  "doppler": { "enabled": true, "speedOfSound": 343.0, "metersPerUnit": 1.0, "maxShift": 0.5 }
 })";
     std::vector<AudioPipelineDiagnostic> diagnostics;
     AudioPipeline pipeline;
     CHECK(parseAudioPipeline(sample, pipeline, diagnostics, "Audio/pipeline.json"));
-    CHECK(pipeline.buses.size() == 3);
-    CHECK(pipeline.findBus("Music") != nullptr);
-    CHECK(pipeline.findBus("Music")->sends.size() == 1);
-    CHECK(pipeline.findBus("Hall") != nullptr);
-    bool frequencyWarning = false;
-    for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
-        if(diagnostic.severity == AudioDiagnosticSeverity::Warning &&
-           diagnostic.path.find("frequency") != std::string::npos){
-            frequencyWarning = true;
-        }
-    }
-    CHECK(frequencyWarning);
+    CHECK(pipeline.maxVoices == 64);
+    CHECK(pipeline.acoustics.quality == "medium");
 
     const std::string serialized = serializeAudioPipeline(pipeline);
+    CHECK(serialized.find("\"buses\"") == std::string::npos);
     AudioPipeline roundTrip;
     CHECK(parseAudioPipeline(serialized, roundTrip, diagnostics, "roundtrip.json"));
-    CHECK(roundTrip.buses.size() == 3);
-    CHECK(roundTrip.findBus("Music") != nullptr);
-    CHECK(roundTrip.findBus("Music")->sends.size() == 1);
-    CHECK(roundTrip.findBus("Hall") != nullptr);
     CHECK(roundTrip.maxVoices == 64);
     CHECK(roundTrip.acoustics.quality == "medium");
 
-    AudioPipeline cyclic;
-    const std::string cyclicText = R"({
-  "format": "engineg.audiopipeline", "version": 1,
-  "buses": [
-    { "name": "A", "parent": "B" },
-    { "name": "B", "parent": "A" }
-  ]
-})";
-    CHECK(!parseAudioPipeline(cyclicText, cyclic, diagnostics));
-    bool cycleError = false;
-    for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
-        if(diagnostic.severity == AudioDiagnosticSeverity::Error &&
-           diagnostic.message.find("cycle") != std::string::npos){
-            cycleError = true;
-        }
-    }
-    CHECK(cycleError);
-
-    AudioPipeline duplicate;
-    CHECK(!parseAudioPipeline(
+    AudioPipeline legacy;
+    CHECK(parseAudioPipeline(
         R"({
   "format": "engineg.audiopipeline", "version": 1,
-  "buses": [ { "name": "A" }, { "name": "A" } ]
+  "buses": [ { "name": "A" } ]
 })",
-        duplicate,
+        legacy,
         diagnostics
     ));
+    bool legacyWarning = false;
+    for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
+        if(diagnostic.severity == AudioDiagnosticSeverity::Warning &&
+           diagnostic.message.find("legacy audio buses") != std::string::npos){
+            legacyWarning = true;
+        }
+    }
+    CHECK(legacyWarning);
+    AudioPipeline invalid;
     CHECK(!parseAudioPipeline(
         R"({ "format": "engineg.audiopipeline", "version": 1, "bogus": true })",
-        duplicate,
+        invalid,
         diagnostics
     ));
-    CHECK(!parseAudioPipeline("{ not json", duplicate, diagnostics));
+    CHECK(!parseAudioPipeline("{ not json", invalid, diagnostics));
 }
 
 void testAcousticTracer(){
@@ -366,29 +336,17 @@ void testAudioSystem(){
     fs::create_directories(root / "Assets" / "Audio" / "Clips", fsError);
     writeToneWav(root / "Assets" / "Audio" / "Clips" / "short.wav", 0.35, 330.0);
     writeToneWav(root / "Assets" / "Audio" / "Clips" / "loop.wav", 0.30, 440.0);
-    std::ofstream(root / "Assets" / "Audio" / "pipeline.json", std::ios::binary) << R"({
-  "format": "engineg.audiopipeline",
-  "version": 1,
-  "maxVoices": 3,
-  "acoustics": { "quality": "medium", "maxDistance": 100.0 },
-  "buses": [
-    { "name": "SFX", "parent": "Master", "gain": 1.0, "effects": [], "sends": [] },
-    { "name": "Music", "parent": "Master", "gain": 0.7,
-      "effects": [ { "type": "highpass", "gain": 1.0, "gainLF": 0.8 } ],
-      "sends": [ { "bus": "Hall", "gain": 0.2 } ] },
-    { "name": "Hall", "parent": "Master", "gain": 0.5,
-      "effects": [ { "type": "reverb", "room": 0.6, "damping": 0.4, "wet": 0.8 } ],
-      "sends": [] }
-  ]
-})";
+    AudioPipeline authoredPipeline = AudioPipeline::builtinDefault();
+    authoredPipeline.maxVoices = 3;
 
     AudioSystem audio;
     EngineAudioProperties properties;
-    properties.pipeline = "Audio/pipeline.json";
     properties.masterVolume = 0.8f;
     properties.muted = false;
     // Use OpenAL Soft's null backend so the test never depends on speakers.
-    const bool started = audio.start(properties, root / "Assets", "Null");
+    const bool started = audio.start(
+        properties, root / "Assets", "Null", &authoredPipeline
+    );
     if(!started){
         std::fprintf(stderr, "audio_tests: audio device unavailable: %s\n",
                      audio.startupWarning().c_str());
@@ -400,7 +358,6 @@ void testAudioSystem(){
         return;
     }
     CHECK(audio.startupWarning().empty());
-    CHECK(audio.pipeline().findBus("Hall") != nullptr);
     CHECK(audio.pipeline().maxVoices == 3);
     CHECK(approx(audio.masterVolume(), 0.8, 1.0e-6));
     CHECK(!audio.muted());
@@ -411,12 +368,6 @@ void testAudioSystem(){
     audio.setMuted(true);
     CHECK(audio.muted());
     audio.setMuted(false);
-    CHECK(approx(audio.busGain("Music"), 0.7, 1.0e-6));
-    audio.setBusGain("Music", 0.3f);
-    CHECK(approx(audio.busGain("Music"), 0.3, 1.0e-6));
-    audio.setBusMuted("Music", true);
-    CHECK(audio.busMuted("Music"));
-    audio.setBusMuted("Music", false);
     CHECK(audio.acousticsQuality() == "medium");
     audio.setAcousticsQuality("low");
     CHECK(audio.acousticsQuality() == "low");
@@ -428,7 +379,6 @@ void testAudioSystem(){
     source2d.clip = "Clips/short.wav";
     source2d.autoplay = true;
     source2d.loop = false;
-    source2d.bus = "SFX";
     source2d.volume = 0.8f;
     source2d.pan = 0.2f;
 
@@ -436,7 +386,6 @@ void testAudioSystem(){
     emitter.clip = "Clips/loop.wav";
     emitter.autoplay = false;
     emitter.loop = true;
-    emitter.bus = "Music";
     emitter.volume = 0.9f;
     emitter.occlusion = false;
     emitter.reflections = false;
@@ -463,7 +412,6 @@ void testAudioSystem(){
     flatDesc.clip = source2d.clip;
     flatDesc.autoplay = true;
     flatDesc.loop = false;
-    flatDesc.bus = "SFX";
     flatDesc.volume = source2d.volume;
     flatDesc.pan = source2d.pan;
     scene.sources.push_back(flatDesc);
@@ -566,6 +514,43 @@ void testAudioSystem(){
         return source2d.playing() && !source2d.paused();
     }));
 
+    // Project audio graph routing: source node -> processing node -> both
+    // channel outputs. This recompiles the EFX routes while a voice is live.
+    {
+        AudioGraph graph;
+        AudioGraphNode sourceNode;
+        sourceNode.kind = AudioGraphNodeKind::Source2D;
+        sourceNode.owner = &source2d;
+        graph.nodes.push_back(sourceNode);
+        AudioGraphNode effectNode;
+        effectNode.kind = AudioGraphNodeKind::Effect;
+        effectNode.effect.type = "echo";
+        effectNode.effect.params["delay"] = 0.05;
+        effectNode.effect.params["feedback"] = 0.3;
+        effectNode.effect.params["wet"] = 0.4;
+        graph.nodes.push_back(effectNode);
+        AudioGraphNode leftNode;
+        leftNode.kind = AudioGraphNodeKind::Output;
+        leftNode.outputChannel = 1;
+        graph.nodes.push_back(leftNode);
+        AudioGraphNode rightNode;
+        rightNode.kind = AudioGraphNodeKind::Output;
+        rightNode.outputChannel = 2;
+        graph.nodes.push_back(rightNode);
+        graph.links.push_back(AudioGraphLink{0, 1});
+        graph.links.push_back(AudioGraphLink{1, 2});
+        graph.links.push_back(AudioGraphLink{1, 3});
+        audio.setAudioGraph(graph);
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        CHECK(source2d.playing());
+        const AudioSystemStats statsWhileGraph = audio.stats();
+        CHECK(statsWhileGraph.available);
+        CHECK(statsWhileGraph.sources == 2);
+        audio.setAudioGraph(AudioGraph{});
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(source2d.playing());
+    }
+
     audio.stop();
     CHECK(!audio.available());
     CHECK(!audio.updateScene(scene, 1.0 / 60.0));
@@ -581,21 +566,17 @@ void testAudioReflectionVoices(){
     fs::remove_all(root, fsError);
     fs::create_directories(root / "Assets" / "Audio" / "Clips", fsError);
     writeToneWav(root / "Assets" / "Audio" / "Clips" / "room.wav", 0.5, 220.0);
-    std::ofstream(root / "Assets" / "Audio" / "pipeline.json", std::ios::binary) << R"({
-  "format": "engineg.audiopipeline",
-  "version": 1,
-  "maxVoices": 8,
-  "acoustics": { "quality": "high", "maxDistance": 50.0 },
-  "buses": [
-    { "name": "SFX", "parent": "Master", "gain": 1.0, "effects": [], "sends": [] }
-  ]
-})";
+    AudioPipeline authoredPipeline = AudioPipeline::builtinDefault();
+    authoredPipeline.maxVoices = 8;
+    authoredPipeline.acoustics.quality = "high";
+    authoredPipeline.acoustics.maxDistance = 50.0;
 
     AudioSystem audio;
     EngineAudioProperties properties;
-    properties.pipeline = "Audio/pipeline.json";
     properties.masterVolume = 0.8f;
-    const bool started = audio.start(properties, root / "Assets", "Null");
+    const bool started = audio.start(
+        properties, root / "Assets", "Null", &authoredPipeline
+    );
     CHECK(started);
     if(!started){
         fs::remove_all(root, fsError);
@@ -606,7 +587,6 @@ void testAudioReflectionVoices(){
     emitter.clip = "Clips/room.wav";
     emitter.autoplay = true;
     emitter.loop = true;
-    emitter.bus = "SFX";
     emitter.volume = 1.0f;
     emitter.occlusion = false;
     emitter.reflections = true;
@@ -658,6 +638,171 @@ void testAudioReflectionVoices(){
     fs::remove_all(root, fsError);
 }
 
+void testAudioGraphRuntime(){
+    const AudioPipeline pipeline = AudioPipeline::builtinDefault();
+    int emitterOwner = 0;
+    int sourceOwner = 0;
+    int recorderOwner = 0;
+    AudioGraph graph;
+    AudioGraphNode emitterNode;
+    emitterNode.kind = AudioGraphNodeKind::Emitter;
+    emitterNode.owner = &emitterOwner;
+    graph.nodes.push_back(emitterNode);
+
+    AudioGraphNode sourceNode;
+    sourceNode.kind = AudioGraphNodeKind::Source2D;
+    sourceNode.owner = &sourceOwner;
+    graph.nodes.push_back(sourceNode);
+
+    AudioGraphNode effectNode;
+    effectNode.kind = AudioGraphNodeKind::Effect;
+    effectNode.effect.type = "echo";
+    effectNode.effect.params["delay"] = 0.05;
+    graph.nodes.push_back(effectNode);
+
+    AudioGraphNode recorderNode;
+    recorderNode.kind = AudioGraphNodeKind::Recorder;
+    recorderNode.owner = &recorderOwner;
+    graph.nodes.push_back(recorderNode);
+
+    for(int channel : {1, 2}){
+        AudioGraphNode outputNode;
+        outputNode.kind = AudioGraphNodeKind::Output;
+        outputNode.outputChannel = channel;
+        graph.nodes.push_back(outputNode);
+    }
+
+    graph.links.push_back(AudioGraphLink{0, 2});
+    graph.links.push_back(AudioGraphLink{2, 3});
+    graph.links.push_back(AudioGraphLink{3, 4});
+    graph.links.push_back(AudioGraphLink{3, 5});
+    graph.links.push_back(AudioGraphLink{1, 4});
+
+    const AudioGraphRuntime runtime = buildAudioGraphRuntime(pipeline, graph);
+    CHECK(runtime.active);
+    // 3D emitters are intentionally not part of the audio graph; only the
+    // 2D source route is compiled here.
+    CHECK(runtime.routes.size() == 1);
+    CHECK(runtime.buses.empty());
+    bool emitterRoute = false;
+    bool sourceRoute = false;
+    for(const AudioGraphRoute& route : runtime.routes){
+        if(route.owner == &emitterOwner){
+            emitterRoute = route.channelMask == 3 && !route.paths.empty();
+        }
+        if(route.owner == &sourceOwner){
+            sourceRoute = route.channelMask == 1 && !route.paths.empty();
+        }
+    }
+    CHECK(!emitterRoute);
+    CHECK(sourceRoute);
+
+    AudioGraph inactive;
+    AudioGraphNode noLinkSource;
+    noLinkSource.kind = AudioGraphNodeKind::Emitter;
+    noLinkSource.owner = &emitterOwner;
+    inactive.nodes.push_back(noLinkSource);
+    AudioGraphNode noLinkOutput;
+    noLinkOutput.kind = AudioGraphNodeKind::Output;
+    noLinkOutput.outputChannel = 1;
+    inactive.nodes.push_back(noLinkOutput);
+    const AudioGraphRuntime inactiveRuntime = buildAudioGraphRuntime(
+        pipeline, inactive
+    );
+    CHECK(inactiveRuntime.active);
+    CHECK(inactiveRuntime.routes.empty());
+    CHECK(inactiveRuntime.buses.empty());
+
+    AudioGraph noOutput = graph;
+    noOutput.links.clear();
+    noOutput.links.push_back(AudioGraphLink{0, 2});
+    noOutput.links.push_back(AudioGraphLink{1, 2});
+    const AudioGraphRuntime mutedRuntime = buildAudioGraphRuntime(
+        pipeline, noOutput
+    );
+    CHECK(mutedRuntime.active);
+    CHECK(mutedRuntime.routes.empty());
+
+    // A Copy node is pass-through routing with two separately connected
+    // outputs; both channel destinations remain reachable.
+    AudioGraph copied;
+    AudioGraphNode copySource;
+    copySource.kind = AudioGraphNodeKind::Source2D;
+    copySource.owner = &sourceOwner;
+    copied.nodes.push_back(copySource);
+    AudioGraphNode copyNode;
+    copyNode.kind = AudioGraphNodeKind::Effect;
+    copyNode.effect.type = "copy";
+    copied.nodes.push_back(copyNode);
+    AudioGraphNode copyLeft;
+    copyLeft.kind = AudioGraphNodeKind::Output;
+    copyLeft.outputChannel = 1;
+    copied.nodes.push_back(copyLeft);
+    AudioGraphNode copyRight;
+    copyRight.kind = AudioGraphNodeKind::Output;
+    copyRight.outputChannel = 2;
+    copied.nodes.push_back(copyRight);
+    copied.links.push_back(AudioGraphLink{0, 1, "out", "in"});
+    copied.links.push_back(AudioGraphLink{1, 2, "out1", "in"});
+    copied.links.push_back(AudioGraphLink{1, 3, "out2", "in"});
+    const AudioGraphRuntime copyRuntime = buildAudioGraphRuntime(
+        pipeline, copied
+    );
+    CHECK(copyRuntime.routes.size() == 1);
+    if(!copyRuntime.routes.empty()){
+        CHECK(copyRuntime.routes[0].owner == &sourceOwner);
+        CHECK(copyRuntime.routes[0].channelMask == 3);
+    }
+    // A duplicated link on the same output port is ignored rather than copied.
+    copied.links.push_back(AudioGraphLink{1, 2, "out1", "in"});
+    const AudioGraphRuntime copyFanoutRuntime = buildAudioGraphRuntime(
+        pipeline, copied
+    );
+    CHECK(copyFanoutRuntime.routes.size() == 1);
+    if(!copyFanoutRuntime.routes.empty()){
+        CHECK(copyFanoutRuntime.routes[0].channelMask == 3);
+    }
+
+    // A single-point EQ curve is compiled as a broadband graph gain.
+    AudioGraph gainGraph;
+    AudioGraphNode gainSource;
+    gainSource.kind = AudioGraphNodeKind::Source2D;
+    gainSource.owner = &sourceOwner;
+    gainGraph.nodes.push_back(gainSource);
+    AudioGraphNode gainNode;
+    gainNode.kind = AudioGraphNodeKind::Effect;
+    gainNode.effect.type = "gain";
+    gainNode.effect.params["gain"] = 0.5;
+    gainGraph.nodes.push_back(gainNode);
+    AudioGraphNode gainOutput;
+    gainOutput.kind = AudioGraphNodeKind::Output;
+    gainOutput.outputChannel = 1;
+    gainGraph.nodes.push_back(gainOutput);
+    gainGraph.links.push_back(AudioGraphLink{0, 1, "out", "in"});
+    gainGraph.links.push_back(AudioGraphLink{1, 2, "out", "in"});
+    const AudioGraphRuntime gainRuntime = buildAudioGraphRuntime(
+        pipeline, gainGraph
+    );
+    CHECK(gainRuntime.routes.size() == 1);
+    CHECK(gainRuntime.routes.size() == 1);
+    if(!gainRuntime.routes.empty()){
+        const AudioGraphRoute& route = gainRuntime.routes[0];
+        CHECK(route.paths.size() == 1);
+        if(!route.paths.empty()){
+            CHECK(route.paths[0].outputChannel == 1);
+            CHECK(route.paths[0].effects.size() == 1);
+            if(route.paths[0].effects.size() == 1){
+                CHECK(route.paths[0].effects[0].type == "gain");
+                CHECK(approx(
+                    route.paths[0].effects[0].params.at("gain"),
+                    0.5,
+                    1.0e-9
+                ));
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main(){
@@ -665,6 +810,7 @@ int main(){
     testAcousticTracer();
     testAudioSystem();
     testAudioReflectionVoices();
+    testAudioGraphRuntime();
     if(failureCount != 0){
         std::fprintf(stderr, "audio_tests: %d check(s) failed\n", failureCount);
         return 1;

@@ -63,4 +63,6 @@ extern "C" ENGINE_RUNTIME_API void engineg_runtime_configure_pipeline(
     engineInstance->setPipelineMappingGraph(
         engineState->pipelineMappingGraph()
     );
+    engineInstance->setAudioGraph(engineState->audioGraph());
+    engineInstance->setAudioPipeline(engineState->audioPipeline());
 }

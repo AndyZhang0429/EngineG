@@ -211,7 +211,6 @@ void copyAudioEmitter(const AudioEmitterPropData& data, AudioEmitterProp& emitte
     emitter.loop = data.loop;
     emitter.volume = data.volume;
     emitter.pitch = data.pitch;
-    emitter.bus = data.bus;
     emitter.attenuationModel = data.attenuationModel == "linear"
         ? AudioEmitterProp::AttenuationModel::Linear
         : (data.attenuationModel == "exponential"
@@ -249,7 +248,6 @@ void copyAudioSource2D(const AudioSource2DPropData& data, AudioSource2DProp& sou
     source.volume = data.volume;
     source.pitch = data.pitch;
     source.pan = data.pan;
-    source.bus = data.bus;
 }
 
 } // namespace
@@ -300,6 +298,30 @@ int PreviewWorld::objectIdFor(const BasicObject* object) const{
         }
     }
     return 0;
+}
+
+const void* PreviewWorld::audioEmitterOwner(int objectId) const{
+    const auto it = audioEmitterById_.find(objectId);
+    if(it == audioEmitterById_.end() || it->second == nullptr){
+        return nullptr;
+    }
+    return dynamic_cast<const AudioEmitterProp*>(it->second);
+}
+
+const void* PreviewWorld::audioSource2DOwner(int objectId) const{
+    const auto it = audioSource2DById_.find(objectId);
+    if(it == audioSource2DById_.end() || it->second == nullptr){
+        return nullptr;
+    }
+    return dynamic_cast<const AudioSource2DProp*>(it->second);
+}
+
+const void* PreviewWorld::recorderOwner(int objectId) const{
+    const auto it = recorderById_.find(objectId);
+    if(it == recorderById_.end() || it->second == nullptr){
+        return nullptr;
+    }
+    return dynamic_cast<const RecorderProp*>(it->second);
 }
 
 void PreviewWorld::setViewportRect(float x, float y, float width, float height){

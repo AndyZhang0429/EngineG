@@ -134,7 +134,7 @@ flowchart TB
 - `Engine` 由**图像部分**（窗口、Vulkan、渲染与图形资源）与**音频部分**（OpenAL Soft、解码、声源、声学与 EFX）组成，两部分共享 `EngineState` 物体树与行为生命周期。
 - 引擎属性 `EngineProperties` 由 `Engine` 在构造时持有（`engine.properties()` 只读），分为 `graphics`（默认窗口位置、尺寸、标题与可调整大小）与 `audio`（管线资产路径、启动主音量与静音）。
 - 生成器从 `data.json.engine` 生成 `Generated/EngineProperties.hpp`，生成的 `main.cpp` 将其传给 `Engine`；运行期不读取 `data.json`。
-- 编辑器内嵌的场景/游戏预览 `Engine` 不套用项目的默认窗口位置与大小，而使用编辑器预览属性（音频默认静音，由音频预览开关控制）；构建后的生成程序才使用项目属性。
+- 编辑器内嵌的 Scene/静态 Game 预览 `Engine` 不套用项目的默认窗口位置与大小，而使用编辑器预览属性；预览不播放音频，只有“开始”运行游戏测试时才输出声音。构建后的生成程序才使用项目属性。
 - 数据 schema、v1→v2 迁移、`Engine` 两部分的接口与生命周期详见[项目属性与引擎组成](project-properties.md)。
 
 ### 5. 编辑器界面

@@ -6,13 +6,13 @@
 
 ## 概述
 
-音频系统为 3D 发声体、2D 声源与录音器提供统一的混音与声学效果，输出后端采用 OpenAL Soft。声学追踪利用场景 BVH 估算遮挡与透射，并通过射线追踪和下一事件估计估算早期反射与混响尾音；空间化与多普勒由 OpenAL 处理。
+音频系统为 3D 发声体、2D 声源与录音器提供统一的混音与声学效果，输出后端采用 OpenAL Soft。2D 声源、录音机与处理节点由音频节点图混音；3D 发声体保持 OpenAL 3D 空间化与声学生成路径，不进入节点图。声学追踪利用场景 BVH 估算遮挡与透射，并通过射线追踪和下一事件估计估算早期反射与混响尾音；空间化与多普勒由 OpenAL 处理。
 
 ## 设计细节
 
 - 3D 发声体、2D 声源、录音器与物体声学性质是可在同一物体上组合的独立属性。
-- 录音器建立场景的声学监听点；3D 声源经录音器进入声学路径，2D 声源直接进入混音总线。
-- 音频管线由全局管线配置定义；声源输出经总线、效果发送与主输出混合。
+- 录音器建立场景的声学监听点；3D 声源经录音器进入声学路径，2D 声源进入音频节点图混音。
+- 音频管线图由项目的 `audioTools` / `audioLinks` 定义；源节点、处理节点与左/右声道输出节点以单声道连线连接，不再提供旧版总线/发送混音。
 - 声学射线追踪在独立工作线程上使用场景快照计算遮挡、反射与尾音，平滑后的结果驱动声学效果。
 - 引擎负责声源与声学语义、音频解码和追踪；OpenAL 负责设备输出、空间化、效果与多普勒。
 - 无可用音频设备时，音频系统降级为静音，引擎与编辑器继续运行。
@@ -267,17 +267,12 @@ flowchart TB
 
 2D 声源经 PCM 解码后写入 OpenAL 相对源，跳过录音器、多普勒和声学路径，经音量、音高、声像及 `bus` 对应的 EFX 滤波与发送进入 OpenAL 混音器。3D 发声体写入 OpenAL 3D 源，空间化、衰减、方向性和多普勒由 OpenAL 处理；声学追踪结果映射为主源的直接滤波与增益、额外的延时反射抽头声源，以及尾音的 EFX 发送参数。两类声源共用同一个 OpenAL 混音器和 EFX 管线，并输出到音频设备。
 
-#### 4.2 全局管线资产
+#### 4.2 全局音频设置
 
-管线定义位于 `Assets/Audio/pipeline.json`（运行期资产，随包复制；路径由项目属性 `data.json.engine.audio.pipeline` 指定，默认为 `Audio/pipeline.json`）。引擎把其中可由 OpenAL EFX 表达的总线与效果编译为声源直接滤波器、辅助发送和 EFX 效果槽；文件缺失时使用内置默认管线：
-
-- `Master`
-- `SFX`、`Music`、`Voice`、`UI` 都直接送 `Master`
-- `Master` 是隐式的最终输出总线；主输出音量与静音分别由项目属性 `engine.audio.masterVolume` / `muted` 初始化，运行期通过 `AudioControl` 修改，不保存在 `pipeline.json` 中
-- 音频质量默认为 `medium`，约 64 个活动声部
+全局音频设置（采样率、声部上限、声学与多普勒）与音频节点图一起保存在 `Objects/engine.json` 的 `audioPipeline` 字段中，随项目文件保存，不再使用 `Assets/Audio/pipeline.json`；`data.json.engine.audio` 只保留输出总音量与静音。生成器输出 `EngineState::audioPipeline()`，运行期与编辑器预览通过 `Engine::setAudioPipeline()` 应用；缺失时使用内置默认值。采样率、声部上限、声学质量与多普勒的默认值如下：
 
 ```json
-{
+"audioPipeline": {
   "format": "engineg.audiopipeline",
   "version": 1,
   "sampleRate": 48000,
@@ -291,53 +286,15 @@ flowchart TB
     "speedOfSound": 343.0,
     "metersPerUnit": 1.0,
     "maxShift": 0.5
-  },
-  "buses": [
-    {
-      "name": "Music",
-      "parent": "Master",
-      "gain": 0.70,
-      "effects": [
-        { "type": "highpass", "frequency": 60.0 }
-      ],
-      "sends": [
-        { "bus": "Hall", "gain": 0.20 }
-      ]
-    },
-    {
-      "name": "SFX",
-      "parent": "Master",
-      "gain": 1.0,
-      "effects": [],
-      "sends": []
-    },
-    {
-      "name": "Hall",
-      "parent": "Master",
-      "gain": 0.50,
-      "effects": [
-        { "type": "reverb", "room": 0.70, "damping": 0.50, "wet": 1.0 }
-      ],
-      "sends": []
-    }
-  ]
+  }
 }
 ```
 
-管线语义（v1，编译到 OpenAL EFX）：
-
-- 逻辑上，总线仍是命名的混音路由（每个总线有唯一的 `name`，`Master` 为隐式的最终输出总线）；v1 只支持可映射到 OpenAL EFX 的管线，不再承诺任意 DSP 节点图、嵌套效果链或反馈图。
-- 编译规则：
-  - 滤波器类效果（`lowpass` / `highpass` / `bandpass`）编译为 OpenAL 声源的直接滤波器或辅助发送滤波器；
-  - 效果类（`reverb`、`echo`、`chorus`、`flanger`、`compressor`、`equalizer` 等 OpenAL Soft 支持的 EFX 效果）各占一个 EFX 效果槽；
-  - `sends` 编译为 `AL_AUXILIARY_SEND_FILTER`；`gain` 与 `parent` 折入声源 `AL_GAIN` 和发送增益；
-  - 主输出音量 `engine.audio.masterVolume`（或运行期的 `setMasterVolume`）与 `muted` 由引擎折入所有声源与发送增益（v1 不实现母带限幅器）。
-- OpenAL EFX 资源约束：每个声源的辅助发送数受 `AL_MAX_AUXILIARY_SENDS` 限制，效果槽数量由 OpenAL 设备或 OpenAL Soft 决定；超限、带环或需要多个串联效果才能表达的总线，在编辑器校验时报错或给出降级警告。
-- `convolver`（`ir` 目录）、自定义 DSP 链、母带限幅器、`snapshots` 以及 OpenAL 混音过程中的动态节点图不在 v1 范围内，后续可通过 OpenAL Soft 扩展或引擎后置处理补充。
-- 禁止环（包括 `parent` 与 `send` 组合形成的环）；编辑器校验会阻止构建，运行期加载失败则回退到内置管线。
-- 每个 3D 发声体和 2D 声源的 `bus` 都必须在管线中；未知 `bus` 在运行期回退到 `Master` 并给出警告。
-- 总线与效果参数由音频服务线程写入 OpenAL，并在约 10–20 ms 内平滑；静音和切换使用短淡化，避免采样级跳变。
-- 不在 OpenAL 混音线程中增删声源或效果槽；编辑器修改管线后，由音频服务线程在安全点更新 EFX 配置并交叉淡入。
+- 主输出音量与静音由项目属性 `engine.audio.masterVolume` / `muted` 初始化，运行期通过 `AudioControl` 修改，不写回项目属性。
+- 音频质量默认 `medium`；声学质量、声部上限、采样率和多普勒修改由编辑器预览与运行期自动应用。
+- 音频节点图中的处理节点仍编译为 OpenAL EFX 效果槽与辅助发送；它们受 `AL_MAX_AUXILIARY_SENDS` 和效果槽数量限制，超限或无法表达时由编辑器校验报告。
+- 效果参数由音频服务线程写入 OpenAL，并在约 10–20 ms 内平滑；静音和切换使用短淡化，避免采样级跳变。
+- `convolver`（`ir` 目录）、自定义 DSP 链、母带限幅器以及自定义快照不在当前范围内。
 
 #### 4.3 各声源的音频路径
 
@@ -409,7 +366,7 @@ OpenAL 映射：直达路径的遮挡/透射结果写入 3D 主声源的直接�
 | `medium` | 直达 + 透射 | 录音器射线 16 条，1 次反射 | EFX reverb（射线统计） | 约 20 Hz |
 | `high` | 直达 + 透射 | 录音器射线 64 条，1–2 次反射 | EFX reverb（更细统计，IR 后置） | 约 20–30 Hz |
 
-以上数字是可配置的初始预算，最终由性能测试确定。参数位于 `pipeline.json.acoustics`。
+以上数字是可配置的初始预算，最终由性能测试确定。参数位于 `Objects/engine.json` 的 `audioPipeline.acoustics`。
 
 预算保护：
 
@@ -469,7 +426,7 @@ raw = (c + dot(v_l, d)) / (c + dot(v_s, d))
 - 构造流程中，场景根和录音器就绪后初始化 `AudioSystem` 以及 OpenAL 设备与上下文，并应用项目属性的初始音量和静音状态；析构时先于图像部分和物体树销毁音频服务线程与 OpenAL 上下文。
 - `Engine::update(dt)` 在行为更新后发布音频快照；`onInit` 中设置的属性组件在首个音频周期生效；`onStart` 时创建或恢复 OpenAL 声源并开始播放。
 - `setPaused(true)` 暂停音频逻辑与输出（保持设备打开或静音，取决于配置）；`reloadSceneAssets()` 清理并重建音频场景、BVH 和资产；`setSceneRoots()` 停止旧场景的声音并重建。
-- 编辑器内嵌预览使用编辑器自身的预览属性与 **Audio Preview** 开关；生成的游戏运行时使用项目的 `EngineProperties`，默认使用项目的 `RecorderProp`（映射为 OpenAL 监听器）。
+- 编辑器内嵌预览不播放音频；通过“开始”运行游戏测试时以及生成的游戏运行时使用项目的 `EngineProperties`，默认使用项目的 `RecorderProp`（映射为 OpenAL 监听器）。音频服务在独立线程上运行，不受逻辑更新或渲染停顿影响。
 - 没有音频设备或 OpenAL 初始化失败时，优先使用 OpenAL Soft 的 null 输出设备，否则禁用音频服务；引擎与编辑器继续运行并输出一次警告，所有音频 API 变为安全的空操作。
 
 ### 8. 资产与项目结构
@@ -479,7 +436,6 @@ raw = (c + dot(v_l, d)) / (c + dot(v_s, d))
 ```text
 Assets/
 └─ Audio/
-   ├─ pipeline.json              # 全局管线、质量、多普勒与声学设置
    ├─ Clips/                     # 3D 发声体与 2D 声源使用的音频文件
    └─ IR/                        # 可选的卷积混响脉冲响应（后续扩展）
 ```
@@ -502,23 +458,24 @@ Assets/
 
 - `Objects/<id>.json` 支持 `props.audioEmitter`、`props.audioSource2D`、`props.acoustic`、`props.recorder`。
 - 生成类按现有方式继承对应的属性组件类型；生成的初始化只写作者字段，不写运行态只读字段（与 `AnimatorProp` 的约定相同）。
-- 生成器从 `data.json.engine.audio` 生成 `Generated/EngineProperties.hpp` 的音频字段；`main.cpp` 通过 `EngineProperties` 把它们传给 `Engine`，音频部分在 `setAssetRoot` 后按 `audio.pipeline` 解析管线。
-- `Assets/Audio/pipeline.json` 与音频文件是运行期资产，不生成 C++；引擎在 `setAssetRoot` 后解析。
+- 生成器从 `data.json.engine.audio` 生成 `Generated/EngineProperties.hpp` 的音频字段；`main.cpp` 通过 `EngineProperties` 把它们传给 `Engine`。
+- 全局音频设置保存在 `engine.json` 的 `audioPipeline` 中；生成器输出 `EngineState::audioPipeline()`，运行期和编辑器预览通过 `Engine::setAudioPipeline()` 应用。音频文件仍是运行期资产，不生成 C++；引擎在 `setAssetRoot` 后解析。
 - 生成器默认值与 C++ 默认值一致；未知字段在校验时报错，可选字段缺省时使用默认值。
 - 脚本通过 `dynamic_cast<AudioEmitterProp*>(owner())`、`dynamic_cast<AudioSource2DProp*>(owner())` 等方式访问；全局混音通过 `engine().audio()`。
 
 #### 9.2 编辑器
 
 - 检视器新增四类组件块，字段按 §3 渲染：
-  - `AudioEmitter`：文件、播放、音量、音高、空间化、`bus`、衰减、方向性、多普勒、遮挡/反射开关；
-  - `AudioSource2D`：文件、播放、音量、音高、声像、`bus`（无空间化、衰减、多普勒或声学字段）；
+  - `AudioEmitter`：文件、播放、音量、音高、空间化、衰减、方向性、多普勒、遮挡/反射开关；
+  - `AudioSource2D`：文件、播放、音量、音高、声像（无空间化、衰减、多普勒或声学字段）；
   - `Acoustic`：材质预设、三频段 `absorption`/`transmission`、`scattering` 与 `geometry`；
   - `Recorder`：将 3D 物体标记为录音器或声学接收点。
 - 对象面板的右键菜单新增 **Audio Emitter** 与 **2D Audio Source** 预设：前者用于 3D 物体（需要遮挡时再手动添加 `acoustic`）；后者在 2D 根下创建带 `audioSource2D` 的 2D 物体（无需渲染属性即可发声，需要可见元素时可再添加 `rect` 或 `canvas`）。
-- 文件面板支持把音频片段拖到 3D 发声体或 2D 声源的 Clip 字段，也支持把管线 JSON 拖到项目属性字段。
-- 新增 **Audio** 面板（或复用可停靠面板），用于编辑 `pipeline.json` 中的总线、发送和效果链（限制在 OpenAL EFX 可表达的范围内），并显示总线电平与活动声部；v1 不做任意节点图连线。
-- 编辑器的 **Audio Preview** 开关默认静音，开启后输出声音；场景预览使用编辑器相机作为临时录音器，游戏预览和运行时使用项目的 `recorder`。只有当前获得焦点的预览视图驱动声音，且只有一个录音器。
-- 2D 声源不依赖 `recorder`，在游戏预览与由“开始”启动的运行中始终按 `bus` 进入混音图并输出；在编辑器的场景预览中同样参与混音。
+- 文件面板支持把音频片段拖到 3D 发声体或 2D 声源的 Clip 字段；`Assets/Audio/` 下按相对路径保存，其他 `Assets/` 下的音频文件按相对 `Assets/` 的路径兼容保存。
+- 新增 **Audio** 面板，提供与视频管线一致的节点图编辑流程：每个 2D 音频播放器与录音机各一个单声道节点，另有音频处理节点（滤波/EFX 效果与 Copy 复制节点）和固定的左、右声道输出节点。每个输出端口最多连接一条连线；对已连接的输出重新连线会替换旧连线，需要同时分支时必须使用 Copy 节点（1 个输入、2 个输出）。处理节点与连线保存在 `engine.json` 的 `audioTools` / `audioLinks` 中，生成器输出 `EngineState::audioGraph()`，运行期和编辑器预览通过 `Engine::setAudioGraph()` 应用。3D 发声体不进入该图，继续使用现有的 OpenAL 3D 空间化路径。全局音频设置（采样率、声部上限、声学与多普勒）保存在 `engine.json` 的 `audioPipeline` 中。
+- 场景预览与静态游戏预览不播放音频；只有运行游戏测试（“开始”）时才输出声音，并使用项目的 `recorder`；只有一个录音器。
+- 游戏测试的音频由生成代码配置的节点图与全局设置驱动；音频服务运行在独立线程，与逻辑和视频解耦。
+- 2D 声源不依赖 `recorder`，在游戏预览与由“开始”启动的运行中按音频节点图的路由输出；未连接到声道的 2D 声源静音。在编辑器的场景预览中同样参与混音。
 - 场景的声学调试层（可选开关）绘制录音器射线、直达路径、反射点、遮挡状态以及每个发声体的延时与多普勒；不参与运行时渲染。
 
 #### 9.3 校验
@@ -557,7 +514,7 @@ Assets/
 - **声学材质**：校验 `absorption`/`transmission` 与反射率计算、三频段滤波输出。
 - **线程与生命周期**：`setSceneRoots`、`reloadSceneAssets`、开始/停止、无音频设备以及销毁顺序。
 - **OpenAL 后端集成**：OpenAL Soft 设备与上下文创建、null 设备回退、EFX 槽位与辅助发送上限、流式缓冲区欠载与恢复、动态库缺失时的安全降级。
-- **编辑器**：3D 发声体、2D 声源（含 2D Audio Source 预设）、`acoustic`、`recorder` 的属性组件序列化/生成/校验往返；`pipeline.json` 编译到 OpenAL EFX 的合法性校验；音频资源路径在项目导出/打包中保留。
+- **编辑器**：3D 发声体、2D 声源（含 2D Audio Source 预设）、`acoustic`、`recorder` 的属性组件序列化/生成/校验往返；`engine.json` 中 `audioPipeline` 与音频节点图的合法性校验；音频资源路径在项目导出/打包中保留。
 
 #### 10.3 验收场景
 
@@ -571,7 +528,7 @@ Assets/
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
-| A0 基础 | OpenAL Soft 接入与 null/loopback、PCM 解码层、`pipeline.json` → OpenAL EFX 映射、3D 发声体、2D 声源（`audioSource2D`）、录音器、音频片段播放、基本总线/EFX | 无设备也能运行；3D 发声体与 2D 声源都能定位到总线并混音输出 |
+| A0 基础 | OpenAL Soft 接入与 null/loopback、PCM 解码层、音频管线设置与效果映射、3D 发声体、2D 声源（`audioSource2D`）、录音器、音频片段播放、基本总线/EFX | 无设备也能运行；3D 发声体与 2D 声源都能定位到总线并混音输出 |
 | A1 声学直达 | `AcousticProp`、CPU BVH、直达声遮挡/透射、映射到 OpenAL 3D 声源的直接滤波器与增益、质量档 | 墙后声音变闷；关闭或打开门后效果生效 |
 | A2 多普勒与空间化 | 3D 发声体与录音器速度、OpenAL 多普勒、可选 HRTF、录音器 UI 参数、编辑器预览录音器 | 运动中音高连续变化；2D 声源不受影响 |
 | A3 反射/尾音 | 录音器射线 NEE、早期反射抽头声源、EFX reverb 尾音、交叉淡化、调试显示 | 早期反射延时与路径一致；默认质量档可实时运行 |
@@ -581,7 +538,7 @@ Assets/
 ### 12. 风险与待确认问题
 
 1. **OpenAL Soft 依赖与分发**：需要新增 OpenAL Soft 包，并把运行时动态库（如 `OpenAL32.dll`）随 SDK 与游戏包分发；需确认版本、许可证说明以及跨平台构建与动态加载方式。
-2. **EFX 管线映射边界**：OpenAL EFX 的辅助发送槽数量、效果类型和单个直接滤波器限制会影响 `pipeline.json` 的表达能力；v1 是否接受只支持可映射子集？超限或不支持的效果如何降级？
+2. **EFX 管线映射边界**：OpenAL EFX 的辅助发送槽数量、效果类型和单个直接滤波器限制会影响音频管线的表达能力；v1 是否接受只支持可映射子集？超限或不支持的效果如何降级？
 3. **单录音器**：v1 的单录音器是否足够？若需要分屏或多相机同时监听，则需要每个录音器独立的混音视图。
 4. **尾音与混响精度**：v1 用射线统计映射 EFX reverb；是否需要逐声源卷积 IR（以及是否引入卷积混响扩展）？
 5. **声学几何质量**：动态蒙皮物体或可破坏物体在 v1 使用代理包围盒是否可接受？
@@ -591,19 +548,20 @@ Assets/
 ## 实现说明
 
 - 运行时代码位于 `src/engine/audio/`（`AudioPipeline`、`AudioSystem`、`AudioAcoustics`），属性组件位于 `src/engine/objects/properties/`。
-- 经典 OpenAL EFX 滤波器没有截止频率参数；`pipeline.json` 中滤波器的 `frequency` 会保留并通过校验警告提示，实际映射使用增益参数。
+- 经典 OpenAL EFX 滤波器没有截止频率参数；音频管线中滤波器的 `frequency` 会保留并通过校验警告提示，实际映射使用增益参数。
 - 早期反射抽头最多渲染 8 个，每个抽头使用整段解码 PCM 作为静态 OpenAL 缓冲区；超过 15 秒的片段只参与混响尾音统计，不创建抽头声源。
 - 可选 HRTF 由 `acoustics.hrtf` 配置，通过 `ALC_SOFT_HRTF` 请求；设备不支持时回退到标准立体声空间化。
 - 多普勒通过 OpenAL Soft 的每声源 `AL_DOPPLER_FACTOR` 实现；`doppler.maxShift` 由音频服务按预计频移截断。
-- 编辑器提供 Audio 面板、Audio Preview 开关、音频属性检视器/预设、资源拖放和管线校验；预览/导出分套配置属于音视频导出设计。
+- `equalizer` 处理节点在节点图中显示实时 EQ 曲线；选中后可通过“编辑 EQ 曲线...”打开 Audacity 风格的曲线编辑器：20 Hz–20 kHz 对数频率轴、±18 dB 纵轴，首次打开不预置控制点，点击曲线才创建控制点；可拖动控制点、右键或 Delete 删除控制点，并提供自由绘制模式。控制点曲线保存在 `audioTools[].curve`，播放时拟合到 OpenAL EFX 四段 Equalizer（低频搁架、两个峰值、高频搁架）；重置会清空控制点并恢复 0 dB。
+- 编辑器提供 Audio 面板、音频属性检视器/预设、资源拖放和管线校验；Scene 预览不播放音频，音频只在运行游戏测试时输出。Audio 面板以节点图编辑：2D 音频播放器与录音机由场景对象自动生成，处理节点（含 Copy）可右键添加，左/右声道输出节点固定；节点均以单声道输出连接，每个输出端口只能连接一次，支持平移/缩放、自动布局、右键断线与选中节点/连线的属性编辑。面板顶部与视频管线一致，提供“自动布局”“适应窗口”按钮；节点图与全局音频设置都随项目保存到 `engine.json` 并在修改后自动应用，不再提供独立的重新加载或保存并应用按钮。3D 发声体不出现在图中。运行期只使用节点图混音。预览/导出分套配置属于音视频导出设计。
 
 ## 事项
 
-- [x] 实现 3D 发声体（`audioEmitter`）：空间化播放、距离衰减、方向性与总线路由。
+- [x] 实现 3D 发声体（`audioEmitter`）：空间化播放、距离衰减、方向性。
 - [x] 实现 2D 声源（`audioSource2D`）：非空间化混音，不经过录音器、多普勒与声学路径。
 - [x] 实现录音器（`recorder`）：作为场景的声学接收点与混音监听端。
 - [x] 实现物体声学性质（`acoustic`）：吸收、透射与散射材质。
-- [x] 实现音频管线：总线、效果链、发送与主输出，由全局管线资产配置。
+- [x] 实现音频管线：项目音频节点图（源节点、处理/Copy 节点、左/右声道输出）与单输出端口连接规则。
 - [x] 实现声学射线追踪：直达声遮挡与透射、早期反射与混响尾音。
 - [x] 实现多普勒效应与 OpenAL 3D 空间化。
 - [x] 实现编辑器、代码生成与 SDK 集成：属性编辑、校验、资源与运行期接入。

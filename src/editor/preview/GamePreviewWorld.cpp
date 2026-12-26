@@ -38,6 +38,7 @@ class GameSkinnedMesh3D final :
 class GameLight3D final : public BasicObject, registerProperty(LightProp) {
 };
 
+
 class GameMeshLight3D final :
     public BasicObject,
     registerProperty(MeshProp),
@@ -518,6 +519,7 @@ void GamePreviewWorld::sync(
         canvas->transform2D.width = width;
         canvas->transform2D.height = height;
     }
+
 }
 
 } // namespace editor

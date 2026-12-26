@@ -209,10 +209,10 @@ The repository's `src/` tree is the source of truth for the full source layout.
 - The generator turns `data.json.engine` into `Generated/EngineProperties.hpp`,
   and the generated `main.cpp` passes it to `Engine`; nothing reads `data.json`
   at runtime.
-- The embedded Scene/Game preview `Engine` does not use the project's default
-  window position and size; it uses editor preview properties (audio muted by
-  default, controlled by the audio preview toggle). Only the built program uses
-  project properties.
+- The embedded Scene/static Game preview `Engine` does not use the project's
+  default window position and size; it uses editor preview properties and does
+  not play audio. Sound is produced only while a game test is running. Only the
+  built program uses project properties.
 - See [Project Properties and Engine Composition](project-properties.md) for the
   data schema, v1→v2 migration, and the interfaces and lifecycle of the two
   `Engine` parts.

@@ -82,7 +82,6 @@
       }
     },
     "audio": {
-      "pipeline": "Audio/pipeline.json",
       "masterVolume": 0.85,
       "muted": false
     }
@@ -95,7 +94,7 @@
 | `format` / `version` | `engineg.data` / 2；更高版本拒绝打开；v1（顶层 `window`）读取时自动迁移到 v2 |
 | `name` / `target` | 显示名 / CMake 目标名（`[A-Za-z_][A-Za-z0-9_]*`） |
 | `engine.graphics.window` | 默认窗口属性：`x`/`y`（null 表示在主显示器居中）、`width`/`height`、`title`（默认项目名）、`resizable` |
-| `engine.audio` | 默认音频配置：`pipeline`（相对 `Assets/`，默认 `Audio/pipeline.json`）、`masterVolume`（[0,1]，默认 0.85）、`muted`（默认 false） |
+| `engine.audio` | 默认音频配置：`masterVolume`（[0,1]，默认 0.85）、`muted`（默认 false）；全局音频管线设置位于 `Objects/engine.json` 的 `audioPipeline` |
 
 `engine` 是**引擎属性**：由 `Engine` 持有，通过 `engine.properties()` 只读访问；生成器将其嵌入 `Generated/EngineProperties.hpp`。完整字段、迁移规则和 `Engine` 的两部件结构见[项目属性与引擎组成](project-properties.md)；`Objects/engine.json` 仍是引擎状态（roots/pipes），不存放这些属性。
 

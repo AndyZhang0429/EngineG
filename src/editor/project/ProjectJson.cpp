@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -689,7 +690,8 @@ bool parseAudioEmitterProp(
     ok = readBool(object, "loop", prefix, false, emitter.loop, ctx) && ok;
     ok = readFloat(object, "volume", prefix, false, emitter.volume, ctx) && ok;
     ok = readFloat(object, "pitch", prefix, false, emitter.pitch, ctx) && ok;
-    ok = readString(object, "bus", prefix, false, emitter.bus, ctx) && ok;
+    std::string legacyBus;
+    ok = readString(object, "bus", prefix, false, legacyBus, ctx) && ok;
     ok = readString(
         object, "attenuationModel", prefix, false, emitter.attenuationModel, ctx
     ) && ok;
@@ -724,7 +726,8 @@ bool parseAudioSource2DProp(
     ok = readFloat(object, "volume", prefix, false, source.volume, ctx) && ok;
     ok = readFloat(object, "pitch", prefix, false, source.pitch, ctx) && ok;
     ok = readFloat(object, "pan", prefix, false, source.pan, ctx) && ok;
-    ok = readString(object, "bus", prefix, false, source.bus, ctx) && ok;
+    std::string legacyBus;
+    ok = readString(object, "bus", prefix, false, legacyBus, ctx) && ok;
     return ok;
 }
 
@@ -1037,6 +1040,148 @@ bool parsePipelineLink(
     return ok;
 }
 
+bool parseAudioTool(
+    const ordered_json& object,
+    AudioToolData& tool,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"id", "effect", "params", "curve"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readInt(object, "id", prefix, true, tool.id, ctx) && ok;
+    std::string effect;
+    ok = readString(object, "effect", prefix, true, effect, ctx) && ok;
+    std::transform(
+        effect.begin(),
+        effect.end(),
+        effect.begin(),
+        [](unsigned char character){
+            return static_cast<char>(std::tolower(character));
+        }
+    );
+    tool.effect.type = effect;
+    const auto paramsIt = object.find("params");
+    if(paramsIt != object.end()){
+        if(!paramsIt->is_object()){
+            ctx.error(
+                prefix + ".params",
+                Strings::getString("engineg.json.error.must_be_object")
+            );
+            ok = false;
+        }else{
+            for(auto paramIt = paramsIt->begin(); paramIt != paramsIt->end(); ++paramIt){
+                double value = 0.0;
+                bool parsed = false;
+                if(paramIt->is_boolean()){
+                    value = paramIt->get<bool>() ? 1.0 : 0.0;
+                    parsed = true;
+                }else if(paramIt->is_number()){
+                    value = paramIt->get<double>();
+                    parsed = std::isfinite(value);
+                }else if(paramIt->is_string()){
+                    const std::string text = paramIt->get<std::string>();
+                    if(text == "triangle"){
+                        value = 1.0;
+                        parsed = true;
+                    }else if(text == "sine"){
+                        value = 0.0;
+                        parsed = true;
+                    }
+                }
+                if(!parsed){
+                    ctx.error(
+                        prefix + ".params." + paramIt.key(),
+                        Strings::getString("engineg.json.error.must_be_number")
+                    );
+                    ok = false;
+                    continue;
+                }
+                tool.effect.params[paramIt.key()] = value;
+            }
+        }
+    }
+    const auto curveIt = object.find("curve");
+    if(curveIt != object.end()){
+        if(!curveIt->is_array()){
+            ctx.error(
+                prefix + ".curve",
+                Strings::getString("engineg.json.error.must_be_array")
+            );
+            ok = false;
+        }else{
+            for(std::size_t index = 0; index < curveIt->size(); ++index){
+                const ordered_json& entry = (*curveIt)[index];
+                const std::string curvePrefix =
+                    prefix + ".curve[" + std::to_string(index) + "]";
+                if(!entry.is_object()){
+                    ctx.error(
+                        curvePrefix,
+                        Strings::getString(
+                            "engineg.json.error.must_be_object"
+                        )
+                    );
+                    ok = false;
+                    continue;
+                }
+                rejectUnknownFields(
+                    entry,
+                    {"frequency", "gainDb"},
+                    curvePrefix,
+                    ctx
+                );
+                AudioEqPointData point;
+                ok = readNumber(
+                    entry,
+                    "frequency",
+                    curvePrefix,
+                    true,
+                    point.frequency,
+                    ctx
+                ) && ok;
+                ok = readNumber(
+                    entry,
+                    "gainDb",
+                    curvePrefix,
+                    true,
+                    point.gainDb,
+                    ctx
+                ) && ok;
+                tool.eqCurve.push_back(point);
+            }
+        }
+    }
+    return ok;
+}
+
+bool parseAudioLink(
+    const ordered_json& object,
+    AudioLinkData& link,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"source", "target", "sourcePort", "targetPort"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readInt(object, "source", prefix, true, link.sourceNode, ctx) && ok;
+    ok = readInt(object, "target", prefix, true, link.targetNode, ctx) && ok;
+    ok = readString(
+        object, "sourcePort", prefix, false, link.sourcePort, ctx
+    ) && ok;
+    ok = readString(
+        object, "targetPort", prefix, false, link.targetPort, ctx
+    ) && ok;
+    return ok;
+}
+
 ordered_json numberArray(const std::array<double, 3>& values){
     return ordered_json::array({values[0], values[1], values[2]});
 }
@@ -1136,18 +1281,12 @@ bool parseEngineData(
        audio != nullptr){
         rejectUnknownFields(
             *audio,
+            // "pipeline" is accepted for older projects but ignored: global
+            // audio settings now live in Objects/engine.json.
             {"pipeline", "masterVolume", "muted"},
             "engine.audio",
             ctx
         );
-        ok = readString(
-            *audio,
-            "pipeline",
-            "engine.audio",
-            false,
-            engine.audio.pipeline,
-            ctx
-        ) && ok;
         ok = readNumber(
             *audio,
             "masterVolume",
@@ -1199,7 +1338,6 @@ std::string serializeProjectData(const ProjectData& data){
     graphics["window"] = std::move(windowJson);
 
     ordered_json audio;
-    audio["pipeline"] = data.engine.audio.pipeline;
     audio["masterVolume"] = data.engine.audio.masterVolume;
     audio["muted"] = data.engine.audio.muted;
 
@@ -1220,6 +1358,10 @@ std::string serializeEngineState(const EngineStateData& engine){
     roots["world3D"] = engine.world3D;
     roots["ui2D"] = engine.ui2D;
     root["roots"] = std::move(roots);
+
+    root["audioPipeline"] = ordered_json::parse(
+        serializeAudioPipeline(engine.audioPipeline)
+    );
 
     ordered_json pipes = ordered_json::array();
     for(const PipeData& pipe : engine.pipes){
@@ -1280,6 +1422,41 @@ std::string serializeEngineState(const EngineStateData& engine){
         pipelineLinks.push_back(std::move(entry));
     }
     root["pipelineLinks"] = std::move(pipelineLinks);
+
+    ordered_json audioTools = ordered_json::array();
+    for(const AudioToolData& tool : engine.audioTools){
+        ordered_json entry;
+        entry["id"] = tool.id;
+        entry["effect"] = tool.effect.type;
+        ordered_json params = ordered_json::object();
+        for(const auto& parameter : tool.effect.params){
+            params[parameter.first] = parameter.second;
+        }
+        entry["params"] = std::move(params);
+        if(!tool.eqCurve.empty()){
+            ordered_json curve = ordered_json::array();
+            for(const AudioEqPointData& point : tool.eqCurve){
+                ordered_json item;
+                item["frequency"] = point.frequency;
+                item["gainDb"] = point.gainDb;
+                curve.push_back(std::move(item));
+            }
+            entry["curve"] = std::move(curve);
+        }
+        audioTools.push_back(std::move(entry));
+    }
+    root["audioTools"] = std::move(audioTools);
+
+    ordered_json audioLinks = ordered_json::array();
+    for(const AudioLinkData& link : engine.audioLinks){
+        ordered_json entry;
+        entry["source"] = link.sourceNode;
+        entry["target"] = link.targetNode;
+        entry["sourcePort"] = link.sourcePort;
+        entry["targetPort"] = link.targetPort;
+        audioLinks.push_back(std::move(entry));
+    }
+    root["audioLinks"] = std::move(audioLinks);
 
     return dumpJson(root);
 }
@@ -1382,7 +1559,6 @@ std::string serializeObject(const ObjectData& object){
         value["loop"] = emitter.loop;
         value["volume"] = emitter.volume;
         value["pitch"] = emitter.pitch;
-        value["bus"] = emitter.bus;
         value["attenuationModel"] = emitter.attenuationModel;
         value["minDistance"] = emitter.minDistance;
         value["maxDistance"] = emitter.maxDistance;
@@ -1404,7 +1580,6 @@ std::string serializeObject(const ObjectData& object){
         value["volume"] = source.volume;
         value["pitch"] = source.pitch;
         value["pan"] = source.pan;
-        value["bus"] = source.bus;
         props["audioSource2D"] = std::move(value);
     }
     if(object.props.acoustic.has_value()){
@@ -1547,7 +1722,8 @@ bool parseEngineState(
         root,
         {
             "format", "version", "roots", "pipes", "propertyPipes",
-            "pipelineTools", "pipelineLinks"
+            "pipelineTools", "pipelineLinks", "audioTools", "audioLinks",
+            "audioPipeline"
         },
         "",
         ctx
@@ -1557,6 +1733,41 @@ bool parseEngineState(
     bool ok = true;
     ok = readString(root, "format", "", true, parsed.format, ctx) && ok;
     ok = readInt(root, "version", "", true, parsed.version, ctx) && ok;
+
+    const auto audioPipelineIt = root.find("audioPipeline");
+    if(audioPipelineIt != root.end()){
+        if(!audioPipelineIt->is_object()){
+            ctx.error(
+                "audioPipeline",
+                Strings::getString("engineg.json.error.must_be_object")
+            );
+            ok = false;
+        }else{
+            std::vector<AudioPipelineDiagnostic> diagnostics;
+            AudioPipeline parsedPipeline = AudioPipeline::builtinDefault();
+            const bool pipelineOk = parseAudioPipeline(
+                audioPipelineIt->dump(),
+                parsedPipeline,
+                diagnostics,
+                "audioPipeline"
+            );
+            for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
+                if(diagnostic.severity == AudioDiagnosticSeverity::Error){
+                    ctx.error(
+                        "audioPipeline" +
+                            (diagnostic.path.empty()
+                                ? std::string()
+                                : "." + diagnostic.path),
+                        diagnostic.message
+                    );
+                    ok = false;
+                }
+            }
+            if(pipelineOk){
+                parsed.audioPipeline = std::move(parsedPipeline);
+            }
+        }
+    }
 
     const ordered_json* roots = nullptr;
     if(readObjectField(root, "roots", "", true, roots, ctx) && roots != nullptr){
@@ -1688,6 +1899,66 @@ bool parseEngineState(
                 PipelineLinkData link;
                 ok = parsePipelineLink(entry, link, prefix, ctx) && ok;
                 parsed.pipelineLinks.push_back(std::move(link));
+            }
+        }
+    }
+
+    const auto audioToolsIt = root.find("audioTools");
+    if(audioToolsIt != root.end()){
+        if(!audioToolsIt->is_array()){
+            ctx.error(
+                "audioTools",
+                Strings::getString("engineg.json.error.must_be_array")
+            );
+            ok = false;
+        }else{
+            for(std::size_t index = 0; index < audioToolsIt->size(); ++index){
+                const ordered_json& entry = (*audioToolsIt)[index];
+                const std::string prefix =
+                    "audioTools[" + std::to_string(index) + "]";
+                if(!entry.is_object()){
+                    ctx.error(
+                        prefix,
+                        Strings::getString(
+                            "engineg.json.error.must_be_object"
+                        )
+                    );
+                    ok = false;
+                    continue;
+                }
+                AudioToolData tool;
+                ok = parseAudioTool(entry, tool, prefix, ctx) && ok;
+                parsed.audioTools.push_back(std::move(tool));
+            }
+        }
+    }
+
+    const auto audioLinksIt = root.find("audioLinks");
+    if(audioLinksIt != root.end()){
+        if(!audioLinksIt->is_array()){
+            ctx.error(
+                "audioLinks",
+                Strings::getString("engineg.json.error.must_be_array")
+            );
+            ok = false;
+        }else{
+            for(std::size_t index = 0; index < audioLinksIt->size(); ++index){
+                const ordered_json& entry = (*audioLinksIt)[index];
+                const std::string prefix =
+                    "audioLinks[" + std::to_string(index) + "]";
+                if(!entry.is_object()){
+                    ctx.error(
+                        prefix,
+                        Strings::getString(
+                            "engineg.json.error.must_be_object"
+                        )
+                    );
+                    ok = false;
+                    continue;
+                }
+                AudioLinkData link;
+                ok = parseAudioLink(entry, link, prefix, ctx) && ok;
+                parsed.audioLinks.push_back(std::move(link));
             }
         }
     }

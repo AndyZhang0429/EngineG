@@ -4,6 +4,7 @@
 #include "project/ProjectSession.hpp"
 #include "panels/Layout2DPanel.hpp"
 #include "panels/PipelineGraphPanel.hpp"
+#include "panels/AudioPipelineGraphPanel.hpp"
 #include "preview/GamePreviewWorld.hpp"
 #include "preview/PreviewWorld.hpp"
 #include "build/BuildJob.hpp"
@@ -186,7 +187,7 @@ class EditorApp {
             float contentHeight
         );
         void endGizmoDrag();
-        void syncPipelineMappingGraph();
+void syncPipelineMappingGraph();
         bool selectedObjectWorld(
             glm::mat4& world,
             glm::mat4& parentWorld
@@ -291,8 +292,6 @@ class EditorApp {
         bool sceneViewportActive_ = false;
         bool scenePanelVisible_ = false;
         bool gamePanelVisible_ = false;
-        // Editor preview audio is muted by default; the View menu toggles it.
-        bool audioPreview_ = false;
         bool focusScenePending_ = false;
         bool focusGamePending_ = false;
         bool focusLayout2DPending_ = false;
@@ -304,13 +303,8 @@ class EditorApp {
         bool focusProjectPending_ = false;
         bool focusAudioPending_ = false;
         // Dockable audio pipeline editor state.
-        AudioPipeline audioPanelPipeline_;
-        std::vector<AudioPipelineDiagnostic> audioPanelDiagnostics_;
-        std::string audioPanelLoadedAsset_;
-        std::filesystem::path audioPanelLoadedRoot_;
-        bool audioPanelInitialized_ = false;
-        bool audioPanelDirty_ = false;
-        std::string audioPanelStatus_;
+        bool audioPanelGraphMode_ = true;
+        AudioPipelineGraphPanel audioGraphPanel_;
         bool preferencesOpen_ = false;
         std::array<PanelShortcut, 10> panelShortcuts_ = kDefaultPanelShortcuts;
         bool sceneLeftDragActive_ = false;
@@ -376,7 +370,6 @@ class EditorApp {
         char projectWindowX_[32] = {};
         char projectWindowY_[32] = {};
         bool projectWindowResizable_ = true;
-        char projectAudioPipeline_[256] = {};
         float projectAudioMasterVolume_ = 0.85f;
         bool projectAudioMuted_ = false;
         char openProjectPath_[1024] = {};

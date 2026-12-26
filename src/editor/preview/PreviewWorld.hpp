@@ -99,6 +99,12 @@ class PreviewWorld {
         // of this preview world.
         int objectIdFor(const BasicObject* object) const;
 
+        // Component pointers of the audio-only preview shadows, keyed by
+        // project object id. Used when the editor builds the audio node graph.
+        const void* audioEmitterOwner(int objectId) const;
+        const void* audioSource2DOwner(int objectId) const;
+        const void* recorderOwner(int objectId) const;
+
         const std::string& errors() const{
             return errors_;
         }

@@ -365,24 +365,17 @@ gain on the primary source, additional delayed reflection-tap sources, and EFX
 send parameters for the tail. Both source types share one OpenAL mixer and EFX
 pipeline and output to the audio device.
 
-#### 4.2 Global pipeline asset
+#### 4.2 Global audio settings
 
-The pipeline definition lives in `Assets/Audio/pipeline.json` (a runtime asset
-copied with the package; its path is set by the project property
-`data.json.engine.audio.pipeline`, defaulting to `Audio/pipeline.json`). The
-engine compiles the buses and effects expressible through OpenAL EFX into source
-direct filters, auxiliary sends, and EFX effect slots. If the file is absent, it
-uses the built-in default pipeline:
-
-- `Master`
-- `SFX`, `Music`, `Voice`, and `UI` all send directly to `Master`
-- `Master` is the implicit final output bus; master volume and mute are
-  initialized from the project properties `engine.audio.masterVolume` / `muted`,
-  modified at runtime through `AudioControl`, and not stored in `pipeline.json`
-- Default audio quality is `medium`, with about 64 active voices
+Global audio settings (sample rate, voice limit, acoustics, and Doppler) are
+stored in `Objects/engine.json` under `audioPipeline`, together with the audio
+node graph and saved with the project. There is no `Assets/Audio/pipeline.json`
+asset; `data.json.engine.audio` keeps only master volume and mute. Codegen emits
+`EngineState::audioPipeline()`, and runtime/editor preview apply it through
+`Engine::setAudioPipeline()`. When absent, the built-in defaults are used:
 
 ```json
-{
+"audioPipeline": {
   "format": "engineg.audiopipeline",
   "version": 1,
   "sampleRate": 48000,
@@ -396,76 +389,25 @@ uses the built-in default pipeline:
     "speedOfSound": 343.0,
     "metersPerUnit": 1.0,
     "maxShift": 0.5
-  },
-  "buses": [
-    {
-      "name": "Music",
-      "parent": "Master",
-      "gain": 0.70,
-      "effects": [
-        { "type": "highpass", "frequency": 60.0 }
-      ],
-      "sends": [
-        { "bus": "Hall", "gain": 0.20 }
-      ]
-    },
-    {
-      "name": "SFX",
-      "parent": "Master",
-      "gain": 1.0,
-      "effects": [],
-      "sends": []
-    },
-    {
-      "name": "Hall",
-      "parent": "Master",
-      "gain": 0.50,
-      "effects": [
-        { "type": "reverb", "room": 0.70, "damping": 0.50, "wet": 1.0 }
-      ],
-      "sends": []
-    }
-  ]
+  }
 }
 ```
 
-Pipeline semantics (v1, compiled to OpenAL EFX):
-
-- Logically, buses remain named mixing routes (each bus has a unique `name`, and
-  `Master` is the implicit final output bus); v1 supports only pipelines that
-  map to OpenAL EFX and no longer promises arbitrary DSP node graphs, nested
-  effect chains, or feedback graphs.
-- Compilation rules:
-  - Filter effects (`lowpass`, `highpass`, `bandpass`) compile to an OpenAL
-    source direct filter or an auxiliary send filter.
-  - Effect types (`reverb`, `echo`, `chorus`, `flanger`, `compressor`,
-    `equalizer`, and other EFX effects supported by OpenAL Soft) each occupy one
-    EFX effect slot.
-  - `sends` compile to `AL_AUXILIARY_SEND_FILTER`; `gain` and `parent` are
-    folded into the source `AL_GAIN` and send gain.
-  - The engine folds master volume (`engine.audio.masterVolume` or runtime
-    `setMasterVolume`) and `muted` into all source and send gains (v1 implements
-    no master limiter).
-- OpenAL EFX resource limits: the number of auxiliary sends per source is
-  limited by `AL_MAX_AUXILIARY_SENDS`, and the number of effect slots is
-  determined by the OpenAL device or OpenAL Soft. Buses that exceed a limit,
-  contain a cycle, or require multiple chained effects are rejected by editor
-  validation or reported with a degradation warning.
-- `convolver` (the `ir` directory), custom DSP chains, a master limiter,
-  `snapshots`, and dynamic node graphs during OpenAL mixing are out of scope for
-  v1; they may be added later through OpenAL Soft extensions or engine
-  post-processing.
-- Cycles are forbidden, including cycles formed by combining `parent` and
-  `send`; editor validation blocks the build, and a runtime load failure falls
-  back to the built-in pipeline.
-- Each 3D emitter and 2D source must specify a `bus` that exists in the
-  pipeline; an unknown `bus` falls back to `Master` at runtime with a warning.
-- Bus and effect parameters are written to OpenAL by the audio service thread
-  and smoothed over about 10–20 ms; mute and switching use short fades to avoid
+- Master volume and mute are initialized from the project properties
+  `engine.audio.masterVolume` / `muted`, modified at runtime through
+  `AudioControl`, and never written back to project properties.
+- Default audio quality is `medium`; changes to acoustics quality, voice limit,
+  sample rate, and Doppler are applied automatically by editor preview and
+  runtime.
+- Processing nodes in the audio node graph are still compiled into OpenAL EFX
+  effect slots and auxiliary sends; they are limited by
+  `AL_MAX_AUXILIARY_SENDS` and the available effect-slot count. Validation
+  reports unsupported or over-limit graphs.
+- Effect parameters are written to OpenAL by the audio service thread and
+  smoothed over roughly 10–20 ms; muting and switches use short fades to avoid
   sample-level jumps.
-- Sources and effect slots are not added or removed on the OpenAL mixing thread;
-  after an editor pipeline change, the audio service thread updates the EFX
-  configuration at a safe point and crossfades.
+- `convolver` (the `ir` directory), custom DSP chains, master limiters, and
+  custom snapshots are outside the current scope.
 
 #### 4.3 Per-source audio path
 
@@ -612,7 +554,7 @@ Characteristics:
 | `high` | Direct + transmission | 64 recorder rays, 1–2 reflections | EFX reverb (finer statistics; IR later) | About 20–30 Hz |
 
 These figures are configurable initial budgets, to be finalized through
-performance testing. Parameters live under `pipeline.json.acoustics`.
+performance testing. Parameters live under `audioPipeline.acoustics` in `Objects/engine.json`.
 
 Budget protection:
 
@@ -715,7 +657,7 @@ Real-time constraints:
   **audio part** (`AudioSystem`). At construction it holds the project's
   `EngineProperties` (see
   [Project Properties and Engine Composition](project-properties.md)); the audio
-  part uses `audio.pipeline`, `audio.masterVolume`, and `audio.muted` as startup
+part uses `audio.masterVolume` and `audio.muted` as startup
   configuration.
 - During construction, once the scene roots and recorder are ready, the engine
   initializes `AudioSystem` and the OpenAL device and context, and applies the
@@ -729,10 +671,11 @@ Real-time constraints:
   muting, depending on configuration); `reloadSceneAssets()` clears and rebuilds
   the audio scene, BVH, and assets; `setSceneRoots()` stops the old scene's
   sounds and rebuilds.
-- The editor's embedded preview uses the editor's own preview properties and the
-  **Audio Preview** toggle; the generated game runtime uses the project's
-  `EngineProperties` and, by default, the project's `RecorderProp` (mapped to
-  the OpenAL listener).
+- The editor's embedded preview does not play audio. Game tests launched with
+  Start and generated game runtimes use the project's `EngineProperties` and,
+  by default, the project's `RecorderProp` (mapped to the OpenAL listener). The
+  audio service runs on its own thread, independent of logic updates and
+  rendering stalls.
 - If no audio device is available or OpenAL initialization fails, the engine
   prefers OpenAL Soft's null output device and otherwise disables the audio
   service. The engine and editor keep running and emit a single warning; all
@@ -745,7 +688,6 @@ New runtime asset root:
 ```text
 Assets/
 └─ Audio/
-   ├─ pipeline.json              # Global pipeline, quality, Doppler, and acoustic settings
    ├─ Clips/                     # Audio files for 3D emitters and 2D sources
    └─ IR/                        # Optional convolution reverb impulse responses (later extension)
 ```
@@ -792,10 +734,11 @@ Dependencies:
   read-only fields (the same convention as `AnimatorProp`).
 - The generator emits the audio fields of `Generated/EngineProperties.hpp` from
   `data.json.engine.audio`; `main.cpp` passes them to `Engine` through
-  `EngineProperties`, and the audio part resolves the pipeline from
-  `audio.pipeline` after `setAssetRoot`.
-- `Assets/Audio/pipeline.json` and audio files are runtime assets and generate
-  no C++; the engine loads them after `setAssetRoot`.
+  `EngineProperties`.
+- Global audio settings live in `audioPipeline` inside `engine.json`; codegen
+  emits `EngineState::audioPipeline()` and runtime/editor preview apply it
+  through `Engine::setAudioPipeline()`. Audio files are still runtime assets
+  and generate no C++; the engine loads them after `setAssetRoot`.
 - Generator defaults match the C++ defaults; unknown fields fail validation, and
   omitted optional fields use their defaults.
 - Scripts access emitters and 2D sources through
@@ -806,10 +749,10 @@ Dependencies:
 #### 9.2 Editor
 
 - The Inspector adds four component blocks, with fields rendered as in §3:
-  - `AudioEmitter`: file, playback, volume, pitch, spatialization, `bus`,
+  - `AudioEmitter`: file, playback, volume, pitch, spatialization,
     attenuation, directivity, Doppler, and occlusion/reflection toggles;
-  - `AudioSource2D`: file, playback, volume, pitch, pan, and `bus` (no
-    spatialization, attenuation, Doppler, or acoustic fields);
+  - `AudioSource2D`: file, playback, volume, pitch, and pan (no spatialization,
+    attenuation, Doppler, or acoustic fields);
   - `Acoustic`: material presets, three-band `absorption`/`transmission`,
     `scattering`, and `geometry`;
   - `Recorder`: marks a 3D object as the recorder or acoustic receiver.
@@ -819,19 +762,31 @@ Dependencies:
   `audioSource2D` under the 2D root (it produces sound without render
   properties; add `rect` or `canvas` when a visible UI element is needed).
 - The Files panel supports dragging an audio clip onto a 3D emitter's or 2D
-  source's Clip field, and dragging a pipeline JSON onto the project property
-  field.
-- A new **Audio** panel (or a reused dockable panel) edits the buses, sends, and
-  effect chains in `pipeline.json` (within what OpenAL EFX can express) and
-  displays bus levels and active voices; v1 provides no arbitrary node-graph
-  connections.
-- The editor's **Audio Preview** toggle is muted by default and outputs sound
-  when enabled. Scene preview uses the editor camera as a temporary recorder;
-  Game preview and runtime use the project's `recorder`. Only the preview view
-  with focus drives sound, and there is only one recorder.
+  source's Clip field. Files under `Assets/Audio/` are stored relative to it;
+  other audio files under `Assets/` are stored relative to `Assets/` as a
+  compatibility path.
+- A new **Audio** panel provides the same node-graph editing flow as the image
+  pipeline: every 2D audio player and recorder is a mono node, processing nodes
+  represent filter/EFX effects and a Copy node, and fixed Left/Right channel
+  nodes receive the mono links. Each output port may connect to at most one
+  link; reconnecting a connected output replaces its previous link, and
+  branching requires a Copy node (one input, two outputs). Processing
+  nodes and links are stored in `engine.json` as `audioTools` / `audioLinks`;
+  codegen emits `EngineState::audioGraph()` and runtime/editor preview apply it
+  through `Engine::setAudioGraph()`. 3D emitters do not enter this graph and
+  keep using the existing OpenAL 3D spatialization path. Global settings (sample
+  rate, voice limit, acoustics, and Doppler) live under `audioPipeline` in
+  `engine.json`.
+- Scene preview and static Game preview do not play audio; sound is produced
+  only while a game test is running, using the project's `recorder`; there is
+  only one recorder.
+- Game tests use the node graph and global settings configured by generated
+  code; the audio service runs on its own thread, independent of logic and
+  video.
 - 2D sources do not depend on a `recorder`: in Game preview and runs launched
-  with Start they always enter the mixing graph through `bus` and output; they
-  also participate in mixing in editor Scene preview.
+  with Start they follow the audio node graph routing; a 2D source with no
+  path to a channel output is silent. They also participate in mixing in
+  editor Scene preview.
 - The Scene's acoustic debug layer (optional toggle) draws recorder rays, direct
   paths, reflection points, occlusion state, and per-emitter delay and Doppler;
   it does not participate in runtime rendering.
@@ -918,7 +873,7 @@ Before Build, validate at least the following:
   missing.
 - **Editor**: Round-trip serialization, generation, and validation for 3D
   emitters, 2D sources (including the 2D Audio Source preset), `acoustic`, and
-  `recorder` property components; validation that `pipeline.json` compiles to
+  `recorder` property components; validation of `audioPipeline` and the audio graph in
   OpenAL EFX; preservation of audio asset paths during project export and
   packaging.
 
@@ -941,7 +896,7 @@ Before Build, validate at least the following:
 
 | Phase | Content | Acceptance |
 | --- | --- | --- |
-| A0 Foundation | OpenAL Soft integration with null/loopback, PCM decoding layer, `pipeline.json` → OpenAL EFX mapping, 3D emitter, 2D source (`audioSource2D`), recorder, clip playback, and basic bus/EFX | Runs without a device; both 3D emitters and 2D sources route to buses and mix to output |
+| A0 Foundation | OpenAL Soft integration with null/loopback, PCM decoding layer, audio pipeline settings and effect mapping, 3D emitter, 2D source (`audioSource2D`), recorder, clip playback, and basic bus/EFX | Runs without a device; both 3D emitters and 2D sources route to buses and mix to output |
 | A1 Direct acoustics | `AcousticProp`, CPU BVH, direct occlusion/transmission, mapping to OpenAL 3D source direct filters and gains, quality tiers | Sound behind a wall is muffled; closing or opening a door takes effect |
 | A2 Doppler and spatialization | 3D emitter and recorder velocities, OpenAL Doppler, optional HRTF, recorder UI parameters, and the editor preview recorder | Pitch changes continuously during motion; 2D sources are unaffected |
 | A3 Reflections/tail | Recorder rays with NEE, early-reflection tap sources, EFX reverb tail, crossfades, and debug display | Early-reflection delays match path lengths; the default quality tier runs in real time |
@@ -956,7 +911,7 @@ Before Build, validate at least the following:
    cross-platform build and dynamic-loading approach must be confirmed.
 2. **EFX pipeline mapping limits**: Auxiliary send slot counts, effect types,
    and the single direct filter limit in OpenAL EFX constrain what
-   `pipeline.json` can express. Is v1 acceptable with only the mappable subset
+   the audio pipeline can express. Is v1 acceptable with only the mappable subset
    supported, and how should over-limit or unsupported effects degrade?
 3. **Single recorder**: Is one recorder enough for v1? Split-screen or
    multi-camera listening would require an independent mix view per recorder.
@@ -974,19 +929,20 @@ Before Build, validate at least the following:
 ## Implementation Notes
 
 - Runtime code lives in `src/engine/audio/` (`AudioPipeline`, `AudioSystem`, `AudioAcoustics`); property components live in `src/engine/objects/properties/`.
-- Classic OpenAL EFX filters have no cutoff-frequency parameter. A filter's `frequency` in `pipeline.json` is retained with a validation warning; the actual mapping uses its gain parameters.
+- Classic OpenAL EFX filters have no cutoff-frequency parameter. A filter's `frequency` in an audio graph tool is retained with a validation warning; the actual mapping uses its gain parameters.
 - At most 8 early-reflection taps are rendered per emitter. Each tap uses a static OpenAL buffer holding the decoded PCM; clips longer than 15 seconds only contribute to reverb-tail statistics and do not create tap sources.
 - Optional HRTF is configured by `acoustics.hrtf` and requested through `ALC_SOFT_HRTF`; devices without support fall back to standard stereo spatialization.
 - Doppler uses OpenAL Soft's per-source `AL_DOPPLER_FACTOR`; `doppler.maxShift` is enforced by the audio service by limiting the predicted pitch shift.
-- The editor provides an Audio panel, the Audio Preview toggle, audio property inspectors/presets, asset drag-and-drop, and pipeline validation. Separate preview/export configuration belongs to the Audio/Video Export design.
+- An `equalizer` processing node shows its live EQ curve directly in the node graph. **Edit EQ Curve...** opens an Audacity-style curve editor: a 20 Hz–20 kHz logarithmic frequency axis and ±18 dB gain axis. It starts with no control points; the first point is created by clicking the curve. Points can be dragged, removed with right-click or Delete, and a freehand draw mode is available. The control-point curve is stored as `audioTools[].curve` and is fitted to the four-band OpenAL EFX Equalizer (low shelf, two peaks, high shelf) for playback; Reset clears the points and returns to 0 dB.
+- The editor provides an Audio panel, audio property inspectors/presets, asset drag-and-drop, and pipeline validation; Scene preview is silent and audio is produced only while running a game test. The Audio panel edits a node graph: 2D audio players and recorders are generated from scene objects, processing nodes (including Copy) are added through the context menu, and the Left/Right channel outputs are fixed. Nodes connect mono outputs to inputs; each output port has at most one link. The canvas supports pan/zoom, auto layout, right-click disconnect, and property editing for the selected node or link. Like the image pipeline panel, its top toolbar provides **Auto Layout** and **Fit**. The graph and global audio settings are saved in `engine.json`, applied automatically, and require no separate Reload or Save & Apply buttons. 3D emitters do not appear in the graph. Runtime uses only the node graph for mixing. Separate preview/export configuration belongs to the Audio/Video Export design.
 
 ## Items
 
-- [x] Implement 3D emitters (`audioEmitter`): spatialized playback, distance attenuation, directivity, and bus routing.
+- [x] Implement 3D emitters (`audioEmitter`): spatialized playback, distance attenuation, and directivity.
 - [x] Implement 2D sources (`audioSource2D`): non-spatialized mixing that bypasses the recorder, Doppler, and acoustic path.
 - [x] Implement the recorder (`recorder`): the scene's acoustic receiver and mix-monitoring endpoint.
 - [x] Implement object acoustic properties (`acoustic`): absorption, transmission, and scattering materials.
-- [x] Implement the audio pipeline: buses, effect chains, sends, and master output, configured by a global pipeline asset.
+- [x] Implement the audio pipeline: project audio node graph (source, processing/Copy and Left/Right output nodes) with single-link output ports.
 - [x] Implement acoustic ray tracing: direct-sound occlusion and transmission, early reflections, and reverb tails.
 - [x] Implement the Doppler effect and OpenAL 3D spatialization.
 - [x] Implement editor, code generation, and SDK integration: property editing, validation, assets, and runtime integration.

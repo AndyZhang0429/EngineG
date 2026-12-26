@@ -150,11 +150,6 @@ void EditorApp::drawNewProjectModal(){
     ImGui::SeparatorText(
         Strings::getString("engineg.project.audio").c_str()
     );
-    ImGui::InputText(
-        Strings::getString("engineg.project.audio_pipeline").c_str(),
-        projectAudioPipeline_,
-        sizeof(projectAudioPipeline_)
-    );
     ImGui::SliderFloat(
         Strings::getString("engineg.project.audio_master_volume").c_str(),
         &projectAudioMasterVolume_,

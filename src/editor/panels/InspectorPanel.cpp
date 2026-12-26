@@ -691,7 +691,7 @@ void EditorApp::drawInspectorPanel(){
                 changed = true;
             }
             std::string droppedClip;
-            if(acceptFilePathDrop("Assets/Audio/", droppedClip)){
+            if(acceptAudioClipDrop(droppedClip)){
                 emitter.clip = droppedClip;
                 changed = true;
             }
@@ -711,16 +711,6 @@ void EditorApp::drawInspectorPanel(){
                 Strings::getString("engineg.inspector.audio.pitch").c_str(),
                 &emitter.pitch, 0.01f, 0.01f, 16.0f
             );
-            char bus[128];
-            std::snprintf(bus, sizeof(bus), "%s", emitter.bus.c_str());
-            if(ImGui::InputText(
-                   Strings::getString("engineg.inspector.audio.bus").c_str(),
-                   bus,
-                   sizeof(bus)
-               )){
-                emitter.bus = bus;
-                changed = true;
-            }
             const std::string attenuationInverse =
                 Strings::getString("engineg.inspector.audio.attenuation.inverse");
             const std::string attenuationLinear =
@@ -809,7 +799,7 @@ void EditorApp::drawInspectorPanel(){
                 changed = true;
             }
             std::string droppedClip;
-            if(acceptFilePathDrop("Assets/Audio/", droppedClip)){
+            if(acceptAudioClipDrop(droppedClip)){
                 source.clip = droppedClip;
                 changed = true;
             }
@@ -833,16 +823,6 @@ void EditorApp::drawInspectorPanel(){
                 Strings::getString("engineg.inspector.audio.pan").c_str(),
                 &source.pan, 0.01f, -1.0f, 1.0f
             );
-            char bus[128];
-            std::snprintf(bus, sizeof(bus), "%s", source.bus.c_str());
-            if(ImGui::InputText(
-                   Strings::getString("engineg.inspector.audio.bus").c_str(),
-                   bus,
-                   sizeof(bus)
-               )){
-                source.bus = bus;
-                changed = true;
-            }
             if(ImGui::Button(
                    Strings::getString("engineg.inspector.audio.source2d.remove").c_str()
                )){

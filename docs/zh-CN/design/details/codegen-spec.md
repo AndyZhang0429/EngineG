@@ -63,7 +63,6 @@
       }
     },
     "audio": {
-      "pipeline": "Audio/pipeline.json",
       "masterVolume": 0.85,
       "muted": false
     }
@@ -73,7 +72,7 @@
 
 - `version` 当前为 2。读取 v1 时，顶层的 `window` 会迁移到 `engine.graphics.window`（`x`/`y` 为 null，`resizable` 为 true），`engine.audio` 取默认值；保存与生成统一写为 v2。
 - `engine.graphics.window`：`x`/`y` 为 null 或整数（null 表示在主显示器的工作区中居中），`width`/`height` 大于 0，`title` 为字符串，`resizable` 为布尔值。
-- `engine.audio`：`pipeline` 为相对 `Assets/` 的路径（默认 `"Audio/pipeline.json"`），`masterVolume` 的取值范围为 [0,1]，`muted` 为布尔值；`pipeline.json` 描述混音图，输出总音量的初值位于项目属性中。
+- `engine.audio`：`masterVolume` 的取值范围为 [0,1]，`muted` 为布尔值；全局音频管线设置位于 `Objects/engine.json` 的 `audioPipeline` 字段。
 - 生成器不会把项目属性拆散成 `main.cpp` 的构造实参，而是生成 `EngineProperties.hpp`；细节见[项目属性与引擎组成](project-properties.md)。
 
 #### 2.2 `Objects/engine.json`（引擎状态）
@@ -100,6 +99,8 @@
 - `pipes` 只定义图像 `GraphicPipe`（id）；图像管道没有固定尺寸，**没有名字，也不保存相机/画布绑定**。
 - `propertyPipes` 定义整数属性管道（id、源物体/端口、目标物体/端口），当前用于把画布的实际宽高送入相机的目标宽高。
 - `pipelineTools` / `pipelineLinks` 可选，定义图像工具、固定输入源节点及其类型化连线；工具节点使用负 id，连线可引用物体 id 或工具 id。
+- `audioPipeline` 可选，定义全局音频设置（采样率、声部上限、声学与多普勒）；`EngineState` 生成 `AudioPipeline audioPipeline()`，`main.cpp` 与编辑器运行时配置调用 `engine.setAudioPipeline(...)`。
+- `audioTools` / `audioLinks` 可选，定义音频处理节点及其单声道音频连线；处理节点使用负 id（≤ -3），`-1` / `-2` 为左/右声道输出，2D 音频播放器与录音机节点由物体 id 与属性类型推导。普通节点使用 `out` / `in` 端口，`copy` 处理节点有 `out1` / `out2` 两个输出端口；每个输出端口最多一条连线，分支必须经过 `copy` 节点。`EngineState` 会生成 `AudioGraph audioGraph()`。
 - 绑定记录在物体的 props 上：3D 相机的 `props.graphicPipeInput.pipe` 与 2D 画布的 `props.canvas.pipe` 指向 `pipes[].id`。
 - 每个相机/画布最多绑定一个 pipe；每个 pipe 最多被一个相机和一个画布引用（`GraphicPipe` 为单 input/output）。
 
@@ -228,8 +229,7 @@
 | --- | --- |
 | `data.json` / `Objects/engine.json` 缺失、格式错误或版本过高 | 拒绝；`data.json` 接受 v1（迁移）与 v2，更高版本拒绝 |
 | `engine.graphics.window` 的 `width/height <= 0`、`x/y` 不是整数或 null、`resizable` 不是布尔值 | 拒绝 |
-| `engine.audio.pipeline` 为绝对路径或逃出 `Assets/`；`masterVolume` 不在 `[0,1]` 内；`muted` 不是布尔值 | 拒绝 |
-| `engine.audio.pipeline` 指向的管线文件缺失、不可读或无法映射到 OpenAL EFX | 缺失时警告（运行期回退到内置管线）；存在但非法时校验报错 |
+| `engine.audio.masterVolume` 不在 `[0,1]` 内；`muted` 不是布尔值；`audioPipeline` 的采样率、声部上限、声学或效果设置非法 | 拒绝 |
 | `Objects` 文件 id 与文件名不符，或缺少字段 | 拒绝 |
 | 根 id 不存在、不是根、存在多个根，或有物体不可达 | 拒绝 |
 | `parent`/`children` 不一致或成环 | 拒绝 |

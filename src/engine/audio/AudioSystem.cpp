@@ -1,6 +1,7 @@
 #include "AudioSystem.hpp"
 
 #include "AudioAcoustics.hpp"
+#include "AudioGraphMixer.hpp"
 #include "../objects/properties/AudioEmitterProp.hpp"
 #include "../objects/properties/AudioSource2DProp.hpp"
 
@@ -468,6 +469,8 @@ struct AudioSystem::Impl {
         ma_uint64 fullPcmFrames = 0;
         bool fullPcmLoaded = false;
         bool fullPcmUnavailable = false;
+        AudioGraphMixer graphMixer;
+        std::string graphSignature;
         std::uint64_t transportSerial = 0;
     };
 
@@ -498,8 +501,6 @@ struct AudioSystem::Impl {
     struct ControlState {
         float masterVolume = 0.85f;
         bool muted = false;
-        std::unordered_map<std::string, float> busGains;
-        std::unordered_map<std::string, bool> busMuted;
         std::string quality;
     };
 
@@ -508,6 +509,14 @@ struct AudioSystem::Impl {
     // Configuration.
     EngineAudioProperties properties;
     AudioPipeline pipeline;
+    // Runtime copy of the authored pipeline plus synthetic per-source route
+    // buses generated from the audio node graph.
+    std::vector<AudioBusConfig> runtimeBuses;
+    std::vector<AudioGraphRoute> graphRoutes;
+    std::unordered_map<const void*, std::size_t> graphRouteByOwner;
+    AudioGraph pendingAudioGraph;
+    std::mutex audioGraphMutex;
+    bool audioGraphDirty = true;
     EngineProperties engineProperties;
     std::filesystem::path assetRoot;
     std::string startupWarning;
@@ -517,8 +526,6 @@ struct AudioSystem::Impl {
     mutable std::mutex controlMutex;
     float masterVolume = 0.85f;
     bool muted = false;
-    std::unordered_map<std::string, float> busGainOverrides;
-    std::unordered_map<std::string, bool> busMutedOverrides;
     std::string qualityOverride;
 
     // Snapshot channel.
@@ -597,29 +604,18 @@ struct AudioSystem::Impl {
         std::lock_guard<std::mutex> lock(controlMutex);
         state.masterVolume = masterVolume;
         state.muted = muted;
-        state.busGains = busGainOverrides;
-        state.busMuted = busMutedOverrides;
         state.quality = qualityOverride;
         return state;
     }
 
-    float effectiveBusGain(std::size_t index, const ControlState& control) const{
+    float effectiveBusGain(std::size_t index) const{
         if(index >= buses.size() || buses[index].config == nullptr){
             return 1.0f;
-        }
-        const std::string& name = buses[index].config->name;
-        const auto muteIt = control.busMuted.find(name);
-        if(muteIt != control.busMuted.end() && muteIt->second){
-            return 0.0f;
-        }
-        const auto gainIt = control.busGains.find(name);
-        if(gainIt != control.busGains.end()){
-            return clampValue(gainIt->second, 0.0f, 4.0f);
         }
         return clampValue(static_cast<float>(buses[index].config->gain), 0.0f, 4.0f);
     }
 
-    void computeChainGains(const ControlState& control){
+    void computeChainGains(){
         chainGains.assign(buses.size(), 1.0f);
         std::vector<int> state(buses.size(), 0);
         const auto resolve = [&](auto&& selfResolve, std::size_t index) -> float {
@@ -638,7 +634,7 @@ struct AudioSystem::Impl {
             if(parent >= 0){
                 parentGain = selfResolve(selfResolve, static_cast<std::size_t>(parent));
             }
-            const float result = effectiveBusGain(index, control) * parentGain;
+            const float result = effectiveBusGain(index) * parentGain;
             chainGains[index] = clampValue(result, 0.0f, 16.0f);
             state[index] = 2;
             return chainGains[index];
@@ -1237,9 +1233,45 @@ struct AudioSystem::Impl {
         return false;
     }
 
+    // Builds the per-voice software graph processor whenever the authored
+    // graph path set changes. OpenAL only receives the mixed stereo result.
+    void refreshVoiceGraph(Voice& voice){
+        std::string signature;
+        for(const AudioGraphPath& path : voice.desc.graphPaths){
+            signature += "path;";
+            signature += std::to_string(path.outputChannel);
+            signature += ";";
+            for(const AudioEffectConfig& effect : path.effects){
+                signature += effect.type;
+                signature += ";";
+                for(const auto& parameter : effect.params){
+                    signature += parameter.first;
+                    signature += "=";
+                    signature += std::to_string(parameter.second);
+                    signature += ";";
+                }
+                signature += "curve;";
+                for(const AudioEqPoint& point : effect.curve){
+                    signature += std::to_string(point.frequency);
+                    signature += ",";
+                    signature += std::to_string(point.gainDb);
+                    signature += ";";
+                }
+            }
+        }
+        if(signature == voice.graphSignature){
+            return;
+        }
+        voice.graphSignature = std::move(signature);
+        voice.graphMixer.configure(voice.desc.graphPaths);
+    }
+
     bool fillQueue(Voice& voice){
         if(!voice.decoderOpen || voice.source == 0){
             return false;
+        }
+        if(!voice.desc.spatial){
+            refreshVoiceGraph(voice);
         }
         int guard = 0;
         while(static_cast<int>(voice.queue.size()) < kQueueDepth && voice.freeSlotCount > 0){
@@ -1272,6 +1304,22 @@ struct AudioSystem::Impl {
                     }
                 }
                 break;
+            }
+            if(!voice.desc.spatial){
+                voice.graphMixer.process(voice.scratch.data(), framesRead);
+                const float pan = clampValue(voice.desc.pan, -1.0f, 1.0f);
+                if(pan != 0.0f){
+                    const double leftGain = pan > 0.0f ? 1.0 - pan : 1.0;
+                    const double rightGain = pan < 0.0f ? 1.0 + pan : 1.0;
+                    for(ma_uint64 frame = 0; frame < framesRead; ++frame){
+                        voice.scratch[frame * 2] = static_cast<int16_t>(
+                            std::lrint(voice.scratch[frame * 2] * leftGain)
+                        );
+                        voice.scratch[frame * 2 + 1] = static_cast<int16_t>(
+                            std::lrint(voice.scratch[frame * 2 + 1] * rightGain)
+                        );
+                    }
+                }
             }
             ALuint buffer = voice.buffers[static_cast<std::size_t>(slot)];
             alBufferData(
@@ -1498,22 +1546,26 @@ struct AudioSystem::Impl {
         destroyPipelineResources();
         buses.clear();
         busIndex.clear();
-        routesBySourceBus.assign(pipeline.buses.size(), {});
-        chainGains.assign(pipeline.buses.size(), 1.0f);
+        routesBySourceBus.assign(runtimeBuses.size(), {});
+        chainGains.assign(runtimeBuses.size(), 1.0f);
         if(context == nullptr){
             return;
         }
 
-        buses.resize(pipeline.buses.size());
-        for(std::size_t index = 0; index < pipeline.buses.size(); ++index){
+        buses.resize(runtimeBuses.size());
+        for(std::size_t index = 0; index < runtimeBuses.size(); ++index){
             BusRuntime& runtime = buses[index];
-            runtime.config = &pipeline.buses[index];
+            runtime.config = &runtimeBuses[index];
             runtime.hasFilter = false;
             runtime.hasEffect = false;
             runtime.filterId = 0;
             runtime.wet = 1.0f;
-            busIndex[pipeline.buses[index].name] = index;
-            for(const AudioEffectConfig& effect : pipeline.buses[index].effects){
+            busIndex[runtimeBuses[index].name] = index;
+            for(const AudioEffectConfig& effect : runtimeBuses[index].effects){
+                // Equalizer is an insert effect and runs on decoded PCM.
+                if(lowerCopy(effect.type) == "equalizer"){
+                    continue;
+                }
                 if(isFilterEffect(effect.type)){
                     runtime.hasFilter = true;
                     runtime.filterConfig = effect;
@@ -2086,7 +2138,7 @@ struct AudioSystem::Impl {
         if(!newScene && currentScene.sources.empty() && currentScene.triangles.empty()){
             return;
         }
-        computeChainGains(control);
+        computeChainGains();
 
         // Read and attach the latest acoustic response.
         {
@@ -2233,7 +2285,7 @@ struct AudioSystem::Impl {
             voice.culled = false;
             voice.lastCullPriority = 0.0f;
             const AudioSourceDesc& desc = voice.desc;
-            int bus = resolveBusIndex(desc.bus);
+            int bus = resolveBusIndex(effectiveBusName(desc));
             const float chain = bus >= 0 ? chainGains[static_cast<std::size_t>(bus)] : 1.0f;
             float distanceGain = 1.0f;
             if(desc.spatial){
@@ -2245,6 +2297,9 @@ struct AudioSystem::Impl {
                 }
             }
             float base = std::max(desc.volume, 0.0f) * masterGain * chain * distanceGain;
+            if(desc.graphMuted){
+                base = 0.0f;
+            }
             if(!(desc.spatial) || desc.occlusion == false){
                 base *= 1.0f;
             }
@@ -2279,7 +2334,7 @@ struct AudioSystem::Impl {
             Voice& voice = *voicePtr;
             const AudioSourceDesc& desc = voice.desc;
             ++sourcesCount;
-            const int bus = resolveBusIndex(desc.bus);
+            const int bus = resolveBusIndex(effectiveBusName(desc));
             const float chain = bus >= 0 ? chainGains[static_cast<std::size_t>(bus)] : 1.0f;
             float distanceGain = 1.0f;
             if(desc.spatial){
@@ -2293,6 +2348,9 @@ struct AudioSystem::Impl {
                 }
             }
             float baseTarget = std::max(desc.volume, 0.0f) * masterGain * chain * distanceGain;
+            if(desc.graphMuted){
+                baseTarget = 0.0f;
+            }
 
             // Acoustic direct response smoothing.
             const bool acousticActive = desc.spatial && desc.occlusion &&
@@ -2447,7 +2505,9 @@ struct AudioSystem::Impl {
                 }
             }else{
                 alSourcei(source, AL_SOURCE_RELATIVE, AL_TRUE);
-                const float pan = clampValue(desc.pan, -1.0f, 1.0f);
+                // Graph sources already carry their L/R mix and pan in PCM;
+                // keep OpenAL playback centered so it only plays the stream.
+                float pan = 0.0f;
                 const float lateral = pan;
                 const float forward = -std::sqrt(std::max(0.0f, 1.0f - lateral * lateral));
                 alSource3f(source, AL_POSITION, lateral * 0.5f, 0.0f, forward * 0.5f);
@@ -2501,7 +2561,9 @@ struct AudioSystem::Impl {
             updateTapVoices(
                 voice,
                 bus,
-                std::max(desc.volume, 0.0f) * masterGain * chain,
+                desc.graphMuted
+                    ? 0.0f
+                    : (std::max(desc.volume, 0.0f) * masterGain * chain),
                 voice.culled,
                 listenerValid,
                 serviceQualityMedium && activeResponse.tail.valid,
@@ -2568,6 +2630,70 @@ struct AudioSystem::Impl {
         return static_cast<int>(it->second);
     }
 
+    const std::string& effectiveBusName(const AudioSourceDesc& desc) const{
+        return desc.graphBus;
+    }
+
+    bool applyPendingAudioGraph(){
+        AudioGraph requested;
+        {
+            std::lock_guard<std::mutex> lock(audioGraphMutex);
+            if(!audioGraphDirty){
+                return false;
+            }
+            requested = pendingAudioGraph;
+            audioGraphDirty = false;
+        }
+        AudioGraphRuntime compiled = buildAudioGraphRuntime(pipeline, requested);
+        runtimeBuses = std::move(compiled.buses);
+        graphRoutes = std::move(compiled.routes);
+        graphRouteByOwner.clear();
+        for(std::size_t index = 0; index < graphRoutes.size(); ++index){
+            if(graphRoutes[index].owner != nullptr){
+                graphRouteByOwner[graphRoutes[index].owner] = index;
+            }
+        }
+        return true;
+    }
+
+    void normalizeGraphRouting(AudioSceneSnapshot& scene) const{
+        for(AudioSourceDesc& desc : scene.sources){
+            if(desc.spatial){
+                desc.graphMuted = false;
+                desc.graphChannelMask = 3;
+                desc.graphBus.clear();
+                desc.graphPaths.clear();
+                continue;
+            }
+            const auto it = graphRouteByOwner.find(desc.owner);
+            if(it == graphRouteByOwner.end()){
+                desc.graphMuted = true;
+                desc.graphChannelMask = 0;
+                desc.graphBus.clear();
+                desc.graphPaths.clear();
+                continue;
+            }
+            const AudioGraphRoute& route = graphRoutes[it->second];
+            desc.graphMuted = route.paths.empty() || route.channelMask == 0;
+            desc.graphChannelMask = route.channelMask;
+            desc.graphBus.clear();
+            desc.graphPaths = route.paths;
+        }
+    }
+
+    void setAudioGraphConfig(const AudioGraph& graph){
+        {
+            std::lock_guard<std::mutex> lock(audioGraphMutex);
+            if(audioGraphsEqual(pendingAudioGraph, graph)){
+                return;
+            }
+            pendingAudioGraph = graph;
+            audioGraphDirty = true;
+        }
+        wake.store(true, std::memory_order_release);
+        waitCv.notify_one();
+    }
+
     void serviceMain(){
         if(!alcMakeContextCurrent(context)){
             std::fprintf(stderr, "[audio] failed to make OpenAL context current\n");
@@ -2588,6 +2714,10 @@ struct AudioSystem::Impl {
             }
             if(stopRequested.load(std::memory_order_acquire)){
                 break;
+            }
+            if(applyPendingAudioGraph()){
+                compilePipeline();
+                normalizeGraphRouting(currentScene);
             }
             const auto now = Clock::now();
             double elapsedWall = std::chrono::duration<double>(now - previous).count();
@@ -2614,6 +2744,7 @@ struct AudioSystem::Impl {
                     acousticTriangles = scene.triangles.size();
                 }
                 currentScene = std::move(scene);
+                normalizeGraphRouting(currentScene);
                 firstFrame = false;
             }
             if(firstFrame){
@@ -2662,6 +2793,10 @@ struct AudioSystem::Impl {
         activeResponse = AcousticResponse{};
         hasAcousticJob = false;
         hasPendingScene = false;
+        runtimeBuses.clear();
+        graphRoutes.clear();
+        graphRouteByOwner.clear();
+        audioGraphDirty = true;
         paused.store(false, std::memory_order_relaxed);
         {
             std::lock_guard<std::mutex> lock(statsMutex);
@@ -2672,7 +2807,8 @@ struct AudioSystem::Impl {
     bool start(
         const EngineAudioProperties& requested,
         const std::filesystem::path& requestedAssetRoot,
-        const std::string& requestedDevice
+        const std::string& requestedDevice,
+        const AudioPipeline* authoredPipeline = nullptr
     ){
         stop();
         resetRuntimeState();
@@ -2681,56 +2817,44 @@ struct AudioSystem::Impl {
         startupProperties = requested;
         masterVolume = clampValue(requested.masterVolume, 0.0f, 1.0f);
         muted = requested.muted;
-        busGainOverrides.clear();
-        busMutedOverrides.clear();
         assetRoot = requestedAssetRoot.empty() ? defaultAssetRoot() : requestedAssetRoot;
         assetRoot = assetRoot.lexically_normal();
 
-        // Load the pipeline asset (relative to Assets).
-        std::filesystem::path pipelinePath;
-        bool loaded = false;
-        if(properties.pipeline.empty() ||
-           !safeRelativePath(properties.pipeline, pipelinePath)){
-            startupWarning = "audio pipeline path escapes Assets; using the built-in pipeline";
-            pipeline = AudioPipeline::builtinDefault();
-        }else{
-            const std::filesystem::path fullPath = assetRoot / pipelinePath;
-            std::vector<AudioPipelineDiagnostic> diagnostics;
-            AudioPipeline parsed;
-            if(loadAudioPipelineFile(fullPath, parsed, diagnostics)){
-                pipeline = std::move(parsed);
-                loaded = true;
+        // The authored pipeline now travels with the generated EngineState (or
+        // the editor preview) instead of a separate file under Assets.
+        if(authoredPipeline != nullptr){
+            pipeline = *authoredPipeline;
+            const std::vector<AudioPipelineDiagnostic> diagnostics =
+                validateAudioPipeline(pipeline);
+            bool invalid = false;
+            for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
+                if(diagnostic.severity == AudioDiagnosticSeverity::Error){
+                    startupWarning = "audio pipeline is invalid (" +
+                        diagnostic.path + ": " + diagnostic.message +
+                        "); using the built-in pipeline";
+                    invalid = true;
+                    break;
+                }
+            }
+            if(invalid){
+                pipeline = AudioPipeline::builtinDefault();
             }else{
                 for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
-                    if(diagnostic.severity == AudioDiagnosticSeverity::Error){
-                        startupWarning = "audio pipeline is invalid (" + diagnostic.path +
-                            ": " + diagnostic.message + "); using the built-in pipeline";
-                        break;
-                    }
-                }
-                if(startupWarning.empty()){
-                    startupWarning = "audio pipeline file is missing; using the built-in pipeline";
-                }
-                pipeline = AudioPipeline::builtinDefault();
-            }
-            if(loaded){
-                for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
                     if(diagnostic.severity == AudioDiagnosticSeverity::Warning){
-                        if(startupWarning.empty()){
-                            startupWarning = "audio pipeline: " + diagnostic.message;
-                        }
+                        startupWarning =
+                            "audio pipeline: " + diagnostic.message;
                         break;
                     }
                 }
             }
+        }else{
+            pipeline = AudioPipeline::builtinDefault();
         }
         qualityOverride = pipeline.acoustics.quality;
         // Resolve pipeline bus names for control getters (available even when
         // the audio device is unavailable).
         busIndex.clear();
-        for(std::size_t index = 0; index < pipeline.buses.size(); ++index){
-            busIndex[pipeline.buses[index].name] = index;
-        }
+        applyPendingAudioGraph();
 
         const char* envDevice = std::getenv("ENGINEG_AUDIO_DEVICE");
         std::string deviceName = requestedDevice;
@@ -2877,9 +3001,10 @@ AudioSystem::~AudioSystem(){
 bool AudioSystem::start(
     const EngineAudioProperties& properties,
     const std::filesystem::path& assetRoot,
-    const std::string& deviceName
+    const std::string& deviceName,
+    const AudioPipeline* authoredPipeline
 ){
-    return impl_->start(properties, assetRoot, deviceName);
+    return impl_->start(properties, assetRoot, deviceName, authoredPipeline);
 }
 
 void AudioSystem::stop(){
@@ -2899,6 +3024,12 @@ const std::string& AudioSystem::startupWarning() const{
 
 const AudioPipeline& AudioSystem::pipeline() const{
     return impl_->pipeline;
+}
+
+void AudioSystem::setAudioGraph(const AudioGraph& graph){
+    if(impl_){
+        impl_->setAudioGraphConfig(graph);
+    }
 }
 
 bool AudioSystem::updateScene(const AudioSceneSnapshot& snapshot, double deltaSeconds){
@@ -2979,51 +3110,6 @@ void AudioSystem::setMuted(bool value){
     }
     std::lock_guard<std::mutex> lock(impl_->controlMutex);
     impl_->muted = value;
-}
-
-void AudioSystem::setBusGain(const std::string& name, float gain){
-    if(!impl_ || name.empty() || name == "Master" || !std::isfinite(gain)){
-        return;
-    }
-    std::lock_guard<std::mutex> lock(impl_->controlMutex);
-    impl_->busGainOverrides[name] = clampValue(gain, 0.0f, 4.0f);
-}
-
-void AudioSystem::setBusMuted(const std::string& name, bool value){
-    if(!impl_ || name.empty() || name == "Master"){
-        return;
-    }
-    std::lock_guard<std::mutex> lock(impl_->controlMutex);
-    impl_->busMutedOverrides[name] = value;
-}
-
-float AudioSystem::busGain(const std::string& name) const{
-    if(!impl_){
-        return 0.0f;
-    }
-    if(name == "Master"){
-        return 1.0f;
-    }
-    std::lock_guard<std::mutex> lock(impl_->controlMutex);
-    const auto overrideIt = impl_->busGainOverrides.find(name);
-    if(overrideIt != impl_->busGainOverrides.end()){
-        return overrideIt->second;
-    }
-    for(const AudioBusConfig& bus : impl_->pipeline.buses){
-        if(bus.name == name){
-            return clampValue(static_cast<float>(bus.gain), 0.0f, 4.0f);
-        }
-    }
-    return 0.0f;
-}
-
-bool AudioSystem::busMuted(const std::string& name) const{
-    if(!impl_){
-        return false;
-    }
-    std::lock_guard<std::mutex> lock(impl_->controlMutex);
-    const auto it = impl_->busMutedOverrides.find(name);
-    return it != impl_->busMutedOverrides.end() && it->second;
 }
 
 void AudioSystem::setAcousticsQuality(const std::string& quality){

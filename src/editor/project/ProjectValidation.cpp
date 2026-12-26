@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <queue>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -540,20 +542,6 @@ void validateProjectHeader(const ProjectData& data, ValidationResult& result){
         );
     }
     const EngineAudioData& audio = data.engine.audio;
-    const std::filesystem::path pipelinePath(audio.pipeline);
-    bool pipelineEscapes = audio.pipeline.empty() ||
-        pipelinePath.is_absolute() || pipelinePath.has_root_name();
-    for(const std::filesystem::path& component : pipelinePath){
-        if(component == ".."){
-            pipelineEscapes = true;
-        }
-    }
-    if(pipelineEscapes){
-        result.addError(
-            "data.json",
-            "engine.audio.pipeline: must be a relative path inside Assets/"
-        );
-    }
     if(!std::isfinite(audio.masterVolume) ||
        audio.masterVolume < 0.0 || audio.masterVolume > 1.0){
         result.addError(
@@ -1121,71 +1109,19 @@ void validateAudioProject(
     const std::filesystem::path& projectRoot,
     ValidationResult& result
 ){
-    const std::string dataLocation = "data.json";
-    const EngineAudioData& audio = project.data.engine.audio;
-    const std::filesystem::path pipelinePath(audio.pipeline);
-    const bool pipelinePathValid = !audio.pipeline.empty() &&
-        !pipelinePath.is_absolute() &&
-        !pipelinePath.has_root_name() &&
-        !hasParentTraversal(audio.pipeline);
-
-    AudioPipeline pipeline = AudioPipeline::builtinDefault();
-    bool pipelineAvailable = false;
-    if(pipelinePathValid && !projectRoot.empty()){
-        const std::filesystem::path fullPath =
-            projectRoot / "Assets" / std::filesystem::u8path(audio.pipeline);
-        std::error_code fileError;
-        if(!std::filesystem::is_regular_file(fullPath, fileError)){
-            result.addWarning(
-                dataLocation,
-                "engine.audio.pipeline: audio pipeline file is missing; "
-                "the runtime uses the built-in pipeline"
-            );
+    for(const AudioPipelineDiagnostic& diagnostic :
+        validateAudioPipeline(project.engine.audioPipeline)){
+        const std::string message = "audioPipeline" +
+            (diagnostic.path.empty()
+                ? std::string()
+                : "." + diagnostic.path) +
+            ": " + diagnostic.message;
+        if(diagnostic.severity == AudioDiagnosticSeverity::Error){
+            result.addError("Objects/engine.json", message);
         }else{
-            std::vector<AudioPipelineDiagnostic> diagnostics;
-            AudioPipeline parsed;
-            const bool ok = loadAudioPipelineFile(
-                fullPath,
-                parsed,
-                diagnostics,
-                "Assets/" + audio.pipeline
-            );
-            for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
-                const std::string message = "audio pipeline" +
-                    (diagnostic.path.empty() ? std::string() : ": " + diagnostic.path) +
-                    ": " + diagnostic.message;
-                if(diagnostic.severity == AudioDiagnosticSeverity::Error){
-                    result.addError("Assets/" + audio.pipeline, message);
-                }else{
-                    result.addWarning("Assets/" + audio.pipeline, message);
-                }
-            }
-            if(ok){
-                pipeline = std::move(parsed);
-                pipelineAvailable = true;
-            }
+            result.addWarning("Objects/engine.json", message);
         }
-    }else if(pipelinePathValid){
-        // Without a project root the pipeline file cannot be inspected; still
-        // reject obviously invalid authoring values below.
     }
-    (void)pipelineAvailable;
-    std::unordered_set<std::string> busNames;
-    for(const AudioBusConfig& bus : pipeline.buses){
-        busNames.insert(bus.name);
-    }
-    busNames.insert("Master");
-
-    const auto validateBus = [&](const std::string& field,
-                                 const std::string& bus,
-                                 const std::string& location){
-        if(bus.empty() || busNames.count(bus) == 0){
-            result.addError(
-                location,
-                field + ": unknown audio bus \"" + bus + "\""
-            );
-        }
-    };
     const auto validateClip = [&](const std::string& field,
                                   const std::string& clip,
                                   const std::string& location){
@@ -1258,7 +1194,6 @@ void validateAudioProject(
 
         if(hasEmitter){
             const AudioEmitterPropData& emitter = *object.props.audioEmitter;
-            validateBus("audioEmitter.bus", emitter.bus, location);
             validateClip("audioEmitter.clip", emitter.clip, location);
             if(emitter.attenuationModel != "inverse" &&
                emitter.attenuationModel != "linear" &&
@@ -1335,7 +1270,6 @@ void validateAudioProject(
 
         if(hasSource2D){
             const AudioSource2DPropData& source = *object.props.audioSource2D;
-            validateBus("audioSource2D.bus", source.bus, location);
             validateClip("audioSource2D.clip", source.clip, location);
             if(!finiteRange(source.pan, -1.0, 1.0)){
                 result.addError(
@@ -1424,6 +1358,308 @@ void validateAudioProject(
             "data.json",
             "project has 3D audio emitters but no recorder; 3D audio is silent"
         );
+    }
+
+    // Audio node graph (mirrors the image pipeline tools/links flow).
+    struct AudioNodeCheck {
+        std::string label;
+        // 0 emitter, 1 source2D, 2 recorder, 3 tool, 4 output.
+        int kind = 0;
+        std::string location;
+        bool copyNode = false;
+    };
+    std::unordered_map<int, AudioNodeCheck> audioNodes;
+    for(const auto& entry : project.objects){
+        const ObjectData& object = entry.second;
+        const std::string location = objectLocation(entry.first);
+        if(object.props.audioSource2D.has_value()){
+            audioNodes[audioComponentNodeId(
+                entry.first, AudioComponentKind::Source2D
+            )] = AudioNodeCheck{
+                object.name + " (audioSource2D)", 1, location
+            };
+        }
+        if(object.props.recorder.has_value()){
+            audioNodes[audioComponentNodeId(
+                entry.first, AudioComponentKind::Recorder
+            )] = AudioNodeCheck{
+                object.name + " (recorder)", 2, location
+            };
+        }
+    }
+    audioNodes[kAudioLeftOutputNodeId] = AudioNodeCheck{
+        "Left channel output", 4, "audio graph"
+    };
+    audioNodes[kAudioRightOutputNodeId] = AudioNodeCheck{
+        "Right channel output", 4, "audio graph"
+    };
+
+    for(std::size_t index = 0; index < project.engine.audioTools.size(); ++index){
+        const AudioToolData& tool = project.engine.audioTools[index];
+        const std::string location =
+            "audioTools[" + std::to_string(index) + "]";
+        if(tool.id > kFirstAudioEffectNodeId){
+            result.addError(
+                "engine.json",
+                location + ".id: processing node ids must be <= -3"
+            );
+        }else if(audioNodes.count(tool.id) != 0){
+            result.addError(
+                "engine.json",
+                location + ".id: duplicate audio node id " +
+                    std::to_string(tool.id)
+            );
+        }
+        if(tool.id <= kFirstAudioEffectNodeId){
+            audioNodes[tool.id] = AudioNodeCheck{
+                "audio effect " + tool.effect.type,
+                3,
+                location,
+                tool.effect.type == "copy"
+            };
+        }
+        if(tool.effect.type == "copy"){
+            if(!tool.effect.params.empty()){
+                result.addError(
+                    "engine.json",
+                    location + ": a Copy node takes no parameters"
+                );
+            }
+        }else{
+            for(const AudioPipelineDiagnostic& diagnostic :
+                validateAudioEffectConfig(tool.effect, location)){
+                const std::string message = "audio graph " + diagnostic.path +
+                    ": " + diagnostic.message;
+                if(diagnostic.severity == AudioDiagnosticSeverity::Error){
+                    result.addError(location, message);
+                }else{
+                    result.addWarning(location, message);
+                }
+            }
+        }
+        if(!tool.eqCurve.empty()){
+            if(tool.effect.type != "equalizer"){
+                result.addError(
+                    "engine.json",
+                    location + ".curve: only equalizer tools have an EQ curve"
+                );
+            }else{
+                if(tool.eqCurve.size() < 2){
+                    result.addError(
+                        "engine.json",
+                        location + ".curve: an EQ curve needs at least two points"
+                    );
+                }
+                double previousFrequency = 0.0;
+                for(std::size_t pointIndex = 0;
+                    pointIndex < tool.eqCurve.size();
+                    ++pointIndex){
+                    const AudioEqPointData& point = tool.eqCurve[pointIndex];
+                    const std::string pointPath = location + ".curve[" +
+                        std::to_string(pointIndex) + "]";
+                    if(!std::isfinite(point.frequency) ||
+                       point.frequency < 20.0 || point.frequency > 20000.0){
+                        result.addError(
+                            "engine.json",
+                            pointPath + ".frequency: must be in [20, 20000]"
+                        );
+                    }else if(point.frequency <= previousFrequency){
+                        result.addError(
+                            "engine.json",
+                            pointPath + ".frequency: points must be strictly "
+                            "increasing"
+                        );
+                    }else{
+                        previousFrequency = point.frequency;
+                    }
+                    if(!std::isfinite(point.gainDb) ||
+                       point.gainDb < -18.0 || point.gainDb > 18.0){
+                        result.addError(
+                            "engine.json",
+                            pointPath + ".gainDb: must be in [-18, 18]"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    std::unordered_map<int, std::vector<int>> audioOutgoing;
+    std::unordered_set<std::uint64_t> audioLinkKeys;
+    std::unordered_set<std::string> usedOutputPorts;
+    const auto nodeOutputs = [](const AudioNodeCheck& node){
+        std::vector<std::string> ports;
+        if(node.kind == 1 || node.kind == 2){
+            ports.push_back("out");
+        }else if(node.kind == 3){
+            if(node.copyNode){
+                ports.push_back("out1");
+                ports.push_back("out2");
+            }else{
+                ports.push_back("out");
+            }
+        }
+        return ports;
+    };
+    for(std::size_t index = 0; index < project.engine.audioLinks.size(); ++index){
+        const AudioLinkData& link = project.engine.audioLinks[index];
+        const std::string location =
+            "audioLinks[" + std::to_string(index) + "]";
+        const auto sourceIt = audioNodes.find(link.sourceNode);
+        const auto targetIt = audioNodes.find(link.targetNode);
+        if(sourceIt == audioNodes.end()){
+            result.addError(
+                "engine.json",
+                location + ".source: unknown audio node " +
+                    std::to_string(link.sourceNode)
+            );
+        }
+        if(targetIt == audioNodes.end()){
+            result.addError(
+                "engine.json",
+                location + ".target: unknown audio node " +
+                    std::to_string(link.targetNode)
+            );
+        }
+        if(sourceIt == audioNodes.end() || targetIt == audioNodes.end()){
+            continue;
+        }
+        if(sourceIt->second.kind == 4){
+            result.addError(
+                "engine.json",
+                location + ".source: an output channel has no audio output"
+            );
+        }
+        if(targetIt->second.kind == 0 || targetIt->second.kind == 1){
+            result.addError(
+                "engine.json",
+                location + ".target: audio players have no input; "
+                "connect only to processing nodes, recorders or outputs"
+            );
+        }
+        const std::vector<std::string> outputs = nodeOutputs(sourceIt->second);
+        const bool sourcePortValid =
+            std::find(outputs.begin(), outputs.end(), link.sourcePort) !=
+            outputs.end();
+        if(!sourcePortValid){
+            result.addError(
+                "engine.json",
+                location + ".sourcePort: node " +
+                    std::to_string(link.sourceNode) +
+                    " has no output port \"" + link.sourcePort + "\""
+            );
+        }
+        if(targetIt->second.kind == 2 || targetIt->second.kind == 3 ||
+           targetIt->second.kind == 4){
+            if(link.targetPort != "in"){
+                result.addError(
+                    "engine.json",
+                    location + ".targetPort: audio nodes only accept \"in\""
+                );
+            }
+        }
+        if(!usedOutputPorts.insert(
+               std::to_string(link.sourceNode) + ":" + link.sourcePort
+           ).second){
+            result.addError(
+                "engine.json",
+                location + ": output port is connected more than once; "
+                "insert a Copy node to branch a mono signal"
+            );
+        }
+        if(link.sourceNode == link.targetNode){
+            result.addError(
+                "engine.json",
+                location + ": an audio node cannot connect to itself"
+            );
+        }
+        std::uint64_t key = (
+            static_cast<std::uint64_t>(static_cast<std::uint32_t>(link.sourceNode)) << 32
+        ) | static_cast<std::uint32_t>(link.targetNode);
+        const std::uint64_t portHash =
+            std::hash<std::string>{}(link.sourcePort + "->" + link.targetPort);
+        key ^= portHash;
+        if(!audioLinkKeys.insert(key).second){
+            result.addError(
+                "engine.json",
+                location + ": duplicate audio link"
+            );
+        }
+        audioOutgoing[link.sourceNode].push_back(link.targetNode);
+    }
+
+    // Cycle detection.
+    std::unordered_set<int> visitingAudio;
+    std::unordered_set<int> visitedAudio;
+    bool audioCycleFound = false;
+    const auto visitAudio = [&](auto&& self, int nodeId) -> void {
+        if(audioCycleFound || visitedAudio.count(nodeId) != 0){
+            return;
+        }
+        if(!visitingAudio.insert(nodeId).second){
+            audioCycleFound = true;
+            result.addError(
+                "engine.json",
+                "audio graph contains a cycle"
+            );
+            return;
+        }
+        for(const int next : audioOutgoing[nodeId]){
+            if(visitingAudio.count(next) != 0){
+                audioCycleFound = true;
+                result.addError(
+                    "engine.json",
+                    "audio graph contains a cycle"
+                );
+                return;
+            }
+            self(self, next);
+        }
+        visitingAudio.erase(nodeId);
+        visitedAudio.insert(nodeId);
+    };
+    for(const auto& entry : audioOutgoing){
+        visitAudio(visitAudio, entry.first);
+        if(audioCycleFound){
+            break;
+        }
+    }
+
+    // While graph routing is active, sources without a path to an output are
+    // silent.
+    if(!audioCycleFound){
+        for(const auto& entry : audioNodes){
+            if(entry.second.kind != 1){
+                continue;
+            }
+            bool reachesOutput = false;
+            std::queue<int> pending;
+            std::unordered_set<int> seen;
+            pending.push(entry.first);
+            seen.insert(entry.first);
+            while(!pending.empty() && !reachesOutput){
+                const int current = pending.front();
+                pending.pop();
+                for(const int next : audioOutgoing[current]){
+                    if(!seen.insert(next).second){
+                        continue;
+                    }
+                    const auto nodeIt = audioNodes.find(next);
+                    if(nodeIt != audioNodes.end() && nodeIt->second.kind == 4){
+                        reachesOutput = true;
+                        break;
+                    }
+                    pending.push(next);
+                }
+            }
+            if(!reachesOutput){
+                result.addWarning(
+                    entry.second.location,
+                    "audio graph: \"" + entry.second.label +
+                    "\" is not connected to Left or Right and will be silent"
+                );
+            }
+        }
     }
 }
 

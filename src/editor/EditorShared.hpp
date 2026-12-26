@@ -112,6 +112,51 @@ inline std::string lowerAscii(std::string value){
     return value;
 }
 
+// Accepts an audio clip dragged from the file browser. Files under
+// Assets/Audio/ are stored relative to that directory, matching the audio
+// asset layout. Audio files placed elsewhere under Assets/ (including legacy
+// Assets/Audios/) are stored relative to Assets/; the runtime and validator
+// both resolve those project-relative paths as a fallback.
+inline bool acceptAudioClipDrop(std::string& relativeOut){
+    if(!ImGui::BeginDragDropTarget()){
+        return false;
+    }
+    bool accepted = false;
+    const ImGuiPayload* dragPayload = ImGui::GetDragDropPayload();
+    if(dragPayload != nullptr &&
+       dragPayload->IsDataType(kFilePathDragPayload) &&
+       dragPayload->DataSize ==
+           static_cast<int>(sizeof(FilePathDragPayload))){
+        const FilePathDragPayload* data =
+            static_cast<const FilePathDragPayload*>(dragPayload->Data);
+        const std::string path(data->relativePath);
+        std::string storedPath;
+        const std::string audioPrefix = "Assets/Audio/";
+        if(path.size() > audioPrefix.size() &&
+           path.compare(0, audioPrefix.size(), audioPrefix) == 0){
+            storedPath = path.substr(audioPrefix.size());
+        }else if(path.size() > 7 &&
+                 path.compare(0, 7, "Assets/") == 0){
+            const std::string extension = lowerAscii(
+                std::filesystem::u8path(path).extension().u8string()
+            );
+            if(extension == ".wav" || extension == ".ogg" ||
+               extension == ".mp3" || extension == ".flac" ||
+               extension == ".aif" || extension == ".aiff" ||
+               extension == ".m4a" || extension == ".opus"){
+                storedPath = path.substr(7);
+            }
+        }
+        if(!storedPath.empty() &&
+           ImGui::AcceptDragDropPayload(kFilePathDragPayload) != nullptr){
+            relativeOut = storedPath;
+            accepted = true;
+        }
+    }
+    ImGui::EndDragDropTarget();
+    return accepted;
+}
+
 inline std::string pathText(const std::filesystem::path& path){
     return path.generic_string();
 }

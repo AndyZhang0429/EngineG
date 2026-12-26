@@ -44,7 +44,6 @@
       }
     },
     "audio": {
-      "pipeline": "Audio/pipeline.json",
       "masterVolume": 0.85,
       "muted": false
     }
@@ -71,15 +70,14 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `pipeline` | string | `"Audio/pipeline.json"` | 相对 `Assets/` 的音频管线资产路径；禁止绝对路径与 `..`；文件缺失时运行期回退到内置默认管线 |
 | `masterVolume` | number [0,1] | `0.85` | 启动时的主输出音量；可被运行期的 `AudioControl::setMasterVolume()` 修改 |
 | `muted` | bool | `false` | 启动时是否静音；可被运行期的 `AudioControl::setMuted()` 修改 |
 
 职责边界：
 
-- `pipeline.json`（`Assets/Audio/pipeline.json`）描述混音图本身：总线/发送/效果、EFX 映射、声学质量、OpenAL 多普勒与音源限制；
-- `data.json.engine.audio` 只保存启动默认：管线资产位置、主输出音量、静音状态；
-- `pipeline.json` 不再保存输出总音量；`Master` 是隐式最终输出总线，输出总音量由项目属性的 `masterVolume` 初始化；
+- 全局音频设置（采样率、声部上限、声学质量与 OpenAL 多普勒）与音频节点图（`audioTools` / `audioLinks`）一起保存在 `Objects/engine.json` 的 `audioPipeline` 字段中，随项目保存；不再使用 `Assets/Audio/pipeline.json`；
+- `data.json.engine.audio` 只保存启动默认：主输出音量、静音状态；
+- 输出总音量由项目属性的 `masterVolume` 初始化，运行期通过 `AudioControl` 修改；
 - 声源自身的字段（`audioEmitter` / `audioSource2D` / `recorder` / `acoustic`）仍属于 `Objects/<id>.json`，不属于项目属性。
 
 `engine.graphics` 与 `engine.audio` 是开放分组：后续增加引擎级属性（如显示/质量选项或更多音频默认）时，直接放入对应分组；任何不属于引擎的编辑器本地设置都不写入 `data.json`。
@@ -116,7 +114,7 @@
 
 - `engine.properties()` 返回构造时的只读 `EngineProperties`；
 - 运行期可变的只有由显式 API 管理的状态：窗口大小/位置由窗口系统改变，音频输出由 `engine.audio().setMasterVolume()` / `setMuted()` 改变；这些运行态变化不会写回项目属性；
-- 编辑器内嵌的场景/游戏预览 `Engine` 使用编辑器自身的预览属性（嵌入编辑器窗口、Audio Preview 开关），不套用项目的默认窗口位置/大小；只有生成程序（构建后运行，或外部启动）使用项目的 `EngineProperties`；
+- 编辑器内嵌的 Scene/静态 Game 预览 `Engine` 使用编辑器自身的预览属性（嵌入编辑器窗口），不播放音频，不套用项目的默认窗口位置/大小；只有通过“开始”运行游戏测试或生成程序（构建后运行，或外部启动）时才使用项目的音频配置；
 - 脚本可通过 `engine().properties()` 读取项目属性，并通过 `engine().audio()` / `engine().graphics()` 访问两部分。
 
 ### 4. Engine 的组成：图像部分与音频部分
@@ -159,12 +157,12 @@ flowchart TB
 5. 运行期：逻辑线程调用 `engine.update(dt)`（行为、动画与音频快照）；渲染线程调用 `engine.render()`（转发到图像部分）；音频部分由 OpenAL Soft 混音线程和引擎音频服务线程独立运行。
 6. 析构：先触发行为的 `onDestroy`/`detach`，再停止并销毁**音频部分**（音频服务线程、声学 worker、OpenAL 上下文），最后销毁**图像部分**（Vulkan/GLFW/窗口）。`EngineState` 必须比 `Engine` 活得久（在生成的 `main.cpp` 中先声明 `EngineState`）。
 
-编辑器预览的 `Engine` 由 `EditorApp` 持有，仍使用同样的两部件结构，但属性来自编辑器自身（预览窗口嵌入主窗口，音频默认静音并受 Audio Preview 控制）。只有生成程序的 `Engine` 才使用 `Generated/EngineProperties.hpp` 中的项目属性。
+编辑器预览的 `Engine` 由 `EditorApp` 持有，仍使用同样的两部件结构，但属性来自编辑器自身（预览窗口嵌入主窗口，Scene 预览静音；运行游戏测试时才会启用音频）。只有生成程序或游戏测试才使用项目的音频配置。
 
 ### 5. 编辑器与校验影响
 
-- **新建项目对话框**：新增 `Window default X`、`Window default Y`（可选，留空表示居中）和 `Resizable`；窗口默认标题、窗口默认宽度与窗口默认高度沿用现有字段；音频默认使用 `Audio/pipeline.json`、`masterVolume=0.85`、`muted=false`。
-- **“项目”面板与项目属性编辑**：显示并可编辑 `data.json.engine.graphics.window` 的全部字段与 `engine.audio`（pipeline 路径、masterVolume、muted）；提交走 `SetProjectCommand`，保存时写 v2。
+- **新建项目对话框**：新增 `Window default X`、`Window default Y`（可选，留空表示居中）和 `Resizable`；窗口默认标题、窗口默认宽度与窗口默认高度沿用现有字段；音频的全局管线使用 `engine.json` 中的 `audioPipeline` 默认值、`masterVolume=0.85`、`muted=false`。
+- **“项目”面板与项目属性编辑**：显示并可编辑 `data.json.engine.graphics.window` 的全部字段与 `engine.audio`（masterVolume、muted）；提交走 `SetProjectCommand`，保存时写 v2。
 - **校验**：
   - `window.width/height > 0`，`x`/`y` 为 null 或整数，`title` 为字符串，`resizable` 为布尔；
   - `audio.pipeline` 必须是不逃出 `Assets/` 的相对路径；若文件存在，按音频设计校验管线到 OpenAL EFX 的映射；缺失时给出警告（运行期回退到内置管线）；
@@ -176,7 +174,7 @@ flowchart TB
 ### 6. 待确认
 
 1. `x`/`y` 为 `null` 时是否一律在主显示器居中，还是在多显示器环境下采用平台默认位置？
-2. 编辑器内的游戏预览是否需要应用项目的 `engine.audio`（管线/音量）默认，还是统一由 Audio Preview 控制？
+2. 编辑器内的游戏测试如何应用项目的 `engine.audio` 启动音量与静音默认？
 3. `data.json` v1 写回 v2 的时机：仅在用户保存时升级，还是打开旧项目时立即迁移？（倾向：打开时在内存中规范化，首次保存写 v2。）
 
 ## 事项

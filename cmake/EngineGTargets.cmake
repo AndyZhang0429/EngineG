@@ -35,6 +35,8 @@ function(engineg_add_engine)
         "${PROJECT_SOURCE_DIR}/src/engine/Engine.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/animation/AnimationRuntime.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioAcoustics.cpp"
+    "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioGraph.cpp"
+    "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioGraphMixer.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioPipeline.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioSystem.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/BasicObject.cpp"

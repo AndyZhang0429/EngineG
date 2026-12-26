@@ -166,7 +166,9 @@ EditorApp::EditorApp(const std::filesystem::path& initialProject)
           editorWindowTitle().c_str()
     ){
     Strings::initialize();
-    engine_.audio().setMuted(!audioPreview_);
+    // The editor window renders previews only; audio is unmuted while a game
+    // test is running and muted again when it stops.
+    engine_.audio().setMuted(true);
     loadEditorState();
     prepareNewProjectForm();
     openProjectPath_[0] = '\0';
@@ -804,15 +806,6 @@ void EditorApp::drawMenuBar(){
            )){
             focusAudioPending_ = true;
         }
-        ImGui::Separator();
-        if(ImGui::MenuItem(
-               Strings::getString("engineg.menu.audio_preview").c_str(),
-               nullptr,
-               audioPreview_
-           )){
-            audioPreview_ = !audioPreview_;
-            engine_.audio().setMuted(!audioPreview_);
-        }
         ImGui::EndMenu();
     }
 
@@ -1003,10 +996,6 @@ void EditorApp::drawDockSpaceAndPanels(){
             project
         );
         ImGui::DockBuilderDockWindow(
-            uiTitle("engineg.panel.audio.title").c_str(),
-            project
-        );
-        ImGui::DockBuilderDockWindow(
             uiTitle("engineg.panel.game.title").c_str(),
             remaining
         );
@@ -1022,6 +1011,10 @@ void EditorApp::drawDockSpaceAndPanels(){
             uiTitle("engineg.panel.pipeline.title").c_str(),
             remaining
         );
+        ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.audio.title").c_str(),
+            remaining
+        );
         ImGui::DockBuilderFinish(dockspaceId);
         focusScenePending_ = true;
         layoutPending_ = false;
@@ -1032,7 +1025,6 @@ void EditorApp::drawDockSpaceAndPanels(){
     drawFileBrowserPanel();
     drawInspectorPanel();
     drawProjectPanel();
-    drawAudioPanel();
     drawScenePanel();
     drawGamePanel();
     layout2DPanel_.draw(
@@ -1049,6 +1041,7 @@ void EditorApp::drawDockSpaceAndPanels(){
             markStructureModified();
         }
     );
+    drawAudioPanel();
     if(focusScenePending_){
         ImGui::SetWindowFocus(uiTitle("engineg.panel.scene.title").c_str());
         focusScenePending_ = false;
@@ -1184,13 +1177,6 @@ void EditorApp::prepareNewProjectForm(){
     if(projectWindowTitle_[0] == '\0'){
         std::snprintf(projectWindowTitle_, sizeof(projectWindowTitle_), "Demo");
     }
-    if(projectAudioPipeline_[0] == '\0'){
-        std::snprintf(
-            projectAudioPipeline_,
-            sizeof(projectAudioPipeline_),
-            "Audio/pipeline.json"
-        );
-    }
     if(projectParent_[0] == '\0'){
         std::error_code error;
         const std::filesystem::path current = std::filesystem::current_path(error);
@@ -1260,7 +1246,6 @@ void EditorApp::createProjectFromForm(){
     }
     options.data.engine.graphics.window.x = xValue;
     options.data.engine.graphics.window.y = yValue;
-    options.data.engine.audio.pipeline = trimCopy(projectAudioPipeline_);
     options.data.engine.audio.masterVolume =
         static_cast<double>(projectAudioMasterVolume_);
     options.data.engine.audio.muted = projectAudioMuted_;
@@ -1321,6 +1306,7 @@ void EditorApp::onProjectLoaded(){
     objectContextPending_ = false;
     layout2DPanel_.reset();
     pipelinePanel_.reset();
+    audioGraphPanel_.reset();
     layoutPending_ = true;
     modified_ = false;
     validationDirty_ = false;

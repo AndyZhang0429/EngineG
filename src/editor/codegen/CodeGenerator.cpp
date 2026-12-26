@@ -424,7 +424,6 @@ std::string generateClassSource(
             << (emitter.loop ? "true" : "false") << ";\n";
         out << "    AudioEmitterProp::volume = " << floatLiteral(emitter.volume) << ";\n";
         out << "    AudioEmitterProp::pitch = " << floatLiteral(emitter.pitch) << ";\n";
-        out << "    AudioEmitterProp::bus = " << cppString(emitter.bus) << ";\n";
         out << "    AudioEmitterProp::attenuationModel = "
             << attenuationModelEnumerator(emitter.attenuationModel) << ";\n";
         out << "    AudioEmitterProp::minDistance = "
@@ -458,7 +457,6 @@ std::string generateClassSource(
         out << "    AudioSource2DProp::volume = " << floatLiteral(source.volume) << ";\n";
         out << "    AudioSource2DProp::pitch = " << floatLiteral(source.pitch) << ";\n";
         out << "    AudioSource2DProp::pan = " << floatLiteral(source.pan) << ";\n";
-        out << "    AudioSource2DProp::bus = " << cppString(source.bus) << ";\n";
     }
 
     if(object.props.acoustic.has_value()){
@@ -528,7 +526,8 @@ std::string generateEngineStateHeader(
     out << "#include <engine/objects/BasicObject.hpp>\n";
     out << "#include <engine/objects/BasicObject2D.hpp>\n";
     out << "#include <engine/objects/GraphicPipe.hpp>\n";
-    out << "#include <engine/PipelineMappingGraph.hpp>\n\n";
+    out << "#include <engine/PipelineMappingGraph.hpp>\n";
+    out << "#include <engine/audio/AudioGraph.hpp>\n\n";
     for(const ObjectData* object : ordered){
         out << "#include " << cppString("Classes/" + object->className + ".hpp") << "\n";
     }
@@ -541,6 +540,8 @@ std::string generateEngineStateHeader(
     out << "    BasicObject2D* root2D(){ return &"
         << memberNames.at(ordered2D.front()->id) << "; }\n\n";
     out << "    PipelineMappingGraph pipelineMappingGraph();\n\n";
+    out << "    AudioGraph audioGraph();\n\n";
+    out << "    AudioPipeline audioPipeline();\n\n";
     out << "private:\n";
     for(const ObjectData* object : ordered){
         out << "    " << object->className << " "
@@ -562,6 +563,7 @@ std::string generateEngineStateSource(
     std::ostringstream out;
     out << fileHeader(nullptr);
     out << "#include \"EngineState.hpp\"\n\n";
+    out << "#include <unordered_map>\n\n";
     out << "EngineState::EngineState(){\n";
 
     for(const ObjectData* object : ordered){
@@ -680,6 +682,130 @@ std::string generateEngineStateSource(
     out << "};\n";
     out << "    return graph;\n";
     out << "}\n";
+
+    const AudioPipeline& audioPipeline = project.engine.audioPipeline;
+    out << "\nAudioPipeline EngineState::audioPipeline(){\n";
+    out << "    AudioPipeline pipeline;\n";
+    out << "    pipeline.sampleRate = "
+        << static_cast<long long>(audioPipeline.sampleRate) << ";\n";
+    out << "    pipeline.maxVoices = "
+        << static_cast<long long>(audioPipeline.maxVoices) << ";\n";
+    out << "    pipeline.acoustics.quality = "
+        << cppString(audioPipeline.acoustics.quality) << ";\n";
+    out << "    pipeline.acoustics.maxDistance = "
+        << num(audioPipeline.acoustics.maxDistance) << ";\n";
+    out << "    pipeline.acoustics.hrtf = "
+        << (audioPipeline.acoustics.hrtf ? "true" : "false") << ";\n";
+    out << "    pipeline.doppler.enabled = "
+        << (audioPipeline.doppler.enabled ? "true" : "false") << ";\n";
+    out << "    pipeline.doppler.speedOfSound = "
+        << num(audioPipeline.doppler.speedOfSound) << ";\n";
+    out << "    pipeline.doppler.metersPerUnit = "
+        << num(audioPipeline.doppler.metersPerUnit) << ";\n";
+    out << "    pipeline.doppler.maxShift = "
+        << num(audioPipeline.doppler.maxShift) << ";\n";
+    out << "    return pipeline;\n";
+    out << "}\n";
+
+    // Audio graph mirrors the image pipeline mapping graph: object component
+    // nodes own component pointers, tool nodes carry AudioEffectConfig values,
+    // and the two fixed channel outputs are always present.
+    out << "\nAudioGraph EngineState::audioGraph(){\n";
+    out << "    AudioGraph graph;\n";
+    out << "    std::unordered_map<int, int> nodeIndexById;\n";
+    out << "    const auto addSourceNode = [&](int nodeId, AudioGraphNodeKind kind, const void* owner){\n";
+    out << "        AudioGraphNode node;\n";
+    out << "        node.kind = kind;\n";
+    out << "        node.owner = owner;\n";
+    out << "        nodeIndexById[nodeId] = static_cast<int>(graph.nodes.size());\n";
+    out << "        graph.nodes.push_back(node);\n";
+    out << "    };\n";
+    for(const auto& entry : project.objects){
+        const ObjectData& object = entry.second;
+        const auto memberIt = memberNames.find(object.id);
+        if(memberIt == memberNames.end()){
+            continue;
+        }
+        if(object.props.audioSource2D.has_value()){
+            out << "    addSourceNode("
+                << audioComponentNodeId(
+                    object.id, AudioComponentKind::Source2D
+                )
+                << ", AudioGraphNodeKind::Source2D, "
+                << "static_cast<const void*>(static_cast<const AudioSource2DProp*>(&"
+                << memberIt->second << ")));\n";
+        }
+        if(object.props.recorder.has_value()){
+            out << "    addSourceNode("
+                << audioComponentNodeId(
+                    object.id, AudioComponentKind::Recorder
+                )
+                << ", AudioGraphNodeKind::Recorder, "
+                << "static_cast<const void*>(static_cast<const RecorderProp*>(&"
+                << memberIt->second << ")));\n";
+        }
+    }
+    for(const AudioToolData& tool : project.engine.audioTools){
+        out << "    {\n";
+        out << "        AudioGraphNode node;\n";
+        out << "        node.kind = AudioGraphNodeKind::Effect;\n";
+        if(tool.effect.type == "equalizer" && tool.eqCurve.size() == 1){
+            // A single-point EQ curve controls the whole line up/down; realize
+            // it as a broadband graph gain instead of four fixed EFX bands.
+            out << "        node.effect.type = \"gain\";\n";
+            const double gain = std::clamp(
+                std::pow(10.0, tool.eqCurve.front().gainDb / 20.0),
+                0.126,
+                7.943
+            );
+            out << "        node.effect.params[\"gain\"] = "
+                << num(gain) << ";\n";
+        }else{
+            out << "        node.effect.type = " << cppString(tool.effect.type) << ";\n";
+            for(const auto& parameter : tool.effect.params){
+                out << "        node.effect.params[" << cppString(parameter.first)
+                    << "] = " << num(parameter.second) << ";\n";
+            }
+            if(tool.effect.type == "equalizer"){
+                for(const AudioEqPointData& point : tool.eqCurve){
+                    out << "        node.effect.curve.push_back(AudioEqPoint{"
+                        << num(point.frequency) << ", "
+                        << num(point.gainDb) << "});\n";
+                }
+            }
+        }
+        out << "        nodeIndexById[" << tool.id
+            << "] = static_cast<int>(graph.nodes.size());\n";
+        out << "        graph.nodes.push_back(node);\n";
+        out << "    }\n";
+    }
+    out << "    {\n";
+    out << "        AudioGraphNode node;\n";
+    out << "        node.kind = AudioGraphNodeKind::Output;\n";
+    out << "        node.outputChannel = 1;\n";
+    out << "        nodeIndexById[kAudioLeftOutputNodeId] = static_cast<int>(graph.nodes.size());\n";
+    out << "        graph.nodes.push_back(node);\n";
+    out << "    }\n";
+    out << "    {\n";
+    out << "        AudioGraphNode node;\n";
+    out << "        node.kind = AudioGraphNodeKind::Output;\n";
+    out << "        node.outputChannel = 2;\n";
+    out << "        nodeIndexById[kAudioRightOutputNodeId] = static_cast<int>(graph.nodes.size());\n";
+    out << "        graph.nodes.push_back(node);\n";
+    out << "    }\n";
+    for(const AudioLinkData& link : project.engine.audioLinks){
+        out << "    {\n";
+        out << "        const auto from = nodeIndexById.find(" << link.sourceNode << ");\n";
+        out << "        const auto to = nodeIndexById.find(" << link.targetNode << ");\n";
+        out << "        if(from != nodeIndexById.end() && to != nodeIndexById.end()){\n";
+        out << "            graph.links.push_back(AudioGraphLink{from->second, to->second, "
+            << cppString(link.sourcePort) << ", " << cppString(link.targetPort)
+            << "});\n";
+        out << "        }\n";
+        out << "    }\n";
+    }
+    out << "    return graph;\n";
+    out << "}\n";
     return out.str();
 }
 
@@ -706,8 +832,6 @@ std::string generateEnginePropertiesHeader(const Project& project){
     out << "    properties.graphics.window.title = " << cppString(title) << ";\n";
     out << "    properties.graphics.window.resizable = "
         << (window.resizable ? "true" : "false") << ";\n";
-    out << "    properties.audio.pipeline = "
-        << cppString(project.data.engine.audio.pipeline) << ";\n";
     out << "    properties.audio.masterVolume = "
         << floatLiteral(static_cast<float>(project.data.engine.audio.masterVolume)) << ";\n";
     out << "    properties.audio.muted = "
@@ -808,6 +932,8 @@ std::string generateMainSource(const Project& project){
     out << "            projectEngineProperties()\n";
     out << "        );\n\n";
     out << "        engine.setPipelineMappingGraph(state.pipelineMappingGraph());\n\n";
+    out << "        engine.setAudioGraph(state.audioGraph());\n\n";
+    out << "        engine.setAudioPipeline(state.audioPipeline());\n\n";
     out << "        std::thread renderThread(renderFrameLoop, std::ref(engine));\n\n";
     out << "        std::exception_ptr logicError;\n";
     out << "        try{\n";

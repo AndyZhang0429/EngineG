@@ -2,6 +2,7 @@
 #define ENGINE_HPP
 
 #include "PipelineMappingGraph.hpp"
+#include "audio/AudioGraph.hpp"
 #include "EngineProperties.hpp"
 
 #include <vulkan/vulkan.h>
@@ -177,6 +178,13 @@ class Engine {
         // creates cameras. Image links map camera outputs to canvas inputs with
         // dynamic canvas sizes (stretched to the target rectangle).
         void setPipelineMappingGraph(const PipelineMappingGraph& graph);
+        // Generated audio graph for this scene (mirrors setPipelineMappingGraph).
+        // When it contains no links, the authored pipeline buses are used.
+        void setAudioGraph(const AudioGraph& graph);
+        // Authored global audio settings: sample rate, voice limit, acoustics
+        // and Doppler. Generated projects and the editor preview supply this
+        // alongside the audio graph; changes restart audio with the new values.
+        void setAudioPipeline(const AudioPipeline& pipeline);
         // Root used to resolve ImageSource nodes from Assets/Images when the
         // editor runs a generated project in-process.
         void setImageAssetRoot(const std::string& root);

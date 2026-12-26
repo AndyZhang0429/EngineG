@@ -326,6 +326,7 @@ void EditorApp::syncPreview(){
             engine_.reloadSceneAssets();
         }
         engine_.setPipelineMappingGraph(PipelineMappingGraph{});
+        engine_.setAudioGraph(AudioGraph{});
         return;
     }
 
@@ -375,6 +376,7 @@ void EditorApp::syncPreview(){
 
     if(!sceneVisible && !gameVisible){
         engine_.setPipelineMappingGraph(PipelineMappingGraph{});
+        engine_.setAudioGraph(AudioGraph{});
         return;
     }
 
@@ -439,6 +441,7 @@ void EditorApp::syncPreview(){
         : (gameVisible ? gameReady : sceneReady);
     if(!ready){
         engine_.setPipelineMappingGraph(PipelineMappingGraph{});
+        engine_.setAudioGraph(AudioGraph{});
         return;
     }
 

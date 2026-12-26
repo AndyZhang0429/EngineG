@@ -1,6 +1,7 @@
 #include <editor/codegen/CodeGenerator.hpp>
 #include <editor/build/GamePackager.hpp>
 #include <editor/pipeline/PipelineModel.hpp>
+#include <editor/panels/AudioPipelineUi.hpp>
 #include <editor/project/ProjectData.hpp>
 #include <editor/project/ProjectJson.hpp>
 #include <editor/project/ProjectSession.hpp>
@@ -1279,7 +1280,6 @@ void testAudioProjectData(){
         CHECK(!legacy.engine.graphics.window.x.has_value());
         CHECK(!legacy.engine.graphics.window.y.has_value());
         CHECK(legacy.engine.graphics.window.resizable);
-        CHECK(legacy.engine.audio.pipeline == "Audio/pipeline.json");
         CHECK(std::fabs(legacy.engine.audio.masterVolume - 0.85) < 1.0e-9);
         CHECK(!legacy.engine.audio.muted);
         CHECK(legacy.window.title == "Legacy Window");
@@ -1296,7 +1296,6 @@ void testAudioProjectData(){
         data.engine.graphics.window.height = 768;
         data.engine.graphics.window.title = "V2 Title";
         data.engine.graphics.window.resizable = false;
-        data.engine.audio.pipeline = "Audio/custom.json";
         data.engine.audio.masterVolume = 0.5;
         data.engine.audio.muted = true;
 
@@ -1320,7 +1319,6 @@ void testAudioProjectData(){
         CHECK(parsed.engine.graphics.window.height == 768);
         CHECK(parsed.engine.graphics.window.title == "V2 Title");
         CHECK(!parsed.engine.graphics.window.resizable);
-        CHECK(parsed.engine.audio.pipeline == "Audio/custom.json");
         CHECK(std::fabs(parsed.engine.audio.masterVolume - 0.5) < 1.0e-9);
         CHECK(parsed.engine.audio.muted);
     }
@@ -1361,15 +1359,16 @@ void testAudioProjectData(){
         CHECK_ISSUE(issues, Severity::Error, "engine.audio.bogus: unknown field");
     }
 
-    // New project template contains audio folders and the default pipeline.
+    // New project template contains audio folders, but no pipeline.json asset:
+    // global audio settings live in Objects/engine.json.
     const fs::path root = makeTempRoot("audio");
     ProjectSession session;
     std::string error;
     CHECK(session.create(root, makeOptions(), error));
-    CHECK(fs::is_regular_file(root / "Assets" / "Audio" / "pipeline.json"));
+    CHECK(!fs::exists(root / "Assets" / "Audio" / "pipeline.json"));
     CHECK(fs::is_directory(root / "Assets" / "Audio" / "Clips"));
     CHECK(session.project().data.version == 2);
-    CHECK(session.project().data.engine.audio.pipeline == "Audio/pipeline.json");
+    CHECK(session.project().engine.audioPipeline.maxVoices == 64);
     CHECK(std::fabs(session.project().data.engine.audio.masterVolume - 0.85) < 1.0e-9);
 
     writeText(root / "Assets" / "Audio" / "Clips" / "test.wav", "RIFF");
@@ -1383,7 +1382,6 @@ void testAudioProjectData(){
     emitterData.props.audioEmitter->loop = false;
     emitterData.props.audioEmitter->volume = 0.75f;
     emitterData.props.audioEmitter->pitch = 1.25f;
-    emitterData.props.audioEmitter->bus = "SFX";
     emitterData.props.audioEmitter->attenuationModel = "linear";
     emitterData.props.audioEmitter->minDistance = 2.0f;
     emitterData.props.audioEmitter->maxDistance = 40.0f;
@@ -1411,7 +1409,6 @@ void testAudioProjectData(){
     sourceData.props.audioSource2D->autoplay = false;
     sourceData.props.audioSource2D->loop = false;
     sourceData.props.audioSource2D->pan = 0.5f;
-    sourceData.props.audioSource2D->bus = "UI";
     ObjectData& source = addChild(
         session.project(), std::move(sourceData), 2);
     const int sourceId = source.id;
@@ -1436,7 +1433,6 @@ void testAudioProjectData(){
             CHECK(!loaded.loop);
             CHECK(std::fabs(loaded.volume - 0.75f) < 1.0e-6f);
             CHECK(std::fabs(loaded.pitch - 1.25f) < 1.0e-6f);
-            CHECK(loaded.bus == "SFX");
             CHECK(loaded.attenuationModel == "linear");
             CHECK(std::fabs(loaded.minDistance - 2.0f) < 1.0e-6f);
             CHECK(std::fabs(loaded.maxDistance - 40.0f) < 1.0e-6f);
@@ -1462,12 +1458,84 @@ void testAudioProjectData(){
         CHECK(!loaded.autoplay);
         CHECK(!loaded.loop);
         CHECK(std::fabs(loaded.pan - 0.5f) < 1.0e-6f);
-        CHECK(loaded.bus == "UI");
     }
 
     const ValidationResult valid = validateProject(reopened.project(), root);
     CHECK(!hasIssue(valid, Severity::Error, "audio"));
-    CHECK(!hasIssue(valid, Severity::Warning, "audio"));
+    // The 2D source has no graph route yet, so it is reported as silent.
+    CHECK_ISSUE(valid, Severity::Warning, "not connected to Left or Right");
+
+    // The project audio graph mirrors the image pipeline flow: tools and
+    // links live in engine.json and source/recorder nodes are derived from
+    // audio components.
+    {
+        AudioToolData echo;
+        echo.id = kFirstAudioEffectNodeId;
+        echo.effect.type = "echo";
+        echo.effect.params["delay"] = 0.05;
+        echo.effect.params["feedback"] = 0.4;
+        reopened.project().engine.audioTools.push_back(echo);
+        AudioToolData copy;
+        copy.id = kFirstAudioEffectNodeId - 1;
+        copy.effect.type = "copy";
+        reopened.project().engine.audioTools.push_back(copy);
+        const int sourceNode = audioComponentNodeId(
+            sourceId, AudioComponentKind::Source2D
+        );
+        reopened.project().engine.audioLinks.push_back(
+            AudioLinkData{sourceNode, copy.id, "out", "in"}
+        );
+        reopened.project().engine.audioLinks.push_back(
+            AudioLinkData{copy.id, echo.id, "out1", "in"}
+        );
+        reopened.project().engine.audioLinks.push_back(
+            AudioLinkData{copy.id, kAudioLeftOutputNodeId, "out2", "in"}
+        );
+        reopened.project().engine.audioLinks.push_back(
+            AudioLinkData{echo.id, kAudioRightOutputNodeId, "out", "in"}
+        );
+        reopened.project().engine.audioPipeline.maxVoices = 24;
+        reopened.project().engine.audioPipeline.acoustics.quality = "low";
+        CHECK(reopened.save(error));
+
+        const std::string engineText = readText(
+            root / "Objects" / "engine.json"
+        );
+        CHECK(engineText.find("\"audioTools\"") != std::string::npos);
+        CHECK(engineText.find("\"audioLinks\"") != std::string::npos);
+        CHECK(engineText.find("\"audioPipeline\"") != std::string::npos);
+        EngineStateData parsedEngine;
+        ValidationResult engineIssues;
+        CHECK(parseEngineState(
+            engineText,
+            parsedEngine,
+            engineIssues,
+            "Objects/engine.json"
+        ));
+        CHECK(parsedEngine.audioTools.size() == 2);
+        if(!parsedEngine.audioTools.empty()){
+            CHECK(parsedEngine.audioTools[0].id == kFirstAudioEffectNodeId);
+            CHECK(parsedEngine.audioTools[0].effect.type == "echo");
+            const auto delayIt =
+                parsedEngine.audioTools[0].effect.params.find("delay");
+            CHECK(delayIt != parsedEngine.audioTools[0].effect.params.end());
+            if(delayIt != parsedEngine.audioTools[0].effect.params.end()){
+                CHECK(std::fabs(delayIt->second - 0.05) < 1.0e-9);
+            }
+        }
+        CHECK(parsedEngine.audioLinks.size() == 4);
+        CHECK(parsedEngine.audioPipeline.maxVoices == 24);
+        CHECK(parsedEngine.audioPipeline.acoustics.quality == "low");
+        if(parsedEngine.audioLinks.size() == 4){
+            CHECK(parsedEngine.audioLinks[1].sourcePort == "out1");
+            CHECK(parsedEngine.audioLinks[2].sourcePort == "out2");
+        }
+
+        const ValidationResult graphValid = validateProject(
+            reopened.project(), root
+        );
+        CHECK(!hasIssue(graphValid, Severity::Error, "audio"));
+    }
 
     // Code generation: EngineProperties header, runtime setup and audio props.
     error.clear();
@@ -1485,17 +1553,40 @@ void testAudioProjectData(){
           std::string::npos);
     CHECK(propertiesHeader.find("properties.graphics.window.height = 900;") !=
           std::string::npos);
-    CHECK(propertiesHeader.find("properties.audio.pipeline = \"Audio/pipeline.json\";") !=
-          std::string::npos);
     CHECK(propertiesHeader.find("properties.audio.masterVolume = 0.85f;") !=
           std::string::npos);
     CHECK(propertiesHeader.find("properties.audio.muted = false;") !=
           std::string::npos);
+    const std::string engineHeader = readText(
+        root / "Generated" / "EngineState.hpp"
+    );
+    CHECK(engineHeader.find("AudioGraph audioGraph()") != std::string::npos);
+    CHECK(engineHeader.find("AudioPipeline audioPipeline()") !=
+          std::string::npos);
+    const std::string engineSource = readText(
+        root / "Generated" / "EngineState.cpp"
+    );
+    CHECK(engineSource.find("EngineState::audioGraph()") != std::string::npos);
+    CHECK(engineSource.find("EngineState::audioPipeline()") !=
+          std::string::npos);
+    CHECK(engineSource.find("pipeline.maxVoices = 24;") !=
+          std::string::npos);
+    CHECK(engineSource.find("AudioGraphNodeKind::Output") != std::string::npos);
+    CHECK(engineSource.find("node.effect.type = \"echo\"") != std::string::npos);
+    CHECK(engineSource.find("node.effect.type = \"copy\"") != std::string::npos);
+    CHECK(engineSource.find("\"out1\"") != std::string::npos);
+    CHECK(engineSource.find("\"out2\"") != std::string::npos);
+    // 3D emitters stay on their spatial path and are not audio graph nodes.
+    CHECK(engineSource.find("AudioGraphNodeKind::Emitter") == std::string::npos);
     const std::string mainSource = readText(root / "Generated" / "main.cpp");
     CHECK(mainSource.find("#include \"EngineProperties.hpp\"") != std::string::npos);
     CHECK(mainSource.find("engineg::setAssetRoot(projectRoot / \"Assets\");") !=
           std::string::npos);
     CHECK(mainSource.find("projectEngineProperties()") != std::string::npos);
+    CHECK(mainSource.find("engine.setAudioGraph(state.audioGraph());") !=
+          std::string::npos);
+    CHECK(mainSource.find("engine.setAudioPipeline(state.audioPipeline());") !=
+          std::string::npos);
 
     const std::string emitterHeader =
         readText(root / "Generated" / "Classes" / "AudioEmitter.hpp");
@@ -1523,20 +1614,38 @@ void testAudioProjectData(){
         readText(root / "Generated" / ".manifest.json");
     CHECK(manifest.find("EngineProperties.hpp") != std::string::npos);
 
-    // Audio validation: bad acoustic material, unknown bus, world mismatch
-    // and pipeline cycles are reported.
+    // One output port can connect only once; branching needs a Copy node.
+    {
+        const int sourceNode = audioComponentNodeId(
+            sourceId, AudioComponentKind::Source2D
+        );
+        reopened.project().engine.audioLinks.push_back(
+            AudioLinkData{
+                sourceNode, kAudioLeftOutputNodeId, "out", "in"
+            }
+        );
+        const ValidationResult fanout = validateProject(
+            reopened.project(), root
+        );
+        CHECK_ISSUE(
+            fanout,
+            Severity::Error,
+            "output port is connected more than once"
+        );
+        reopened.project().engine.audioLinks.pop_back();
+    }
+
+    // Audio validation: bad acoustic material and world mismatch are reported.
     ObjectData* mutableEmitter = reopened.project().findObject(emitterId);
     ObjectData* mutableSource = reopened.project().findObject(sourceId);
     CHECK(mutableEmitter != nullptr);
     CHECK(mutableSource != nullptr);
     if(mutableEmitter != nullptr && mutableSource != nullptr){
-        mutableEmitter->props.audioEmitter->bus = "MissingBus";
         mutableEmitter->props.acoustic->absorption = {0.8, 0.15, 0.15};
         mutableEmitter->props.acoustic->transmission = {0.5, 0.0, 0.0};
         mutableSource->props.audioEmitter = AudioEmitterPropData{};
         const ValidationResult invalid =
             validateProject(reopened.project(), root);
-        CHECK_ISSUE(invalid, Severity::Error, "unknown audio bus");
         CHECK_ISSUE(invalid, Severity::Error,
                     "acoustic.absorption + acoustic.transmission");
         CHECK_ISSUE(invalid, Severity::Error,
@@ -1544,27 +1653,96 @@ void testAudioProjectData(){
         mutableSource->props.audioEmitter.reset();
     }
 
-    writeText(
-        root / "Assets" / "Audio" / "pipeline.json",
-        R"({
-  "format": "engineg.audiopipeline",
-  "version": 1,
-  "buses": [
-    { "name": "A", "parent": "B" },
-    { "name": "B", "parent": "A" }
-  ]
-})"
+    // Global audio settings live in engine.json and are validated there.
+    const int previousMaxVoices =
+        reopened.project().engine.audioPipeline.maxVoices;
+    reopened.project().engine.audioPipeline.maxVoices = 0;
+    const ValidationResult invalidPipeline = validateProject(
+        reopened.project(), root
     );
-    const ValidationResult cyclic = validateProject(reopened.project(), root);
-    CHECK_ISSUE(cyclic, Severity::Error, "cycle");
+    CHECK_ISSUE(
+        invalidPipeline,
+        Severity::Error,
+        "audioPipeline.maxVoices: must be between 1 and 1024"
+    );
+    reopened.project().engine.audioPipeline.maxVoices = previousMaxVoices;
 
-    // Missing pipeline file is only a warning.
     std::error_code removeError;
-    fs::remove(root / "Assets" / "Audio" / "pipeline.json", removeError);
-    const ValidationResult missing = validateProject(reopened.project(), root);
-    CHECK_ISSUE(missing, Severity::Warning, "pipeline file is missing");
-
     fs::remove_all(root, removeError);
+}
+
+void testAudioEqCurveData(){
+    AudioEffectConfig equalizer;
+    equalizer.type = "equalizer";
+    equalizer.params = defaultEffectParams("equalizer");
+    CHECK(equalizer.params.count("lowCutoff") != 0);
+    CHECK(equalizer.params.count("mid1Center") != 0);
+    CHECK(equalizer.params.count("mid2Width") != 0);
+    CHECK(equalizer.params.count("highCutoff") != 0);
+    CHECK(validateAudioEffectConfig(equalizer, "equalizer").empty());
+    CHECK(std::fabs(audioEqGainDb(equalizer, 1000.0)) < 1.0e-9);
+
+    equalizer.params["mid1Gain"] = 4.0;
+    CHECK(audioEqGainDb(equalizer, 500.0) > 6.0);
+    CHECK(audioEqGainDb(equalizer, 1000.0) < audioEqGainDb(equalizer, 500.0));
+
+    AudioToolData singlePoint;
+    singlePoint.effect.type = "equalizer";
+    singlePoint.effect.params = defaultEffectParams("equalizer");
+    singlePoint.eqCurve = {AudioEqPointData{1000.0, -6.0}};
+    CHECK(std::fabs(audioEqCurveGainDb(singlePoint.eqCurve, 100.0) + 6.0) <
+          1.0e-9);
+    CHECK(std::fabs(audioEqCurveGainDb(singlePoint.eqCurve, 10000.0) + 6.0) <
+          1.0e-9);
+    audioEqCurveApply(singlePoint);
+    CHECK(std::fabs(singlePoint.effect.params["lowGain"] - 1.0) < 1.0e-9);
+    CHECK(std::fabs(singlePoint.effect.params["mid1Gain"] - 1.0) < 1.0e-9);
+    CHECK(std::fabs(singlePoint.effect.params["mid2Gain"] - 1.0) < 1.0e-9);
+    CHECK(std::fabs(singlePoint.effect.params["highGain"] - 1.0) < 1.0e-9);
+
+    AudioToolData eqTool;
+    eqTool.id = kFirstAudioEffectNodeId - 1;
+    eqTool.effect.type = "equalizer";
+    eqTool.effect.params = defaultEffectParams("equalizer");
+    eqTool.eqCurve = {
+        AudioEqPointData{20.0, 0.0},
+        AudioEqPointData{500.0, 0.0},
+        AudioEqPointData{1000.0, 12.0},
+        AudioEqPointData{2000.0, 0.0},
+        AudioEqPointData{20000.0, 0.0}
+    };
+    CHECK(audioEqCurveGainDb(eqTool.eqCurve, 1000.0) > 11.5);
+    audioEqCurveApply(eqTool);
+    CHECK(eqTool.effect.params["mid1Center"] > 700.0);
+    CHECK(eqTool.effect.params["mid1Center"] < 1400.0);
+    CHECK(eqTool.effect.params["mid1Gain"] > 2.0);
+
+    EngineStateData engine;
+    engine.world3D = 1;
+    engine.ui2D = 2;
+    engine.audioTools.push_back(eqTool);
+    const std::string engineText = serializeEngineState(engine);
+    CHECK(engineText.find("\"curve\"") != std::string::npos);
+    EngineStateData parsedEngine;
+    ValidationResult engineIssues;
+    CHECK(parseEngineState(
+        engineText,
+        parsedEngine,
+        engineIssues,
+        "Objects/engine.json"
+    ));
+    CHECK(parsedEngine.audioTools.size() == 1);
+    if(!parsedEngine.audioTools.empty()){
+        CHECK(parsedEngine.audioTools[0].eqCurve.size() == 5);
+        if(parsedEngine.audioTools[0].eqCurve.size() == 5){
+            CHECK(std::fabs(
+                parsedEngine.audioTools[0].eqCurve[2].frequency - 1000.0
+            ) < 1.0e-9);
+            CHECK(std::fabs(
+                parsedEngine.audioTools[0].eqCurve[2].gainDb - 12.0
+            ) < 1.0e-9);
+        }
+    }
 }
 
 } // namespace
@@ -1583,6 +1761,7 @@ int main(){
     testCodeGeneratorBasics();
     testSkyboxData();
     testAudioProjectData();
+    testAudioEqCurveData();
     testGamePackaging();
     testStrings();
 

@@ -2,6 +2,7 @@
 // project code as a shared module and owns its behavior lifecycle on the UI
 // thread.
 #include "Editor.hpp"
+#include <engine/audio/AudioControl.hpp>
 #include "EditorShared.hpp"
 
 #include <exception>
@@ -242,6 +243,7 @@ bool EditorApp::activateGameRuntime(std::string& error){
             );
             engine_.setPreviewCamera(nullptr, false);
             engine_.setPipelineMappingGraph(PipelineMappingGraph{});
+            engine_.setAudioGraph(AudioGraph{});
             try{
                 engine_.reloadSceneAssets();
             }catch(...){
@@ -262,6 +264,7 @@ bool EditorApp::activateGameRuntime(std::string& error){
             fs::current_path(runtimePreviousCwd_, restoreError);
             runtimePreviousCwd_.clear();
         }
+        engine_.audio().setMuted(true);
         runtimeActive_ = false;
         gameRunning_ = false;
         error = message;
@@ -278,8 +281,13 @@ bool EditorApp::activateGameRuntime(std::string& error){
         engine_.setPreviewCamera(nullptr, false);
         rootSwitched = true;
         engine_.setPipelineMappingGraph(PipelineMappingGraph{});
+        engine_.setAudioGraph(AudioGraph{});
         runtimeLibrary_.applyPipelineMappingGraph(runtimeState_, &engine_);
+        // Always apply the current project audio settings; this also covers a
+        // runtime module built before the setter was part of the configure hook.
+        engine_.setAudioPipeline(session_.project().engine.audioPipeline);
         engine_.reloadSceneAssets();
+        engine_.audio().setMuted(false);
 
         startBehaviorsRecursive(runtimeRoot3D_);
         startBehaviorsRecursive(runtimeRoot2D_);
@@ -343,6 +351,7 @@ void EditorApp::stopGameRuntime(){
     engine_.setPreviewCamera(nullptr, false);
     engine_.setContentViewport(0.0f, 0.0f, 1.0f, 1.0f);
     engine_.setPipelineMappingGraph(PipelineMappingGraph{});
+    engine_.setAudioGraph(AudioGraph{});
     try{
         engine_.reloadSceneAssets();
     }catch(const std::exception& exception){
@@ -351,6 +360,8 @@ void EditorApp::stopGameRuntime(){
         }
     }catch(...){
     }
+
+    engine_.audio().setMuted(true);
 
     if(runtimeState_ != nullptr){
         try{

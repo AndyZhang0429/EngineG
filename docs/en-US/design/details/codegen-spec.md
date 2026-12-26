@@ -63,7 +63,6 @@ Not generated: `CMakeLists.txt`, `.gitignore`, scripts, or assets.
       }
     },
     "audio": {
-      "pipeline": "Audio/pipeline.json",
       "masterVolume": 0.85,
       "muted": false
     }
@@ -77,10 +76,8 @@ Not generated: `CMakeLists.txt`, `.gitignore`, scripts, or assets.
 - `engine.graphics.window`: `x`/`y` are null or integers (null centers the
   window in the primary display's work area), `width`/`height` > 0, `title` is a
   string, and `resizable` is a boolean.
-- `engine.audio`: `pipeline` is a path relative to `Assets/` (default
-  `"Audio/pipeline.json"`), `masterVolume` is in `[0,1]`, and `muted` is a
-  boolean. `pipeline.json` describes the mixing graph; the initial master output
-  volume lives in the project properties.
+- `engine.audio`: `masterVolume` is in `[0,1]` and `muted` is a boolean; global
+audio pipeline settings live in `audioPipeline` inside `Objects/engine.json`.
 - The generator does not scatter project properties into constructor arguments
   in `main.cpp`; it generates `EngineProperties.hpp` instead. See
   [Project Properties and Engine Composition](project-properties.md) for
@@ -118,6 +115,14 @@ Not generated: `CMakeLists.txt`, `.gitignore`, scripts, or assets.
 - `pipelineTools` / `pipelineLinks` are optional and define image tools, fixed
   input source nodes, and their typed links. Tool nodes use negative ids; links
   may reference object ids or tool ids.
+- `audioPipeline` is optional and defines global audio settings (sample rate, voice limit, acoustics and Doppler). `EngineState` emits `AudioPipeline audioPipeline()`, and generated `main.cpp` plus the editor runtime-config hook call `engine.setAudioPipeline(...)`.
+- `audioTools` / `audioLinks` are optional and define audio processing nodes
+  and their mono audio links. Processing nodes use negative ids (<= -3), -1/-2
+  are the Left/Right channel outputs, and 2D audio player / recorder nodes are
+  derived from object ids and component kinds. Normal nodes use `out` / `in`
+  ports; a `copy` processing node has two outputs, `out1` / `out2`. Each output
+  port carries at most one link, and branching must go through a `copy` node.
+  `EngineState` emits `AudioGraph audioGraph()`.
 - Bindings live on object props: the 3D camera's `props.graphicPipeInput.pipe`
   and the 2D canvas's `props.canvas.pipe` point to `pipes[].id`.
 - Each camera/canvas has at most one pipe, and each pipe is referenced by at
@@ -342,8 +347,7 @@ by `main.cpp` (rebuilt entirely by the generator):
 | --- | --- |
 | `data.json` / `Objects/engine.json` missing, malformed, or version too high | Reject; `data.json` accepts v1 (migrated) and v2, and rejects higher versions |
 | `engine.graphics.window` has `width/height <= 0`, `x/y` is not an integer or null, or `resizable` is not a boolean | Reject |
-| `engine.audio.pipeline` is absolute or escapes `Assets/`; `masterVolume` is outside `[0,1]`; `muted` is not a boolean | Reject |
-| The pipeline file referenced by `engine.audio.pipeline` is missing, unreadable, or cannot be mapped to OpenAL EFX | Missing: warning (the runtime falls back to the built-in pipeline); present but invalid: validation error |
+| `engine.audio.masterVolume` is outside `[0,1]`; `muted` is not a boolean; audioPipeline sample rate, voice limit, acoustics, or effect settings are invalid | Reject |
 | An `Objects` file id does not match the file name, or fields are missing | Reject |
 | A root id is missing, is not a root, multiple roots exist, or an object is unreachable | Reject |
 | `parent`/`children` are inconsistent or form a cycle | Reject |
@@ -394,8 +398,8 @@ Generated projects use `find_package(EngineG CONFIG REQUIRED)` +
 ### 8. Example
 
 Root `data.json`: `name=Demo, target=Demo`; `engine.graphics.window` defaults to
-1600x900, centered, and resizable; `engine.audio` uses the default pipeline and
-volume/mute settings.
+1600x900, centered, and resizable; `engine.audio` uses the default volume/mute
+settings, and `Objects/engine.json` carries the default `audioPipeline`.
 
 `Objects/`:
 

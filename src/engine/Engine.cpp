@@ -33,6 +33,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <exception>
 #include <sstream>
 #include <stdexcept>
@@ -950,7 +951,6 @@ void collectAudio3D(
         desc.loop = emitter->loop;
         desc.volume = emitter->volume;
         desc.pitch = emitter->pitch;
-        desc.bus = emitter->bus;
         desc.attenuationModel = static_cast<int>(emitter->attenuationModel);
         desc.minDistance = emitter->minDistance;
         desc.maxDistance = emitter->maxDistance;
@@ -993,7 +993,6 @@ void collectAudio2D(
         desc.volume = source->volume;
         desc.pitch = source->pitch;
         desc.pan = source->pan;
-        desc.bus = source->bus;
         snapshot.sources.push_back(std::move(desc));
     }
     for(BasicObject2D* child : object->const_children){
@@ -1017,6 +1016,21 @@ std::filesystem::path audioAssetRoot(const std::string& imageAssetRoot){
         return assets;
     }
     return std::filesystem::current_path(error);
+}
+
+bool sameAudioPipelineSettings(
+    const AudioPipeline& left,
+    const AudioPipeline& right
+){
+    return left.sampleRate == right.sampleRate &&
+        left.maxVoices == right.maxVoices &&
+        left.acoustics.quality == right.acoustics.quality &&
+        left.acoustics.maxDistance == right.acoustics.maxDistance &&
+        left.acoustics.hrtf == right.acoustics.hrtf &&
+        left.doppler.enabled == right.doppler.enabled &&
+        left.doppler.speedOfSound == right.doppler.speedOfSound &&
+        left.doppler.metersPerUnit == right.doppler.metersPerUnit &&
+        left.doppler.maxShift == right.doppler.maxShift;
 }
 
 QueueFamilyIndices findQueueFamilies(VkPhysicalDevice device, VkSurfaceKHR surface){
@@ -1110,6 +1124,7 @@ class Engine::Impl {
         void setPipelineMappingGraph(const PipelineMappingGraph& graph){
             pipelineMappingGraph_ = graph;
         }
+        void setAudioPipelineConfig(const AudioPipeline& pipeline);
         void setImageAssetRoot(const std::string& root){
             imageAssetRoot_ = root;
         }
@@ -1316,7 +1331,7 @@ class Engine::Impl {
         void initVulkan();
 
         void startAudio();
-        void restartAudio();
+        void restartAudio(bool preserveQualityOverride = true);
         void collectAudioSnapshot(double deltaSeconds);
 
         void createInstance();
@@ -1574,6 +1589,8 @@ class Engine::Impl {
         bool paused_ = false;
         EngineProperties properties_;
         AudioSystem audioSystem_;
+        std::optional<AudioPipeline> authoredAudioPipeline_;
+        std::optional<AudioPipeline> appliedAudioPipeline_;
         bool audioInitialized_ = false;
         bool audioWarningLogged_ = false;
         bool warnedMultipleRecorders_ = false;
@@ -2318,6 +2335,20 @@ void Engine::setPipelineMappingGraph(const PipelineMappingGraph& graph){
     }
 }
 
+void Engine::setAudioGraph(const AudioGraph& graph){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->audioSystem().setAudioGraph(graph);
+    }
+}
+
+void Engine::setAudioPipeline(const AudioPipeline& pipeline){
+    if(impl != nullptr){
+        std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+        impl->setAudioPipelineConfig(pipeline);
+    }
+}
+
 void Engine::setImageAssetRoot(const std::string& root){
     if(impl != nullptr){
         std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
@@ -2658,8 +2689,13 @@ void Engine::Impl::startAudio(){
     }
     audioSystem_.start(
         properties_.audio,
-        audioAssetRoot(imageAssetRoot_)
+        audioAssetRoot(imageAssetRoot_),
+        std::string(),
+        authoredAudioPipeline_.has_value()
+            ? &*authoredAudioPipeline_
+            : nullptr
     );
+    appliedAudioPipeline_ = audioSystem_.pipeline();
     audioInitialized_ = true;
     audioSystem_.setPaused(paused_);
     ++audioEpoch_;
@@ -2669,7 +2705,7 @@ void Engine::Impl::startAudio(){
     }
 }
 
-void Engine::Impl::restartAudio(){
+void Engine::Impl::restartAudio(bool preserveQualityOverride){
     const float previousMasterVolume = audioInitialized_
         ? audioSystem_.masterVolume()
         : properties_.audio.masterVolume;
@@ -2679,29 +2715,20 @@ void Engine::Impl::restartAudio(){
     const std::string previousQuality = audioInitialized_
         ? audioSystem_.acousticsQuality()
         : std::string();
-    std::vector<std::pair<std::string, float>> previousBusGains;
-    std::vector<std::pair<std::string, bool>> previousBusMutes;
-    for(const AudioBusConfig& bus : audioSystem_.pipeline().buses){
-        previousBusGains.emplace_back(bus.name, audioSystem_.busGain(bus.name));
-        previousBusMutes.emplace_back(bus.name, audioSystem_.busMuted(bus.name));
-    }
-
     audioSystem_.stop();
-    audioSystem_.start(properties_.audio, audioAssetRoot(imageAssetRoot_));
+    audioSystem_.start(
+        properties_.audio,
+        audioAssetRoot(imageAssetRoot_),
+        std::string(),
+        authoredAudioPipeline_.has_value()
+            ? &*authoredAudioPipeline_
+            : nullptr
+    );
+    appliedAudioPipeline_ = audioSystem_.pipeline();
     if(audioSystem_.available()){
         audioSystem_.setMasterVolume(previousMasterVolume);
         audioSystem_.setMuted(previousMuted);
-        for(const auto& entry : previousBusGains){
-            if(audioSystem_.pipeline().findBus(entry.first) != nullptr){
-                audioSystem_.setBusGain(entry.first, entry.second);
-            }
-        }
-        for(const auto& entry : previousBusMutes){
-            if(entry.second && audioSystem_.pipeline().findBus(entry.first) != nullptr){
-                audioSystem_.setBusMuted(entry.first, true);
-            }
-        }
-        if(!previousQuality.empty()){
+        if(preserveQualityOverride && !previousQuality.empty()){
             audioSystem_.setAcousticsQuality(previousQuality);
         }
         audioSystem_.setPaused(paused_);
@@ -2711,6 +2738,19 @@ void Engine::Impl::restartAudio(){
     if(!audioWarningLogged_ && !audioSystem_.startupWarning().empty()){
         audioWarningLogged_ = true;
         std::fprintf(stderr, "[audio] %s\n", audioSystem_.startupWarning().c_str());
+    }
+}
+
+void Engine::Impl::setAudioPipelineConfig(const AudioPipeline& pipeline){
+    if(authoredAudioPipeline_.has_value() &&
+       sameAudioPipelineSettings(*authoredAudioPipeline_, pipeline)){
+        return;
+    }
+    const bool sameAsApplied = appliedAudioPipeline_.has_value() &&
+        sameAudioPipelineSettings(*appliedAudioPipeline_, pipeline);
+    authoredAudioPipeline_ = pipeline;
+    if(audioInitialized_ && !sameAsApplied){
+        restartAudio(false);
     }
 }
 

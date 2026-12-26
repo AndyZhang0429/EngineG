@@ -11,11 +11,15 @@
 
 namespace editor {
 void EditorApp::drawProjectPanel(){
-    ImGui::Begin(
+    const bool open = ImGui::Begin(
         uiTitle("engineg.panel.project.title").c_str(),
         nullptr,
         ImGuiWindowFlags_NoCollapse
     );
+    if(!open){
+        ImGui::End();
+        return;
+    }
 
     if(!session_.isOpen()){
         ImGui::End();
@@ -144,21 +148,6 @@ void EditorApp::drawProjectPanel(){
         Strings::getString("engineg.project.audio").c_str()
     );
     EngineAudioData& engineAudio = project.data.engine.audio;
-    char pipeline[512];
-    std::snprintf(pipeline, sizeof(pipeline), "%s", engineAudio.pipeline.c_str());
-    if(ImGui::InputText(
-           Strings::getString("engineg.project.audio_pipeline").c_str(),
-           pipeline,
-           sizeof(pipeline)
-       )){
-        engineAudio.pipeline = pipeline;
-        projectDataChanged = true;
-    }
-    std::string droppedPipeline;
-    if(acceptFilePathDrop("Assets/", droppedPipeline)){
-        engineAudio.pipeline = droppedPipeline;
-        projectDataChanged = true;
-    }
     const double masterVolumeMinimum = 0.0;
     const double masterVolumeMaximum = 1.0;
     projectDataChanged |= ImGui::SliderScalar(

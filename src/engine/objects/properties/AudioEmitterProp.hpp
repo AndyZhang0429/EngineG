@@ -24,7 +24,6 @@ class AudioEmitterProp {
         bool loop = true;
         float volume = 1.0f;
         float pitch = 1.0f;
-        std::string bus = "SFX";
         AttenuationModel attenuationModel = AttenuationModel::Inverse;
         float minDistance = 1.0f;
         float maxDistance = 100.0f;

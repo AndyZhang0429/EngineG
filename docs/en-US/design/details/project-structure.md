@@ -95,7 +95,6 @@ source and must be included in exports and version control.
       }
     },
     "audio": {
-      "pipeline": "Audio/pipeline.json",
       "masterVolume": 0.85,
       "muted": false
     }
@@ -108,7 +107,7 @@ source and must be included in exports and version control.
 | `format` / `version` | `engineg.data` / 2; newer versions are rejected; when read, v1 (top-level `window`) migrates to v2 |
 | `name` / `target` | Display name / CMake target name (`[A-Za-z_][A-Za-z0-9_]*`) |
 | `engine.graphics.window` | Default window properties: `x`/`y` (null centers the window on the primary monitor), `width`/`height`, `title` (defaults to the project name), `resizable` |
-| `engine.audio` | Default audio configuration: `pipeline` (relative to `Assets/`, default `Audio/pipeline.json`), `masterVolume` ([0,1], default 0.85), `muted` (default false) |
+| `engine.audio` | Default audio configuration: `masterVolume` ([0,1], default 0.85), `muted` (default false); global audio pipeline settings live in `audioPipeline` inside `Objects/engine.json` |
 
 `engine` holds the **engine properties**: `Engine` owns them and exposes them
 read-only through `engine.properties()`; the generator embeds them in

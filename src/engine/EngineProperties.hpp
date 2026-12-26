@@ -22,8 +22,6 @@ struct EngineGraphicsProperties {
 // Startup audio configuration consumed by the audio part of Engine.
 // Runtime changes through AudioControl never write back to these values.
 struct EngineAudioProperties {
-    // Relative to the project's Assets directory.
-    std::string pipeline = "Audio/pipeline.json";
     float masterVolume = 0.85f;
     bool muted = false;
 };

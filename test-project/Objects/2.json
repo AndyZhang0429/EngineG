@@ -5,7 +5,8 @@
     "world": "2d",
     "parent": 0,
     "children": [
-        4
+        4,
+        8
     ],
     "transform2D": {
         "position": [

@@ -54,7 +54,6 @@ Project properties and engine composition define the project's engine defaults a
       }
     },
     "audio": {
-      "pipeline": "Audio/pipeline.json",
       "masterVolume": 0.85,
       "muted": false
     }
@@ -84,20 +83,19 @@ height defined here; see [Audio/Video Export Design](audio-video-export.md).
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `pipeline` | string | `"Audio/pipeline.json"` | Audio pipeline asset path relative to `Assets/`; absolute paths and `..` are forbidden; if the file is missing, the runtime falls back to the built-in default pipeline |
 | `masterVolume` | number [0,1] | `0.85` | Master output volume at startup; can be changed at runtime through `AudioControl::setMasterVolume()` |
 | `muted` | bool | `false` | Whether audio starts muted; can be changed at runtime through `AudioControl::setMuted()` |
 
 Responsibilities:
 
-- `pipeline.json` (`Assets/Audio/pipeline.json`) describes the mix graph itself:
-  buses/sends/effects, EFX mapping, acoustic quality, OpenAL Doppler, and source
-  limits;
-- `data.json.engine.audio` stores only startup defaults: pipeline asset
-  location, master output volume, and mute state;
-- `pipeline.json` no longer stores the output master volume; `Master` is the
-  implicit final output bus, and the output master volume is initialized from
-  the project property `masterVolume`;
+- Global audio settings (sample rate, voice limit, acoustic quality, and
+  OpenAL Doppler) live with the audio node graph (`audioTools` / `audioLinks`)
+  in `audioPipeline` inside `Objects/engine.json` and are saved with the
+  project; there is no `Assets/Audio/pipeline.json` asset;
+- `data.json.engine.audio` stores only startup defaults: master output volume
+  and mute state;
+- The output master volume is initialized from the project property
+  `masterVolume` and changed at runtime through `AudioControl`;
 - Fields owned by sources (`audioEmitter` / `audioSource2D` / `recorder` /
   `acoustic`) still belong to `Objects/<id>.json`, not to project properties.
 
@@ -154,9 +152,10 @@ Generated `main.cpp`:
   position are changed by the window system, and audio output is changed by
   `engine.audio().setMasterVolume()` / `setMuted()`; these runtime changes are
   never written back to project properties;
-- The embedded Scene/Game preview `Engine` in the editor uses the editor's own
-  preview properties (an embedded editor window and the Audio Preview toggle)
-  rather than the project's default window position/size; only generated
+- The embedded Scene/static Game preview `Engine` in the editor uses the editor's own
+  preview properties (an embedded editor window) and does not play audio; it
+  does not use the project's default window position/size. A game test or
+  generated program uses the project's audio configuration; only generated
   programs (run after building, or launched externally) use the project's
   `EngineProperties`;
 - Scripts can read project properties through `engine().properties()` and
@@ -227,19 +226,19 @@ code use only the `EngineProperties` constructor.
 
 The editor preview `Engine` is owned by `EditorApp` and still uses the same
 two-part structure, but its properties come from the editor itself (the preview
-window is embedded in the main window, and audio is muted by default and
-controlled by Audio Preview). Only a generated program's `Engine` uses the
-project properties in `Generated/EngineProperties.hpp`.
+window is embedded in the main window, and Scene preview is muted; audio is
+enabled only while a game test is running). Only a generated program or game
+test uses the project audio configuration in `Generated/EngineProperties.hpp`.
 
 ### 5. Editor and validation impact
 
 - **New Project dialog**: add `Window default X` and `Window default Y`
   (optional; blank centers the window) and `Resizable`; the window default
-  title, width, and height fields are unchanged; audio defaults to
-  `Audio/pipeline.json`, `masterVolume=0.85`, and `muted=false`.
+  title, width, and height fields are unchanged; global audio uses the default
+  `audioPipeline` in `engine.json`, with `masterVolume=0.85` and `muted=false`.
 - **Project panel and project property editing**: shows and edits all
-  `data.json.engine.graphics.window` fields and `engine.audio` (pipeline path,
-  masterVolume, muted); commits go through `SetProjectCommand`, and saving
+  `data.json.engine.graphics.window` fields and `engine.audio` (masterVolume,
+  muted); commits go through `SetProjectCommand`, and saving
   writes v2.
 - **Validation**:
   - `window.width/height > 0`; `x`/`y` are null or integers; `title` is a
@@ -264,8 +263,8 @@ project properties in `Generated/EngineProperties.hpp`.
 1. When `x`/`y` are `null`, should the window always be centered on the primary
    monitor, or should it use the platform default position in multi-monitor
    setups?
-2. Should the Game preview in the editor apply the project's `engine.audio`
-   (pipeline/volume) defaults, or should Audio Preview control everything?
+2. How should an in-editor game test apply the project's `engine.audio`
+   startup volume and mute defaults?
 3. When should a `data.json` v1 file be written back as v2: only when the user
    saves, or immediately when an old project is opened? (Leaning: normalize in
    memory on open and write v2 on the first save.)

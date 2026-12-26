@@ -2,6 +2,7 @@
 #define ENGINE_AUDIO_AUDIOSYSTEM_HPP
 
 #include "AudioControl.hpp"
+#include "AudioGraph.hpp"
 #include "AudioPipeline.hpp"
 #include "../EngineProperties.hpp"
 
@@ -33,7 +34,14 @@ struct AudioSourceDesc {
     float volume = 1.0f;
     float pitch = 1.0f;
     float pan = 0.0f;
-    std::string bus = "SFX";
+
+    // Runtime-only routing resolved from the project audio graph. 2D sources
+    // without a path to a channel are muted; 3D emitters keep their spatial
+    // direct path and leave graphBus empty.
+    bool graphMuted = false;
+    int graphChannelMask = 3;
+    std::string graphBus;
+    std::vector<AudioGraphPath> graphPaths;
 
     // 3D emitter fields (ignored for 2D sources).
     int attenuationModel = 0; // 0 inverse, 1 linear, 2 exponential
@@ -106,14 +114,15 @@ class AudioSystem final : public AudioControl {
         AudioSystem(const AudioSystem&) = delete;
         AudioSystem& operator=(const AudioSystem&) = delete;
 
-        // Loads the pipeline (falling back to the built-in pipeline with a
-        // warning) and initializes OpenAL. Returns false when audio is
-        // disabled (for example when no device can be opened); this is not an
-        // error for the engine.
+        // Applies the authored pipeline (falling back to the built-in pipeline
+        // with a warning when it is absent or invalid) and initializes OpenAL.
+        // Returns false when audio is disabled (for example when no device can
+        // be opened); this is not an error for the engine.
         bool start(
             const EngineAudioProperties& properties,
             const std::filesystem::path& assetRoot,
-            const std::string& deviceName = std::string()
+            const std::string& deviceName = std::string(),
+            const AudioPipeline* authoredPipeline = nullptr
         );
         void stop();
         bool running() const;
@@ -124,6 +133,10 @@ class AudioSystem final : public AudioControl {
         // Pipeline currently in use (authored data, independent of runtime
         // master volume and bus overrides).
         const AudioPipeline& pipeline() const;
+
+        // Project audio node graph (sources -> processing nodes -> L/R).
+        // An empty link list keeps the legacy bus routing active.
+        void setAudioGraph(const AudioGraph& graph);
 
         // Publishes a value snapshot. deltaSeconds comes from Engine::update.
         bool updateScene(const AudioSceneSnapshot& snapshot, double deltaSeconds);
@@ -139,10 +152,6 @@ class AudioSystem final : public AudioControl {
         bool muted() const override;
         void setMasterVolume(float volume) override;
         void setMuted(bool muted) override;
-        void setBusGain(const std::string& name, float gain) override;
-        void setBusMuted(const std::string& name, bool muted) override;
-        float busGain(const std::string& name) const override;
-        bool busMuted(const std::string& name) const override;
         void setAcousticsQuality(const std::string& quality) override;
         std::string acousticsQuality() const override;
         int activeVoiceCount() const override;

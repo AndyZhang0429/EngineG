@@ -5,6 +5,23 @@
         "world3D": 1,
         "ui2D": 2
     },
+    "audioPipeline": {
+        "format": "engineg.audiopipeline",
+        "version": 1,
+        "sampleRate": 48000,
+        "maxVoices": 64,
+        "acoustics": {
+            "quality": "medium",
+            "maxDistance": 100.0,
+            "hrtf": false
+        },
+        "doppler": {
+            "enabled": true,
+            "speedOfSound": 343.0,
+            "metersPerUnit": 1.0,
+            "maxShift": 0.5
+        }
+    },
     "pipes": [
         {
             "id": 1
@@ -27,5 +44,77 @@
         }
     ],
     "pipelineTools": [],
-    "pipelineLinks": []
+    "pipelineLinks": [],
+    "audioTools": [
+        {
+            "id": -3,
+            "effect": "copy",
+            "params": {}
+        },
+        {
+            "id": -4,
+            "effect": "equalizer",
+            "params": {
+                "highCutoff": 6000.0,
+                "highGain": 0.126,
+                "lowCutoff": 200.0,
+                "lowGain": 0.126,
+                "mid1Center": 738.0283687144807,
+                "mid1Gain": 0.13576854367261806,
+                "mid1Width": 0.6,
+                "mid2Center": 1896.8124201019577,
+                "mid2Gain": 0.13969715004576902,
+                "mid2Width": 0.6,
+                "wet": 1.0
+            },
+            "curve": [
+                {
+                    "frequency": 20.0,
+                    "gainDb": -18.0
+                },
+                {
+                    "frequency": 741.0355662922983,
+                    "gainDb": -18.0
+                },
+                {
+                    "frequency": 1261.914896789828,
+                    "gainDb": 0.8936176300048828
+                },
+                {
+                    "frequency": 1875.6905412267108,
+                    "gainDb": -18.0
+                },
+                {
+                    "frequency": 19552.125562306243,
+                    "gainDb": -18.0
+                }
+            ]
+        }
+    ],
+    "audioLinks": [
+        {
+            "source": -3,
+            "target": -1,
+            "sourcePort": "out2",
+            "targetPort": "in"
+        },
+        {
+            "source": -3,
+            "target": -2,
+            "sourcePort": "out1",
+            "targetPort": "in"
+        },
+        {
+            "source": 34,
+            "target": -4,
+            "sourcePort": "out",
+            "targetPort": "in"
+        },
+        {
+            "source": -4,
+            "target": -3,
+            "sourcePort": "out",
+            "targetPort": "in"
+        }
+    ]
 }

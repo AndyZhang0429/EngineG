@@ -17,3 +17,9 @@ Pipeline and image tools describe camera and canvas nodes, typed ports, image-to
 - [x] Image tools: Invert, Blend, Split, Copy, Color, Value, and Image.
 - [x] Offscreen image graph with topological execution, validation messages, and Canvas output.
 - [x] Image-pipe resolution follows the camera's integer inputs; Canvas stretches the received image when sizes differ.
+
+## Planned: Video Curves
+
+- [ ] The 0.4.0 plan adds a video/image **Curves** processing node: master (RGB) curves at minimum, extensible to separate red, green, and blue channel curves.
+- [ ] Provide a reusable curve editor: add/remove and drag control points, smooth interpolation, reset, and live preview.
+- [ ] Integrate the Curves node with the image graph, code generation, and validation, producing images like the existing image tools.

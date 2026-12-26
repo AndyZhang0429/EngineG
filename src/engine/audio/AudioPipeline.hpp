@@ -6,14 +6,22 @@
 #include <string>
 #include <vector>
 
-// Value description of Assets/Audio/pipeline.json. This header deliberately
-// has no OpenAL dependency so the editor can validate pipelines without
-// loading the runtime.
+// Authored global audio pipeline settings (stored in the project engine state).
+// This header deliberately has no OpenAL dependency so the editor can validate
+// pipelines without loading the runtime.
+struct AudioEqPoint {
+    double frequency = 1000.0;
+    double gainDb = 0.0;
+};
+
 struct AudioEffectConfig {
     std::string type;
     // Numeric and boolean parameters. Waveform is stored as 0 (sine) or
     // 1 (triangle). Parameter ranges are validated by validateAudioPipeline().
     std::map<std::string, double> params;
+    // Authored EQ control points for equalizer nodes. The editor's curve is
+    // applied directly when present instead of the fitted EFX band parameters.
+    std::vector<AudioEqPoint> curve;
 };
 
 struct AudioSendConfig {
@@ -50,11 +58,8 @@ struct AudioPipeline {
     int maxVoices = 64;
     AudioAcousticsConfig acoustics;
     AudioDopplerConfig doppler;
-    std::vector<AudioBusConfig> buses;
 
     static AudioPipeline builtinDefault();
-
-    const AudioBusConfig* findBus(const std::string& name) const;
 };
 
 enum class AudioDiagnosticSeverity {
@@ -90,10 +95,11 @@ std::vector<AudioPipelineDiagnostic> validateAudioPipeline(
 // are written explicitly so the editor can round-trip edited pipelines.
 std::string serializeAudioPipeline(const AudioPipeline& pipeline);
 
-bool isAudioFilterEffect(const std::string& type);
-
-// Names accepted by the pipeline schema (also used by Source2DProp and
-// generated defaults to validate bus references).
-bool isValidAudioBusName(const std::string& name);
+// Validates one effect node configuration (type, parameter names/ranges and
+// OpenAL EFX compatibility warnings). Used by the audio graph editor data.
+std::vector<AudioPipelineDiagnostic> validateAudioEffectConfig(
+    const AudioEffectConfig& effect,
+    const std::string& path
+);
 
 #endif
