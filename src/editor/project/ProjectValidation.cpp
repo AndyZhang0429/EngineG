@@ -1394,13 +1394,6 @@ void validateAudioProject(
     audioNodes[kAudioRightOutputNodeId] = AudioNodeCheck{
         "Right channel output", 4, "audio graph"
     };
-<<<<<<< HEAD
-=======
-    audioNodes[kAudioEmptySourceNodeId] = AudioNodeCheck{
-        "Empty audio", 5, "audio graph"
-    };
-
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
     for(std::size_t index = 0; index < project.engine.audioTools.size(); ++index){
         const AudioToolData& tool = project.engine.audioTools[index];
         const std::string location =
@@ -1427,12 +1420,8 @@ void validateAudioProject(
                 tool.effect.type == "mix"
             };
         }
-<<<<<<< HEAD
         if(tool.effect.type == "copy" || tool.effect.type == "mix" ||
            tool.effect.type == "empty"){
-=======
-        if(tool.effect.type == "copy" || tool.effect.type == "mix"){
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
             if(!tool.effect.params.empty()){
                 result.addError(
                     "engine.json",
@@ -1640,20 +1629,12 @@ void validateAudioProject(
     }
 
     // When the audio graph has any content, every node input must be connected
-<<<<<<< HEAD
     // exactly once. Unused inputs are filled with an Empty audio node added to
-    // an audio-free project keeps its graph empty and remains valid.
+    // the graph; an audio-free project keeps its graph empty and remains valid.
     bool hasAudioGraphContent = !project.engine.audioLinks.empty();
     for(const auto& entry : audioNodes){
         if((entry.second.kind >= 1 && entry.second.kind <= 3) ||
            entry.second.kind == 5){
-=======
-    // exactly once. Unused inputs are filled with the fixed Empty audio source;
-    // an audio-free project keeps its graph empty and remains valid.
-    bool hasAudioGraphContent = !project.engine.audioLinks.empty();
-    for(const auto& entry : audioNodes){
-        if(entry.second.kind >= 1 && entry.second.kind <= 3){
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
             hasAudioGraphContent = true;
             break;
         }

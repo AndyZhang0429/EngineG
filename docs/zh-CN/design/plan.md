@@ -34,11 +34,7 @@
 | 版本 | 优先级 | 范围 | 发布门槛 |
 | --- | --- | --- | --- |
 | 0.1.0 | P1 | [项目属性与引擎组成](details/project-properties.md)（属性模型、`EngineProperties`、窗口默认值与生成/编辑器流程；音频部分随 `0.2.0` 的音频系统接入）；[图像图功能对等](details/image-graph.md)（光线追踪、OIT 与[多视图渲染](details/rendering-animation.md)）；项目着色器目录（见[资源工作流](details/asset-workflow.md)）；[物体、属性与脚本编辑](details/object-property-script-editing.md)中的脚本多物体附着（同一脚本可继续附加到多个物体，包括从脚本面板附加） | 旧项目可迁移；编辑器可往返保存 `0.1.0` 范围的项目属性；RT/OIT 与多视图图像工具输出与常规路径一致；项目着色器可在编辑器内加载并重载；同一脚本可附着到多个物体且各物体行为实例独立；相关测试通过。 |
-<<<<<<< HEAD
 | 0.2.0 | P2 | [音频系统](details/audio.md)及项目属性的音频部分（含音频节点图、按管线路径且显式 Mix 的引擎侧混音、可按需添加的 Empty audio 节点、EQ 曲线编辑，以及 OpenAL 只负责播放的运行时/游戏测试流程；全局音频设置存于 `Objects/engine.json` 的 `audioPipeline`）；[资源工作流](details/asset-workflow.md)的其余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名引用）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 项目属性的音频部分、音频设计 v1 范围（含节点图严格按路径混音、显式 Mix 与 EQ）、`0.2.0` 的资源工作流范围与项目分发完成；工具节点缩略图可用；相关测试与验证通过。 |
-=======
-| 0.2.0 | P2 | [音频系统](details/audio.md)及项目属性的音频部分（含音频节点图、按管线路径且显式 Mix 的引擎侧混音、固定 Empty audio 输入、EQ 曲线编辑，以及 OpenAL 只负责播放的运行时/游戏测试流程；全局音频设置存于 `Objects/engine.json` 的 `audioPipeline`）；[资源工作流](details/asset-workflow.md)的其余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名引用）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 项目属性的音频部分、音频设计 v1 范围（含节点图严格按路径混音、显式 Mix 与 EQ）、`0.2.0` 的资源工作流范围与项目分发完成；工具节点缩略图可用；相关测试与验证通过。 |
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
 | 0.3.0 | P3 | [音视频导出](details/audio-video-export.md)（配置、能力查询与导出任务）；[资源工作流](details/asset-workflow.md)中的骨骼/动画片段元数据与动画编辑界面；[渲染与动画后续工作](details/rendering-animation.md)和[骨骼动画系统设计](details/skeletal-animation.md)中的 `.egm` 骨骼/动画与编辑器动画时间线；[编辑器历史](details/editing-ergonomics.md) | 预览/导出配置与导出任务、骨骼/动画元数据与时间线、`.egm` 骨骼/动画支持、撤销/重做均完成；相关测试与验证通过。 |
 | 0.4.0 | P4 | [属性与物品](details/properties.md)：碰撞箱、SVG、普通文字、LaTeX 文字和 HTML 文字属性；[管线与图像工具](details/pipeline-image-tools.md)中的视频颜色曲线（Curves）处理节点与曲线编辑器 | 碰撞箱、SVG、三类文字属性以及视频颜色曲线节点与曲线编辑器均可用；相关测试与验证通过。 |
 | 1.0.0 | 稳定版 | 完成 `0.1.0`–`0.4.0` 的全部范围 | 所有发布门槛和验证清单通过；文档同步；无阻碍发布的问题。 |
@@ -72,11 +68,7 @@
 
 - 2D 音频图严格按连线路径混音：Source2D、处理节点的顺序、Copy 的分支与 Left/Right 输出均与图一致；未连接到输出声道的 2D 声源静音。
 - Source2D 固定提供 `outL`/`outR` 两个单声道输出（单声道片段同样双输出）；Recorder 为单点录音，保持单输出；Copy、Mix 和效果节点是单声道端口，立体声需要两条独立处理链。旧工程中 Source2D 的 `out` 连线必须重新连接。
-<<<<<<< HEAD
 - 音频图的每个输入端口只有一条连接，输出端口也只有一条连接；分支使用 Copy，多路信号必须通过 Mix 节点显式混合；只要音频图中有内容，所有输入端口（包括 Recorder 和 Left/Right 输出）都必须连接，空输入通过右键“添加固定输入”添加 Empty audio 节点补齐。
-=======
-- 音频图的每个输入端口只有一条连接，输出端口也只有一条连接；分支使用 Copy，多路信号必须通过 Mix 节点显式混合；只要音频图中有内容，所有输入端口（包括 Recorder 和 Left/Right 输出）都必须连接，空输入使用固定的 Empty audio 源。
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
 - Equalizer 按控制点曲线（单点曲线作为整体增益）作用于输出；图内处理节点由引擎侧混音器处理，OpenAL 只负责播放最终 PCM。
 - Scene 预览和静态 Game 预览不播放音频；只有运行游戏测试时播放；场景/图外功能保持静音。
 - 3D 发声体不进入音频图，继续使用 OpenAL 3D 空间化路径；声学追踪等图外功能保持可用。

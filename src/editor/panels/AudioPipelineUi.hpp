@@ -45,12 +45,9 @@ inline std::map<std::string, double> defaultEffectParams(const std::string& type
     if(type == "mix"){
         return {};
     }
-<<<<<<< HEAD
     if(type == "empty"){
         return {};
     }
-=======
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
     if(type == "lowpass"){
         return {{"gain", 1.0}, {"gainHF", 1.0}};
     }

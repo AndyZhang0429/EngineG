@@ -250,12 +250,9 @@ std::string toolTypeLabel(const std::string& type){
     if(type == "mix"){
         return Strings::getString("engineg.audio.graph.name.mix");
     }
-<<<<<<< HEAD
     if(type == "empty"){
         return Strings::getString("engineg.audio.graph.name.empty_audio");
     }
-=======
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
     if(type == "equalizer"){
         return Strings::getString("engineg.audio.graph.name.eq");
     }
@@ -303,13 +300,8 @@ void AudioPipelineGraphPanel::draw(
                 object.id, AudioComponentKind::Source2D
             );
             node.type = NodeType::Source2D;
-<<<<<<< HEAD
             node.outputPorts.push_back("outR");
             node.outputPorts.push_back("outL");
-=======
-            node.outputPorts.push_back("outL");
-            node.outputPorts.push_back("outR");
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
             node.height = kSourceHeight;
             node.objectId = object.id;
             node.title = object.name;
@@ -365,10 +357,6 @@ void AudioPipelineGraphPanel::draw(
         }else{
             node.inputPorts.push_back("in");
         }
-<<<<<<< HEAD
-=======
-        node.toolIndex = static_cast<int>(index);
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
         if(node.copyNode){
             node.outputPorts.push_back("out1");
             node.outputPorts.push_back("out2");
@@ -384,20 +372,6 @@ void AudioPipelineGraphPanel::draw(
                 : (node.eqNode
                     ? Strings::getString("engineg.audio.graph.eq.node_desc")
                     : toolParamSummary(tool.effect)));
-<<<<<<< HEAD
-=======
-        nodes.push_back(std::move(node));
-    }
-    {
-        NodeInfo node;
-        node.id = kAudioEmptySourceNodeId;
-        node.type = NodeType::Silence;
-        node.outputPorts.push_back("out");
-        node.height = kSourceHeight;
-        node.title = Strings::getString("engineg.audio.graph.name.empty_audio");
-        node.kindLabel = sourceKindLabel(NodeType::Silence);
-        node.detail = Strings::getString("engineg.audio.graph.empty_desc");
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
         nodes.push_back(std::move(node));
     }
     {
@@ -2135,11 +2109,7 @@ void AudioPipelineGraphPanel::draw(
                     node.type == NodeType::Source2D &&
                     node.outputPorts.size() > 1
                         ? Strings::getString(
-<<<<<<< HEAD
                               node.outputPorts[portIndex] == "outL"
-=======
-                              portIndex == 0
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
                                   ? "engineg.audio.graph.port_out_l"
                                   : "engineg.audio.graph.port_out_r"
                           )

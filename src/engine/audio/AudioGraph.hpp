@@ -54,11 +54,7 @@ struct AudioGraphNode {
 // Recorder and processing nodes expose one mono output; Copy exposes "out1"
 // and "out2". Output and processing nodes have exactly one input connection;
 // input mixing must be explicit through a Mix node. Output nodes have no
-<<<<<<< HEAD
 // output; 2D sources and Empty Audio nodes have no input; recorders
-=======
-// output; 2D sources and the fixed Empty Audio node have no input; recorders
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
 // are pass-through monitor/record taps.
 struct AudioGraphLink {
     int from = 0;

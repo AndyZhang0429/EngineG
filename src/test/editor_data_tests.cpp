@@ -1462,11 +1462,7 @@ void testAudioProjectData(){
 
     const ValidationResult valid = validateProject(reopened.project(), root);
     // Once the project has audio graph content, every used input must be
-<<<<<<< HEAD
     // connected; unused inputs are filled with an Empty audio node.
-=======
-    // connected; unused inputs are filled with the fixed Empty audio source.
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
     CHECK_ISSUE(valid, Severity::Error, "input port");
     // The 2D source has no graph route yet, so it is reported as silent.
     CHECK_ISSUE(valid, Severity::Warning, "not connected to Left or Right");
@@ -1506,11 +1502,7 @@ void testAudioProjectData(){
         );
         reopened.project().engine.audioLinks.push_back(
             AudioLinkData{
-<<<<<<< HEAD
                 emptyAudio.id,
-=======
-                kAudioEmptySourceNodeId,
->>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
                 audioComponentNodeId(
                     emitterId, AudioComponentKind::Recorder
                 ),
