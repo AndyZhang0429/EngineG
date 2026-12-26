@@ -37,6 +37,13 @@ if(NOT TARGET EngineG::engineg)
         INTERFACE_LINK_LIBRARIES
             "${_ENGINEG_LIBRARY}"
     )
+    if(MINGW)
+        # engineg.dll is built with the static MinGW C++ runtime and
+        # auto-exports some of its inline/template symbols. Consumers also
+        # link that runtime statically, so permit the duplicate definitions.
+        set_property(TARGET EngineG::engineg APPEND PROPERTY
+            INTERFACE_LINK_OPTIONS "-Wl,--allow-multiple-definition")
+    endif()
 endif()
 
 function(engineg_copy_runtime target)

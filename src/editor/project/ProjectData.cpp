@@ -27,6 +27,13 @@ ObjectData makeObjectData(
 Project makeNewProject(const ProjectData& data){
     Project project;
     project.data = data;
+    EngineWindowData canonicalWindow;
+    WindowData legacyWindow;
+    resolveProjectWindow(data, canonicalWindow, legacyWindow);
+    project.data.engine.graphics.window = canonicalWindow;
+    project.data.window = legacyWindow;
+    project.data.legacyWindowMirror = legacyWindow;
+    project.data.version = kProjectFormatVersion;
 
     project.engine = EngineStateData{};
     project.engine.world3D = 1;

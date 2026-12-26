@@ -1,7 +1,7 @@
 # EngineG 音频系统设计
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/audio.md)
-> 状态：设计草案（2026-12-23 更新，声音后端采用 OpenAL Soft）
+> 状态：已实现（2026-12-26 更新；声音后端采用 OpenAL Soft）
 > 相关文档：[音视频导出设计](audio-video-export.md) · [项目属性与引擎组成](project-properties.md)
 
 ## 概述
@@ -588,13 +588,22 @@ Assets/
 6. **空间化与 HRTF**：OpenAL 标准立体声 3D 加可选 HRTF 是否足够，还是需要 Ambisonics/B-format？
 7. **预算**：最大活动声部、每批射线数、OpenAL 声源与 EFX 槽位以及控制率，需要根据目标机器实测后冻结。
 
+## 实现说明
+
+- 运行时代码位于 `src/engine/audio/`（`AudioPipeline`、`AudioSystem`、`AudioAcoustics`），属性组件位于 `src/engine/objects/properties/`。
+- 经典 OpenAL EFX 滤波器没有截止频率参数；`pipeline.json` 中滤波器的 `frequency` 会保留并通过校验警告提示，实际映射使用增益参数。
+- 早期反射抽头最多渲染 8 个，每个抽头使用整段解码 PCM 作为静态 OpenAL 缓冲区；超过 15 秒的片段只参与混响尾音统计，不创建抽头声源。
+- 可选 HRTF 由 `acoustics.hrtf` 配置，通过 `ALC_SOFT_HRTF` 请求；设备不支持时回退到标准立体声空间化。
+- 多普勒通过 OpenAL Soft 的每声源 `AL_DOPPLER_FACTOR` 实现；`doppler.maxShift` 由音频服务按预计频移截断。
+- 编辑器提供 Audio 面板、Audio Preview 开关、音频属性检视器/预设、资源拖放和管线校验；预览/导出分套配置属于音视频导出设计。
+
 ## 事项
 
-- [ ] 实现 3D 发声体（`audioEmitter`）：空间化播放、距离衰减、方向性与总线路由。
-- [ ] 实现 2D 声源（`audioSource2D`）：非空间化混音，不经过录音器、多普勒与声学路径。
-- [ ] 实现录音器（`recorder`）：作为场景的声学接收点与混音监听端，并支持预览/导出两套配置。
-- [ ] 实现物体声学性质（`acoustic`）：吸收、透射与散射材质。
-- [ ] 实现音频管线：总线、效果链、发送与主输出，由全局管线资产配置。
-- [ ] 实现声学射线追踪：直达声遮挡与透射、早期反射与混响尾音。
-- [ ] 实现多普勒效应与 OpenAL 3D 空间化。
-- [ ] 实现编辑器、代码生成与 SDK 集成：属性编辑、校验、资源与运行期接入。
+- [x] 实现 3D 发声体（`audioEmitter`）：空间化播放、距离衰减、方向性与总线路由。
+- [x] 实现 2D 声源（`audioSource2D`）：非空间化混音，不经过录音器、多普勒与声学路径。
+- [x] 实现录音器（`recorder`）：作为场景的声学接收点与混音监听端。
+- [x] 实现物体声学性质（`acoustic`）：吸收、透射与散射材质。
+- [x] 实现音频管线：总线、效果链、发送与主输出，由全局管线资产配置。
+- [x] 实现声学射线追踪：直达声遮挡与透射、早期反射与混响尾音。
+- [x] 实现多普勒效应与 OpenAL 3D 空间化。
+- [x] 实现编辑器、代码生成与 SDK 集成：属性编辑、校验、资源与运行期接入。

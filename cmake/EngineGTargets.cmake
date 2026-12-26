@@ -34,11 +34,16 @@ function(engineg_add_engine)
     add_library(engineg SHARED
         "${PROJECT_SOURCE_DIR}/src/engine/Engine.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/animation/AnimationRuntime.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioAcoustics.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioPipeline.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioSystem.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/BasicObject.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/BasicObject2D.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/EgmModel.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/ModelLoader.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/AnimatorProp.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/AudioEmitterProp.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/AudioSource2DProp.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/Mesh.cpp"
     )
     set_target_properties(engineg PROPERTIES PREFIX "")
@@ -56,7 +61,7 @@ function(engineg_add_engine)
 
     link_packages(
         engineg PRIVATE
-        icu glm glfw vulkan cgltf ufbx assimp stb zlib nlohmann_json
+        icu glm glfw vulkan cgltf ufbx assimp stb zlib nlohmann_json openal miniaudio
     )
     # Engine.hpp exposes EngineRenderContext, whose fields use Vulkan types.
     target_link_libraries(engineg PUBLIC vulkan::vulkan)
@@ -80,6 +85,7 @@ function(engineg_add_editor_data)
         "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectSession.cpp"
         "${PROJECT_SOURCE_DIR}/src/editor/project/ProjectValidation.cpp"
         "${PROJECT_SOURCE_DIR}/src/editor/Strings.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/audio/AudioPipeline.cpp"
     )
     target_include_directories(engineg_editor_data PUBLIC "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(engineg_editor_data PRIVATE
@@ -134,6 +140,16 @@ function(engineg_add_test_targets)
     add_test(
         NAME animation_tests
         COMMAND animation_tests
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    )
+
+    engineg_add_executable(audio_tests
+        SOURCES "${PROJECT_SOURCE_DIR}/src/test/audio_tests.cpp"
+        LINK engineg Threads::Threads
+    )
+    add_test(
+        NAME audio_tests
+        COMMAND audio_tests
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     )
 

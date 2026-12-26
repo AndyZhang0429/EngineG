@@ -133,6 +133,40 @@ void EditorApp::drawNewProjectModal(){
         64,
         4320
     );
+    ImGui::Checkbox(
+        Strings::getString("engineg.project.resizable").c_str(),
+        &projectWindowResizable_
+    );
+    ImGui::InputText(
+        Strings::getString("engineg.project.window_x").c_str(),
+        projectWindowX_,
+        sizeof(projectWindowX_)
+    );
+    ImGui::InputText(
+        Strings::getString("engineg.project.window_y").c_str(),
+        projectWindowY_,
+        sizeof(projectWindowY_)
+    );
+    ImGui::SeparatorText(
+        Strings::getString("engineg.project.audio").c_str()
+    );
+    ImGui::InputText(
+        Strings::getString("engineg.project.audio_pipeline").c_str(),
+        projectAudioPipeline_,
+        sizeof(projectAudioPipeline_)
+    );
+    ImGui::SliderFloat(
+        Strings::getString("engineg.project.audio_master_volume").c_str(),
+        &projectAudioMasterVolume_,
+        0.0f,
+        1.0f,
+        "%.2f"
+    );
+    ImGui::Checkbox(
+        Strings::getString("engineg.project.audio_muted").c_str(),
+        &projectAudioMuted_
+    );
+    ImGui::Separator();
     ImGui::InputText(
         Strings::getString("engineg.common.parent_folder").c_str(),
         projectParent_,

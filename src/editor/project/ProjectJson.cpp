@@ -668,6 +668,102 @@ bool parseCanvasProp(const ordered_json& object, CanvasPropData& canvas,
     return readInt(object, "pipe", prefix, false, canvas.pipe, ctx);
 }
 
+bool parseAudioEmitterProp(
+    const ordered_json& object,
+    AudioEmitterPropData& emitter,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"clip", "autoplay", "loop", "volume", "pitch", "bus",
+         "attenuationModel", "minDistance", "maxDistance", "rolloff",
+         "innerAngle", "outerAngle", "outerGain", "doppler", "occlusion",
+         "reflections"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "clip", prefix, false, emitter.clip, ctx) && ok;
+    ok = readBool(object, "autoplay", prefix, false, emitter.autoplay, ctx) && ok;
+    ok = readBool(object, "loop", prefix, false, emitter.loop, ctx) && ok;
+    ok = readFloat(object, "volume", prefix, false, emitter.volume, ctx) && ok;
+    ok = readFloat(object, "pitch", prefix, false, emitter.pitch, ctx) && ok;
+    ok = readString(object, "bus", prefix, false, emitter.bus, ctx) && ok;
+    ok = readString(
+        object, "attenuationModel", prefix, false, emitter.attenuationModel, ctx
+    ) && ok;
+    ok = readFloat(object, "minDistance", prefix, false, emitter.minDistance, ctx) && ok;
+    ok = readFloat(object, "maxDistance", prefix, false, emitter.maxDistance, ctx) && ok;
+    ok = readFloat(object, "rolloff", prefix, false, emitter.rolloff, ctx) && ok;
+    ok = readFloat(object, "innerAngle", prefix, false, emitter.innerAngle, ctx) && ok;
+    ok = readFloat(object, "outerAngle", prefix, false, emitter.outerAngle, ctx) && ok;
+    ok = readFloat(object, "outerGain", prefix, false, emitter.outerGain, ctx) && ok;
+    ok = readFloat(object, "doppler", prefix, false, emitter.doppler, ctx) && ok;
+    ok = readBool(object, "occlusion", prefix, false, emitter.occlusion, ctx) && ok;
+    ok = readBool(object, "reflections", prefix, false, emitter.reflections, ctx) && ok;
+    return ok;
+}
+
+bool parseAudioSource2DProp(
+    const ordered_json& object,
+    AudioSource2DPropData& source,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"clip", "autoplay", "loop", "volume", "pitch", "pan", "bus"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "clip", prefix, false, source.clip, ctx) && ok;
+    ok = readBool(object, "autoplay", prefix, false, source.autoplay, ctx) && ok;
+    ok = readBool(object, "loop", prefix, false, source.loop, ctx) && ok;
+    ok = readFloat(object, "volume", prefix, false, source.volume, ctx) && ok;
+    ok = readFloat(object, "pitch", prefix, false, source.pitch, ctx) && ok;
+    ok = readFloat(object, "pan", prefix, false, source.pan, ctx) && ok;
+    ok = readString(object, "bus", prefix, false, source.bus, ctx) && ok;
+    return ok;
+}
+
+bool parseAcousticProp(
+    const ordered_json& object,
+    AcousticPropData& acoustic,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"enabled", "geometry", "absorption", "transmission", "scattering"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readBool(object, "enabled", prefix, false, acoustic.enabled, ctx) && ok;
+    ok = readString(object, "geometry", prefix, false, acoustic.geometry, ctx) && ok;
+    ok = readNumberArray(
+        object, "absorption", prefix, false, acoustic.absorption, ctx
+    ) && ok;
+    ok = readNumberArray(
+        object, "transmission", prefix, false, acoustic.transmission, ctx
+    ) && ok;
+    ok = readNumber(object, "scattering", prefix, false, acoustic.scattering, ctx) && ok;
+    return ok;
+}
+
+bool parseRecorderProp(
+    const ordered_json& object,
+    RecorderPropData& recorder,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    (void)recorder;
+    rejectUnknownFields(object, {}, prefix, ctx);
+    return true;
+}
+
 bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx){
     bool ok = true;
 
@@ -748,6 +844,38 @@ bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx)
             if(requireObject()){
                 ok = parseCanvasProp(value, parsed, prefix, ctx) && ok;
                 props.canvas = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "audioEmitter"){
+            AudioEmitterPropData parsed;
+            if(requireObject()){
+                ok = parseAudioEmitterProp(value, parsed, prefix, ctx) && ok;
+                props.audioEmitter = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "audioSource2D"){
+            AudioSource2DPropData parsed;
+            if(requireObject()){
+                ok = parseAudioSource2DProp(value, parsed, prefix, ctx) && ok;
+                props.audioSource2D = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "acoustic"){
+            AcousticPropData parsed;
+            if(requireObject()){
+                ok = parseAcousticProp(value, parsed, prefix, ctx) && ok;
+                props.acoustic = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "recorder"){
+            RecorderPropData parsed;
+            if(requireObject()){
+                ok = parseRecorderProp(value, parsed, prefix, ctx) && ok;
+                props.recorder = parsed;
             }else{
                 ok = false;
             }
@@ -917,6 +1045,131 @@ ordered_json numberArray(const std::array<double, 4>& values){
     return ordered_json::array({values[0], values[1], values[2], values[3]});
 }
 
+bool readIntOrNull(
+    const ordered_json& object,
+    const char* key,
+    const std::string& prefix,
+    std::optional<int>& out,
+    ParseContext& ctx
+){
+    const auto it = object.find(key);
+    const std::string path = joinField(prefix, key);
+    if(it == object.end()){
+        return true;
+    }
+    if(it->is_null()){
+        out.reset();
+        return true;
+    }
+    int value = 0;
+    if(!it->is_number_integer()){
+        ctx.error(path, "must be an integer or null");
+        return false;
+    }
+    if(!intFromJson(*it, value)){
+        ctx.error(
+            path,
+            Strings::getString("engineg.json.error.integer_out_of_range")
+        );
+        return false;
+    }
+    out = value;
+    return true;
+}
+
+bool parseEngineWindow(
+    const ordered_json& object,
+    EngineWindowData& window,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"x", "y", "width", "height", "title", "resizable"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readIntOrNull(object, "x", prefix, window.x, ctx) && ok;
+    ok = readIntOrNull(object, "y", prefix, window.y, ctx) && ok;
+    ok = readInt(object, "width", prefix, false, window.width, ctx) && ok;
+    ok = readInt(object, "height", prefix, false, window.height, ctx) && ok;
+    ok = readString(object, "title", prefix, false, window.title, ctx) && ok;
+    ok = readBool(object, "resizable", prefix, false, window.resizable, ctx) && ok;
+    return ok;
+}
+
+bool parseEngineData(
+    const ordered_json& object,
+    EngineData& engine,
+    ParseContext& ctx
+){
+    rejectUnknownFields(object, {"graphics", "audio"}, "engine", ctx);
+    bool ok = true;
+
+    const ordered_json* graphics = nullptr;
+    if(readObjectField(object, "graphics", "engine", false, graphics, ctx) &&
+       graphics != nullptr){
+        rejectUnknownFields(*graphics, {"window"}, "engine.graphics", ctx);
+        const ordered_json* window = nullptr;
+        if(readObjectField(
+               *graphics,
+               "window",
+               "engine.graphics",
+               false,
+               window,
+               ctx
+           ) && window != nullptr){
+            ok = parseEngineWindow(
+                *window,
+                engine.graphics.window,
+                "engine.graphics.window",
+                ctx
+            ) && ok;
+        }
+    }else if(graphics == nullptr && object.contains("graphics")){
+        ok = false;
+    }
+
+    const ordered_json* audio = nullptr;
+    if(readObjectField(object, "audio", "engine", false, audio, ctx) &&
+       audio != nullptr){
+        rejectUnknownFields(
+            *audio,
+            {"pipeline", "masterVolume", "muted"},
+            "engine.audio",
+            ctx
+        );
+        ok = readString(
+            *audio,
+            "pipeline",
+            "engine.audio",
+            false,
+            engine.audio.pipeline,
+            ctx
+        ) && ok;
+        ok = readNumber(
+            *audio,
+            "masterVolume",
+            "engine.audio",
+            false,
+            engine.audio.masterVolume,
+            ctx
+        ) && ok;
+        ok = readBool(
+            *audio,
+            "muted",
+            "engine.audio",
+            false,
+            engine.audio.muted,
+            ctx
+        ) && ok;
+    }else if(audio == nullptr && object.contains("audio")){
+        ok = false;
+    }
+    return ok;
+}
+
 std::string dumpJson(const ordered_json& value){
     return value.dump(4, ' ', false, ordered_json::error_handler_t::replace) + "\n";
 }
@@ -924,17 +1177,36 @@ std::string dumpJson(const ordered_json& value){
 } // namespace
 
 std::string serializeProjectData(const ProjectData& data){
+    EngineWindowData window;
+    WindowData windowMirror;
+    resolveProjectWindow(data, window, windowMirror);
+
     ordered_json root;
     root["format"] = data.format;
-    root["version"] = data.version;
+    root["version"] = kProjectFormatVersion;
     root["name"] = data.name;
     root["target"] = data.target;
 
-    ordered_json window;
-    window["width"] = data.window.width;
-    window["height"] = data.window.height;
-    window["title"] = data.window.title;
-    root["window"] = std::move(window);
+    ordered_json windowJson;
+    windowJson["x"] = window.x.has_value() ? ordered_json(*window.x) : ordered_json(nullptr);
+    windowJson["y"] = window.y.has_value() ? ordered_json(*window.y) : ordered_json(nullptr);
+    windowJson["width"] = window.width;
+    windowJson["height"] = window.height;
+    windowJson["title"] = window.title;
+    windowJson["resizable"] = window.resizable;
+
+    ordered_json graphics;
+    graphics["window"] = std::move(windowJson);
+
+    ordered_json audio;
+    audio["pipeline"] = data.engine.audio.pipeline;
+    audio["masterVolume"] = data.engine.audio.masterVolume;
+    audio["muted"] = data.engine.audio.muted;
+
+    ordered_json engine;
+    engine["graphics"] = std::move(graphics);
+    engine["audio"] = std::move(audio);
+    root["engine"] = std::move(engine);
 
     return dumpJson(root);
 }
@@ -1102,6 +1374,52 @@ std::string serializeObject(const ObjectData& object){
         value["pipe"] = object.props.canvas->pipe;
         props["canvas"] = std::move(value);
     }
+    if(object.props.audioEmitter.has_value()){
+        const AudioEmitterPropData& emitter = *object.props.audioEmitter;
+        ordered_json value;
+        value["clip"] = emitter.clip;
+        value["autoplay"] = emitter.autoplay;
+        value["loop"] = emitter.loop;
+        value["volume"] = emitter.volume;
+        value["pitch"] = emitter.pitch;
+        value["bus"] = emitter.bus;
+        value["attenuationModel"] = emitter.attenuationModel;
+        value["minDistance"] = emitter.minDistance;
+        value["maxDistance"] = emitter.maxDistance;
+        value["rolloff"] = emitter.rolloff;
+        value["innerAngle"] = emitter.innerAngle;
+        value["outerAngle"] = emitter.outerAngle;
+        value["outerGain"] = emitter.outerGain;
+        value["doppler"] = emitter.doppler;
+        value["occlusion"] = emitter.occlusion;
+        value["reflections"] = emitter.reflections;
+        props["audioEmitter"] = std::move(value);
+    }
+    if(object.props.audioSource2D.has_value()){
+        const AudioSource2DPropData& source = *object.props.audioSource2D;
+        ordered_json value;
+        value["clip"] = source.clip;
+        value["autoplay"] = source.autoplay;
+        value["loop"] = source.loop;
+        value["volume"] = source.volume;
+        value["pitch"] = source.pitch;
+        value["pan"] = source.pan;
+        value["bus"] = source.bus;
+        props["audioSource2D"] = std::move(value);
+    }
+    if(object.props.acoustic.has_value()){
+        const AcousticPropData& acoustic = *object.props.acoustic;
+        ordered_json value;
+        value["enabled"] = acoustic.enabled;
+        value["geometry"] = acoustic.geometry;
+        value["absorption"] = numberArray(acoustic.absorption);
+        value["transmission"] = numberArray(acoustic.transmission);
+        value["scattering"] = acoustic.scattering;
+        props["acoustic"] = std::move(value);
+    }
+    if(object.props.recorder.has_value()){
+        props["recorder"] = ordered_json::object();
+    }
     root["props"] = std::move(props);
     root["behavior"] = object.behaviors;
 
@@ -1120,7 +1438,27 @@ bool parseProjectData(
     }
 
     ParseContext ctx{issues, location};
-    rejectUnknownFields(root, {"format", "version", "name", "target", "window"}, "", ctx);
+    int declaredVersion = 0;
+    const auto declaredVersionIt = root.find("version");
+    const bool legacy = declaredVersionIt != root.end() &&
+        declaredVersionIt->is_number_integer() &&
+        intFromJson(*declaredVersionIt, declaredVersion) &&
+        declaredVersion == kLegacyProjectFormatVersion;
+    if(legacy){
+        rejectUnknownFields(
+            root,
+            {"format", "version", "name", "target", "window"},
+            "",
+            ctx
+        );
+    }else{
+        rejectUnknownFields(
+            root,
+            {"format", "version", "name", "target", "engine"},
+            "",
+            ctx
+        );
+    }
 
     ProjectData parsed;
     bool ok = true;
@@ -1129,14 +1467,38 @@ bool parseProjectData(
     ok = readString(root, "name", "", true, parsed.name, ctx) && ok;
     ok = readString(root, "target", "", true, parsed.target, ctx) && ok;
 
-    const ordered_json* window = nullptr;
-    if(readObjectField(root, "window", "", true, window, ctx) && window != nullptr){
-        rejectUnknownFields(*window, {"width", "height", "title"}, "window", ctx);
-        ok = readInt(*window, "width", "window", true, parsed.window.width, ctx) && ok;
-        ok = readInt(*window, "height", "window", true, parsed.window.height, ctx) && ok;
-        ok = readString(*window, "title", "window", true, parsed.window.title, ctx) && ok;
+    if(legacy){
+        const ordered_json* window = nullptr;
+        if(readObjectField(root, "window", "", true, window, ctx) &&
+           window != nullptr){
+            rejectUnknownFields(
+                *window,
+                {"width", "height", "title"},
+                "window",
+                ctx
+            );
+            EngineWindowData& migrated = parsed.engine.graphics.window;
+            migrated.x.reset();
+            migrated.y.reset();
+            migrated.resizable = true;
+            ok = readInt(*window, "width", "window", true, migrated.width, ctx) && ok;
+            ok = readInt(*window, "height", "window", true, migrated.height, ctx) && ok;
+            ok = readString(*window, "title", "window", true, migrated.title, ctx) && ok;
+        }else{
+            ok = false;
+        }
     }else{
-        ok = false;
+        // v2 window.title defaults to the project name when omitted.
+        parsed.engine.graphics.window.title = parsed.name;
+        if(root.contains("engine")){
+            const ordered_json* engine = nullptr;
+            if(readObjectField(root, "engine", "", false, engine, ctx) &&
+               engine != nullptr){
+                ok = parseEngineData(*engine, parsed.engine, ctx) && ok;
+            }else{
+                ok = false;
+            }
+        }
     }
 
     if(parsed.format != kProjectDataFormat){
@@ -1149,7 +1511,8 @@ bool parseProjectData(
         );
         ok = false;
     }
-    if(parsed.version != kProjectFormatVersion){
+    if(parsed.version != kLegacyProjectFormatVersion &&
+       parsed.version != kProjectFormatVersion){
         ctx.error(
             "version",
             Strings::format(
@@ -1161,6 +1524,9 @@ bool parseProjectData(
         ok = false;
     }
 
+    parsed.version = kProjectFormatVersion;
+    parsed.window = mirrorWindowData(parsed.engine.graphics.window);
+    parsed.legacyWindowMirror = parsed.window;
     data = std::move(parsed);
     return ok && !ctx.failed;
 }
@@ -1336,13 +1702,13 @@ bool parseEngineState(
         );
         ok = false;
     }
-    if(parsed.version != kProjectFormatVersion){
+    if(parsed.version != kEngineStateFormatVersion){
         ctx.error(
             "version",
             Strings::format(
                 "engineg.json.error.unsupported_version",
                 parsed.version,
-                kProjectFormatVersion
+                kEngineStateFormatVersion
             )
         );
         ok = false;

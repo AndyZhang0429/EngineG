@@ -111,6 +111,14 @@ class PreviewWorld {
         GraphicPipe viewportPipe_;
         std::vector<std::unique_ptr<BasicObject>> objects_;
         std::unordered_map<int, BasicObject*> byId_;
+        // Invisible audio-only preview children. Visual preview objects never
+        // carry audio properties, so one shadow per audio component inherits
+        // the owning object's world transform.
+        std::unordered_map<int, BasicObject*> audioEmitterById_;
+        std::unordered_map<int, BasicObject*> acousticById_;
+        std::unordered_map<int, BasicObject*> recorderById_;
+        std::unordered_map<int, BasicObject2D*> audioSource2DById_;
+        std::vector<std::unique_ptr<BasicObject2D>> audio2DObjects_;
         struct LocalBounds {
             glm::vec3 minimum{0.0f};
             glm::vec3 maximum{0.0f};

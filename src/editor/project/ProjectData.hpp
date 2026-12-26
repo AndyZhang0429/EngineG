@@ -11,7 +11,9 @@
 
 namespace editor {
 
-inline constexpr int kProjectFormatVersion = 1;
+inline constexpr int kProjectFormatVersion = 2;
+inline constexpr int kLegacyProjectFormatVersion = 1;
+inline constexpr int kEngineStateFormatVersion = 1;
 inline constexpr const char* kProjectDataFormat = "engineg.data";
 inline constexpr const char* kEngineStateFormat = "engineg.engine";
 
@@ -21,14 +23,91 @@ struct WindowData {
     std::string title = "Demo";
 };
 
+struct EngineWindowData {
+    std::optional<int> x;
+    std::optional<int> y;
+    int width = 1600;
+    int height = 900;
+    std::string title = "Demo";
+    bool resizable = true;
+};
+
+struct EngineGraphicsData {
+    EngineWindowData window;
+};
+
+struct EngineAudioData {
+    // Relative to the project's Assets directory.
+    std::string pipeline = "Audio/pipeline.json";
+    double masterVolume = 0.85;
+    bool muted = false;
+};
+
+struct EngineData {
+    EngineGraphicsData graphics;
+    EngineAudioData audio;
+};
+
 // Contents of <Project>/data.json.
 struct ProjectData {
     std::string format = kProjectDataFormat;
     int version = kProjectFormatVersion;
     std::string name = "Demo";
     std::string target = "Demo";
+    // Canonical engine defaults (data.json.engine).
+    EngineData engine;
+    // Legacy v1 window view kept for source compatibility. The canonical
+    // window lives in engine.graphics.window; ProjectJson resolves edits made
+    // through either view (see resolveProjectWindow()).
     WindowData window;
+    // Values mirrored at the last parse/save; used to detect which of the two
+    // views was edited.
+    WindowData legacyWindowMirror;
 };
+
+inline bool sameWindowData(const WindowData& left, const WindowData& right){
+    return left.width == right.width &&
+        left.height == right.height &&
+        left.title == right.title;
+}
+
+inline WindowData mirrorWindowData(const EngineWindowData& window){
+    WindowData legacy;
+    legacy.width = window.width;
+    legacy.height = window.height;
+    legacy.title = window.title;
+    return legacy;
+}
+
+// Resolves legacy data.window edits against the canonical
+// engine.graphics.window and fills both views. New code should edit
+// engine.graphics.window directly.
+inline void resolveProjectWindow(
+    const ProjectData& data,
+    EngineWindowData& canonical,
+    WindowData& legacyMirror
+){
+    const WindowData canonicalView = mirrorWindowData(data.engine.graphics.window);
+    const bool legacyEdited = !sameWindowData(data.window, data.legacyWindowMirror);
+    const bool canonicalEdited = !sameWindowData(canonicalView, data.legacyWindowMirror);
+    canonical = data.engine.graphics.window;
+    if(legacyEdited && !canonicalEdited){
+        canonical.width = data.window.width;
+        canonical.height = data.window.height;
+        canonical.title = data.window.title;
+    }
+    legacyMirror = mirrorWindowData(canonical);
+}
+
+inline void normalizeProjectData(ProjectData& data){
+    EngineWindowData canonical;
+    WindowData mirror;
+    resolveProjectWindow(data, canonical, mirror);
+    data.engine.graphics.window = canonical;
+    data.window = mirror;
+    data.legacyWindowMirror = mirror;
+    data.version = kProjectFormatVersion;
+}
 
 // A GraphicPipe definition. Bindings live on camera/Canvas props. Image pipes
 // carry a runtime image whose size follows the connected canvas; there is no
@@ -111,7 +190,7 @@ struct PipelineLinkData {
 // Contents of <Project>/Objects/engine.json.
 struct EngineStateData {
     std::string format = kEngineStateFormat;
-    int version = kProjectFormatVersion;
+    int version = kEngineStateFormatVersion;
     int world3D = 0;
     int ui2D = 0;
     std::vector<PipeData> pipes;
@@ -228,6 +307,48 @@ struct CanvasPropData {
     int pipe = 0;
 };
 
+struct AudioEmitterPropData {
+    std::string clip;
+    bool autoplay = true;
+    bool loop = true;
+    float volume = 1.0f;
+    float pitch = 1.0f;
+    std::string bus = "SFX";
+    // "inverse", "linear" or "exponential".
+    std::string attenuationModel = "inverse";
+    float minDistance = 1.0f;
+    float maxDistance = 100.0f;
+    float rolloff = 1.0f;
+    float innerAngle = 360.0f;
+    float outerAngle = 360.0f;
+    float outerGain = 1.0f;
+    float doppler = 1.0f;
+    bool occlusion = true;
+    bool reflections = true;
+};
+
+struct AudioSource2DPropData {
+    std::string clip;
+    bool autoplay = true;
+    bool loop = true;
+    float volume = 1.0f;
+    float pitch = 1.0f;
+    float pan = 0.0f;
+    std::string bus = "SFX";
+};
+
+struct AcousticPropData {
+    bool enabled = true;
+    // "auto", "mesh" or "box".
+    std::string geometry = "auto";
+    std::array<double, 3> absorption = {0.15, 0.15, 0.15};
+    std::array<double, 3> transmission = {0.0, 0.0, 0.0};
+    double scattering = 0.2;
+};
+
+struct RecorderPropData {
+};
+
 // Every property is optional; the set of present properties defines what the
 // object can do. A world only permits its own subset (enforced by validation).
 struct PropsData {
@@ -239,6 +360,10 @@ struct PropsData {
     std::optional<AnimatorPropData> animator;
     std::optional<Rect2DPropData> rect;
     std::optional<CanvasPropData> canvas;
+    std::optional<AudioEmitterPropData> audioEmitter;
+    std::optional<AudioSource2DPropData> audioSource2D;
+    std::optional<AcousticPropData> acoustic;
+    std::optional<RecorderPropData> recorder;
 };
 
 // Contents of <Project>/Objects/<id>.json.

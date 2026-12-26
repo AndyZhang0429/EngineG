@@ -1,7 +1,7 @@
 # EngineG Project Properties and Engine Composition
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/project-properties.md)
-> Status: Planning draft (updated 2026-12-23)
+> Status: Implemented (updated 2026-12-26)
 > Related: [Project Structure Design](project-structure.md) · [Editor Design](editor.md) · [Audio/Video Export Design](audio-video-export.md)
 
 ## Overview
@@ -272,9 +272,9 @@ project properties in `Generated/EngineProperties.hpp`.
 
 ## Items
 
-- [ ] Implement project identity and engine properties in `data.json` v2 (default window properties and default audio configuration).
-- [ ] Implement `data.json` version upgrades, automatic migration, and strict field validation.
-- [ ] Make the engine own read-only project properties and use them to initialize the window and audio.
-- [ ] Implement the composition, interfaces, lifecycle, and thread boundaries of the graphics and audio parts.
-- [ ] Implement editor editing, round-trip saving, and validation of project properties.
-- [ ] Make generated programs run from project properties without reading configuration at runtime.
+- [x] Implement project identity and engine properties in `data.json` v2 (default window properties and default audio configuration).
+- [x] Implement `data.json` version upgrades, automatic migration, and strict field validation.
+- [x] Make the engine own read-only project properties and use them to initialize the window and audio.
+- [x] Implement the composition, interfaces, lifecycle, and thread boundaries of the graphics and audio parts.
+- [x] Implement editor editing, round-trip saving, and validation of project properties.
+- [x] Make generated programs run from project properties without reading configuration at runtime.

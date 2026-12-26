@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,7 @@ void EditorApp::drawProjectPanel(){
         refreshValidation();
     }
 
-    const Project& project = session_.project();
+    Project& project = session_.project();
     if(!statusText_.empty()){
         ImGui::TextColored(ImVec4(0.55f, 0.86f, 0.56f, 1.0f), "%s", statusText_.c_str());
     }
@@ -42,10 +43,13 @@ void EditorApp::drawProjectPanel(){
         Strings::getString("engineg.project.target").c_str(),
         project.data.target.c_str()
     );
+    EngineWindowData projectWindow;
+    WindowData projectWindowMirror;
+    resolveProjectWindow(project.data, projectWindow, projectWindowMirror);
     ImGui::Text(
         Strings::getString("engineg.project.window_default_size").c_str(),
-        project.data.window.width,
-        project.data.window.height
+        projectWindow.width,
+        projectWindow.height
     );
     ImGui::Text(
         Strings::getString("engineg.project.objects_pipes").c_str(),
@@ -101,6 +105,78 @@ void EditorApp::drawProjectPanel(){
         ImGui::EndPopup();
     }
     ImGui::EndDisabled();
+
+    bool projectDataChanged = false;
+    ImGui::SeparatorText(
+        Strings::getString("engineg.project.default_window").c_str()
+    );
+    EngineWindowData& engineWindow = project.data.engine.graphics.window;
+    projectDataChanged |= ImGui::DragInt(
+        Strings::getString("engineg.common.window_default_width").c_str(),
+        &engineWindow.width,
+        1.0f,
+        1,
+        16384
+    );
+    projectDataChanged |= ImGui::DragInt(
+        Strings::getString("engineg.common.window_default_height").c_str(),
+        &engineWindow.height,
+        1.0f,
+        1,
+        16384
+    );
+    char windowTitle[256];
+    std::snprintf(windowTitle, sizeof(windowTitle), "%s", engineWindow.title.c_str());
+    if(ImGui::InputText(
+           Strings::getString("engineg.common.window_default_title").c_str(),
+           windowTitle,
+           sizeof(windowTitle)
+       )){
+        engineWindow.title = windowTitle;
+        projectDataChanged = true;
+    }
+    projectDataChanged |= ImGui::Checkbox(
+        Strings::getString("engineg.project.resizable").c_str(),
+        &engineWindow.resizable
+    );
+
+    ImGui::SeparatorText(
+        Strings::getString("engineg.project.audio").c_str()
+    );
+    EngineAudioData& engineAudio = project.data.engine.audio;
+    char pipeline[512];
+    std::snprintf(pipeline, sizeof(pipeline), "%s", engineAudio.pipeline.c_str());
+    if(ImGui::InputText(
+           Strings::getString("engineg.project.audio_pipeline").c_str(),
+           pipeline,
+           sizeof(pipeline)
+       )){
+        engineAudio.pipeline = pipeline;
+        projectDataChanged = true;
+    }
+    std::string droppedPipeline;
+    if(acceptFilePathDrop("Assets/", droppedPipeline)){
+        engineAudio.pipeline = droppedPipeline;
+        projectDataChanged = true;
+    }
+    const double masterVolumeMinimum = 0.0;
+    const double masterVolumeMaximum = 1.0;
+    projectDataChanged |= ImGui::SliderScalar(
+        Strings::getString("engineg.project.audio_master_volume").c_str(),
+        ImGuiDataType_Double,
+        &engineAudio.masterVolume,
+        &masterVolumeMinimum,
+        &masterVolumeMaximum,
+        "%.2f"
+    );
+    projectDataChanged |= ImGui::Checkbox(
+        Strings::getString("engineg.project.audio_muted").c_str(),
+        &engineAudio.muted
+    );
+    if(projectDataChanged){
+        normalizeProjectData(project.data);
+        markModified();
+    }
 
     ImGui::SeparatorText(
         Strings::getString("engineg.project.validation").c_str()

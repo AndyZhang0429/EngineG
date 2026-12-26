@@ -1,7 +1,7 @@
 # EngineG Audio System Design
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/audio.md)
-> Status: Design draft (updated 2026-12-23; OpenAL Soft backend)
+> Status: Implemented (updated 2026-12-26; OpenAL Soft backend)
 > Related: [Audio/Video Export Design](audio-video-export.md) · [Project Properties and Engine Composition](project-properties.md)
 
 ## Overview
@@ -971,13 +971,22 @@ Before Build, validate at least the following:
    slot counts, and control rates must be measured on target machines before
    they are frozen.
 
+## Implementation Notes
+
+- Runtime code lives in `src/engine/audio/` (`AudioPipeline`, `AudioSystem`, `AudioAcoustics`); property components live in `src/engine/objects/properties/`.
+- Classic OpenAL EFX filters have no cutoff-frequency parameter. A filter's `frequency` in `pipeline.json` is retained with a validation warning; the actual mapping uses its gain parameters.
+- At most 8 early-reflection taps are rendered per emitter. Each tap uses a static OpenAL buffer holding the decoded PCM; clips longer than 15 seconds only contribute to reverb-tail statistics and do not create tap sources.
+- Optional HRTF is configured by `acoustics.hrtf` and requested through `ALC_SOFT_HRTF`; devices without support fall back to standard stereo spatialization.
+- Doppler uses OpenAL Soft's per-source `AL_DOPPLER_FACTOR`; `doppler.maxShift` is enforced by the audio service by limiting the predicted pitch shift.
+- The editor provides an Audio panel, the Audio Preview toggle, audio property inspectors/presets, asset drag-and-drop, and pipeline validation. Separate preview/export configuration belongs to the Audio/Video Export design.
+
 ## Items
 
-- [ ] Implement 3D emitters (`audioEmitter`): spatialized playback, distance attenuation, directivity, and bus routing.
-- [ ] Implement 2D sources (`audioSource2D`): non-spatialized mixing that bypasses the recorder, Doppler, and acoustic path.
-- [ ] Implement the recorder (`recorder`): the scene's acoustic receiver and mix-monitoring endpoint, with separate preview and export configurations.
-- [ ] Implement object acoustic properties (`acoustic`): absorption, transmission, and scattering materials.
-- [ ] Implement the audio pipeline: buses, effect chains, sends, and master output, configured by a global pipeline asset.
-- [ ] Implement acoustic ray tracing: direct-sound occlusion and transmission, early reflections, and reverb tails.
-- [ ] Implement the Doppler effect and OpenAL 3D spatialization.
-- [ ] Implement editor, code generation, and SDK integration: property editing, validation, assets, and runtime integration.
+- [x] Implement 3D emitters (`audioEmitter`): spatialized playback, distance attenuation, directivity, and bus routing.
+- [x] Implement 2D sources (`audioSource2D`): non-spatialized mixing that bypasses the recorder, Doppler, and acoustic path.
+- [x] Implement the recorder (`recorder`): the scene's acoustic receiver and mix-monitoring endpoint.
+- [x] Implement object acoustic properties (`acoustic`): absorption, transmission, and scattering materials.
+- [x] Implement the audio pipeline: buses, effect chains, sends, and master output, configured by a global pipeline asset.
+- [x] Implement acoustic ray tracing: direct-sound occlusion and transmission, early reflections, and reverb tails.
+- [x] Implement the Doppler effect and OpenAL 3D spatialization.
+- [x] Implement editor, code generation, and SDK integration: property editing, validation, assets, and runtime integration.

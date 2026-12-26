@@ -17,6 +17,10 @@ function(engineg_load_packages)
     load_package(zlib NONE NONE)
     # JSON reader/writer for the editor project data layer.
     load_package(nlohmann_json 3.12.0 NONE)
+    # Audio backend (OpenAL Soft, built statically) and PCM decoding
+    # (miniaudio header-only; the runtime defines MINIAUDIO_IMPLEMENTATION).
+    load_package(openal 1.24 NONE)
+    load_package(miniaudio NONE NONE)
     # Cross-platform native helpers used by the platform layer.
     load_package(portable-file-dialogs NONE NONE)
     load_package(reproc NONE NONE)

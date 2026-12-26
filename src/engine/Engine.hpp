@@ -2,9 +2,11 @@
 #define ENGINE_HPP
 
 #include "PipelineMappingGraph.hpp"
+#include "EngineProperties.hpp"
 
 #include <vulkan/vulkan.h>
 
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -12,6 +14,7 @@
 
 class BasicObject;
 class BasicObject2D;
+class AudioControl;
 class Pipe;
 struct GLFWwindow;
 
@@ -79,6 +82,11 @@ class Engine {
             int height = 720,
             const std::string& title = "EngineG"
         );
+        // Preferred constructors for generated projects: window defaults,
+        // audio defaults and (in the future) other engine properties come from
+        // the project's EngineProperties.
+        Engine(BasicObject* rootObject, BasicObject2D* root2D, const EngineProperties& properties);
+        Engine(BasicObject* rootObject, const EngineProperties& properties);
         ~Engine();
 
         Engine(const Engine&) = delete;
@@ -110,6 +118,15 @@ class Engine {
         void render();
         BasicObject* rootObject() const;
         BasicObject2D* root2D() const;
+
+        // Read-only startup properties. Runtime window changes and audio
+        // control changes never write back to this value.
+        const EngineProperties& properties() const;
+        const EngineGraphicsProperties& graphics() const;
+        // Global audio controls (master volume, mute, bus gains, acoustics).
+        // Safe no-ops when audio is disabled because no device was available.
+        AudioControl& audio();
+        const AudioControl& audio() const;
 
         GLFWwindow* window() const;
         EngineRenderContext renderContext() const;
@@ -174,10 +191,28 @@ class Engine {
         const MouseState& mouseState() const;
 
     private:
+        void initialize(
+            BasicObject* rootObject,
+            BasicObject2D* root2D,
+            const EngineProperties& properties
+        );
+
         class Impl;
 
         Impl* impl = nullptr;
+        EngineProperties properties_;
         mutable std::recursive_mutex sceneMutex_;
 };
+
+namespace engineg {
+
+// Project asset root (the directory that contains Audio/, Images, Models,
+// Shaders, ...). Generated projects and the editor set this before creating
+// scene objects / Engine. An empty value falls back to <cwd>/Assets when it
+// exists, otherwise <cwd>.
+void setAssetRoot(const std::filesystem::path& root);
+std::filesystem::path assetRoot();
+
+} // namespace engineg
 
 #endif

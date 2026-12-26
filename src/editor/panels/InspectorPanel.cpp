@@ -672,6 +672,284 @@ void EditorApp::drawInspectorPanel(){
         ImGui::PopID();
     }
 
+    if(object->props.audioEmitter.has_value()){
+        ImGui::PushID("audioEmitter");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.audio_emitter").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            AudioEmitterPropData& emitter = *object->props.audioEmitter;
+            char clip[256];
+            std::snprintf(clip, sizeof(clip), "%s", emitter.clip.c_str());
+            if(ImGui::InputText(
+                   Strings::getString("engineg.inspector.audio.clip").c_str(),
+                   clip,
+                   sizeof(clip)
+               )){
+                emitter.clip = clip;
+                changed = true;
+            }
+            std::string droppedClip;
+            if(acceptFilePathDrop("Assets/Audio/", droppedClip)){
+                emitter.clip = droppedClip;
+                changed = true;
+            }
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.audio.autoplay").c_str(),
+                &emitter.autoplay
+            );
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.audio.loop").c_str(),
+                &emitter.loop
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.volume").c_str(),
+                &emitter.volume, 0.01f, 0.0f, 16.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.pitch").c_str(),
+                &emitter.pitch, 0.01f, 0.01f, 16.0f
+            );
+            char bus[128];
+            std::snprintf(bus, sizeof(bus), "%s", emitter.bus.c_str());
+            if(ImGui::InputText(
+                   Strings::getString("engineg.inspector.audio.bus").c_str(),
+                   bus,
+                   sizeof(bus)
+               )){
+                emitter.bus = bus;
+                changed = true;
+            }
+            const std::string attenuationInverse =
+                Strings::getString("engineg.inspector.audio.attenuation.inverse");
+            const std::string attenuationLinear =
+                Strings::getString("engineg.inspector.audio.attenuation.linear");
+            const std::string attenuationExponential =
+                Strings::getString("engineg.inspector.audio.attenuation.exponential");
+            const char* attenuationItems[] = {
+                attenuationInverse.c_str(),
+                attenuationLinear.c_str(),
+                attenuationExponential.c_str()
+            };
+            int attenuationIndex = emitter.attenuationModel == "linear"
+                ? 1 : (emitter.attenuationModel == "exponential" ? 2 : 0);
+            if(ImGui::Combo(
+                   Strings::getString("engineg.inspector.audio.attenuation").c_str(),
+                   &attenuationIndex,
+                   attenuationItems,
+                   3
+               )){
+                emitter.attenuationModel = attenuationIndex == 1
+                    ? "linear" : (attenuationIndex == 2 ? "exponential" : "inverse");
+                changed = true;
+            }
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.min_distance").c_str(),
+                &emitter.minDistance, 0.05f, 0.001f, 100000.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.max_distance").c_str(),
+                &emitter.maxDistance, 0.1f, 0.001f, 100000.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.rolloff").c_str(),
+                &emitter.rolloff, 0.01f, 0.0f, 100.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.inner_angle").c_str(),
+                &emitter.innerAngle, 0.5f, 0.0f, 360.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.outer_angle").c_str(),
+                &emitter.outerAngle, 0.5f, 0.0f, 360.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.outer_gain").c_str(),
+                &emitter.outerGain, 0.01f, 0.0f, 1.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.doppler").c_str(),
+                &emitter.doppler, 0.01f, 0.0f, 2.0f
+            );
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.audio.occlusion").c_str(),
+                &emitter.occlusion
+            );
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.audio.reflections").c_str(),
+                &emitter.reflections
+            );
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.audio.emitter.remove").c_str()
+               )){
+                removeProperty = "audioEmitter";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.audioSource2D.has_value()){
+        ImGui::PushID("audioSource2D");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.audio_source_2d").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            AudioSource2DPropData& source = *object->props.audioSource2D;
+            char clip[256];
+            std::snprintf(clip, sizeof(clip), "%s", source.clip.c_str());
+            if(ImGui::InputText(
+                   Strings::getString("engineg.inspector.audio.clip").c_str(),
+                   clip,
+                   sizeof(clip)
+               )){
+                source.clip = clip;
+                changed = true;
+            }
+            std::string droppedClip;
+            if(acceptFilePathDrop("Assets/Audio/", droppedClip)){
+                source.clip = droppedClip;
+                changed = true;
+            }
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.audio.autoplay").c_str(),
+                &source.autoplay
+            );
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.audio.loop").c_str(),
+                &source.loop
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.volume").c_str(),
+                &source.volume, 0.01f, 0.0f, 16.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.pitch").c_str(),
+                &source.pitch, 0.01f, 0.01f, 16.0f
+            );
+            changed |= ImGui::DragFloat(
+                Strings::getString("engineg.inspector.audio.pan").c_str(),
+                &source.pan, 0.01f, -1.0f, 1.0f
+            );
+            char bus[128];
+            std::snprintf(bus, sizeof(bus), "%s", source.bus.c_str());
+            if(ImGui::InputText(
+                   Strings::getString("engineg.inspector.audio.bus").c_str(),
+                   bus,
+                   sizeof(bus)
+               )){
+                source.bus = bus;
+                changed = true;
+            }
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.audio.source2d.remove").c_str()
+               )){
+                removeProperty = "audioSource2D";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.acoustic.has_value()){
+        ImGui::PushID("acoustic");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.acoustic").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            AcousticPropData& acoustic = *object->props.acoustic;
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.audio.enabled").c_str(),
+                &acoustic.enabled
+            );
+            const std::string geometryAuto =
+                Strings::getString("engineg.inspector.audio.geometry.auto");
+            const std::string geometryMesh =
+                Strings::getString("engineg.inspector.audio.geometry.mesh");
+            const std::string geometryBox =
+                Strings::getString("engineg.inspector.audio.geometry.box");
+            const char* geometryItems[] = {
+                geometryAuto.c_str(),
+                geometryMesh.c_str(),
+                geometryBox.c_str()
+            };
+            int geometryIndex = acoustic.geometry == "mesh"
+                ? 1 : (acoustic.geometry == "box" ? 2 : 0);
+            if(ImGui::Combo(
+                   Strings::getString("engineg.inspector.audio.geometry").c_str(),
+                   &geometryIndex,
+                   geometryItems,
+                   3
+               )){
+                acoustic.geometry = geometryIndex == 1
+                    ? "mesh" : (geometryIndex == 2 ? "box" : "auto");
+                changed = true;
+            }
+            const double minimum = 0.0;
+            const double maximum = 1.0;
+            changed |= ImGui::DragScalarN(
+                Strings::getString("engineg.inspector.audio.absorption").c_str(),
+                ImGuiDataType_Double,
+                acoustic.absorption.data(),
+                3,
+                0.005f,
+                &minimum,
+                &maximum,
+                "%.3f"
+            );
+            changed |= ImGui::DragScalarN(
+                Strings::getString("engineg.inspector.audio.transmission").c_str(),
+                ImGuiDataType_Double,
+                acoustic.transmission.data(),
+                3,
+                0.005f,
+                &minimum,
+                &maximum,
+                "%.3f"
+            );
+            changed |= ImGui::DragScalar(
+                Strings::getString("engineg.inspector.audio.scattering").c_str(),
+                ImGuiDataType_Double,
+                &acoustic.scattering,
+                0.005f,
+                &minimum,
+                &maximum,
+                "%.3f"
+            );
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.audio.acoustic.remove").c_str()
+               )){
+                removeProperty = "acoustic";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.recorder.has_value()){
+        ImGui::PushID("recorder");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.recorder").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            ImGui::TextWrapped(
+                "%s",
+                Strings::getString("engineg.inspector.audio.recorder_hint").c_str()
+            );
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.audio.recorder.remove").c_str()
+               )){
+                removeProperty = "recorder";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
     if(!removeProperty.empty()){
         if(removeProperty == "mesh") object->props.mesh.reset();
         else if(removeProperty == "shader") object->props.shader.reset();
@@ -685,6 +963,14 @@ void EditorApp::drawInspectorPanel(){
             object->props.rect.reset();
         }else if(removeProperty == "canvas"){
             object->props.canvas.reset();
+        }else if(removeProperty == "audioEmitter"){
+            object->props.audioEmitter.reset();
+        }else if(removeProperty == "audioSource2D"){
+            object->props.audioSource2D.reset();
+        }else if(removeProperty == "acoustic"){
+            object->props.acoustic.reset();
+        }else if(removeProperty == "recorder"){
+            object->props.recorder.reset();
         }
         structureChanged = true;
     }
@@ -768,6 +1054,30 @@ void EditorApp::drawInspectorPanel(){
                     }
                 );
             }
+            if(!object->props.audioEmitter.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.audio_emitter").c_str(),
+                    [&](){
+                    object->props.audioEmitter = AudioEmitterPropData{};
+                    }
+                );
+            }
+            if(!object->props.acoustic.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.acoustic").c_str(),
+                    [&](){
+                    object->props.acoustic = AcousticPropData{};
+                    }
+                );
+            }
+            if(!object->props.recorder.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.recorder").c_str(),
+                    [&](){
+                    object->props.recorder = RecorderPropData{};
+                    }
+                );
+            }
         }else{
             if(!object->props.rect.has_value()){
                 addEntry(
@@ -782,6 +1092,14 @@ void EditorApp::drawInspectorPanel(){
                     Strings::getString("engineg.property.canvas").c_str(),
                     [&](){
                     object->props.canvas = CanvasPropData{};
+                    }
+                );
+            }
+            if(!object->props.audioSource2D.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.audio_source_2d").c_str(),
+                    [&](){
+                    object->props.audioSource2D = AudioSource2DPropData{};
                     }
                 );
             }

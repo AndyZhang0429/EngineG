@@ -44,7 +44,8 @@ std::string EditorApp::previewSignature() const{
 
     for(const auto& entry : project.objects){
         const ObjectData& object = entry.second;
-        if(object.world != World::ThreeD){
+        if(object.world != World::ThreeD &&
+           !(object.world == World::TwoD && object.props.audioSource2D.has_value())){
             continue;
         }
         signature += std::to_string(entry.first);
@@ -52,6 +53,10 @@ std::string EditorApp::previewSignature() const{
         signature += object.props.mesh.has_value() ? 'm' : '-';
         signature += object.props.light.has_value() ? 'l' : '-';
         signature += object.props.animator.has_value() ? 'a' : '-';
+        signature += object.props.audioEmitter.has_value() ? 'e' : '-';
+        signature += object.props.acoustic.has_value() ? 'h' : '-';
+        signature += object.props.recorder.has_value() ? 'r' : '-';
+        signature += object.props.audioSource2D.has_value() ? 's' : '-';
         if(object.props.mesh.has_value()){
             signature += '=';
             signature += object.props.mesh->source;

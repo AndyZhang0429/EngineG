@@ -10,6 +10,7 @@
 #include "Strings.hpp"
 
 #include <engine/Engine.hpp>
+#include <engine/audio/AudioPipeline.hpp>
 
 #include <vulkan/vulkan.h>
 
@@ -102,6 +103,7 @@ class EditorApp {
         void drawFileBrowserPanel();
         void drawInspectorPanel();
         void drawProjectPanel();
+        void drawAudioPanel();
         void drawScenePanel();
         void drawGamePanel();
         void drawPreferencesWindow();
@@ -289,6 +291,8 @@ class EditorApp {
         bool sceneViewportActive_ = false;
         bool scenePanelVisible_ = false;
         bool gamePanelVisible_ = false;
+        // Editor preview audio is muted by default; the View menu toggles it.
+        bool audioPreview_ = false;
         bool focusScenePending_ = false;
         bool focusGamePending_ = false;
         bool focusLayout2DPending_ = false;
@@ -298,6 +302,15 @@ class EditorApp {
         bool focusObjectsPending_ = false;
         bool focusInspectorPending_ = false;
         bool focusProjectPending_ = false;
+        bool focusAudioPending_ = false;
+        // Dockable audio pipeline editor state.
+        AudioPipeline audioPanelPipeline_;
+        std::vector<AudioPipelineDiagnostic> audioPanelDiagnostics_;
+        std::string audioPanelLoadedAsset_;
+        std::filesystem::path audioPanelLoadedRoot_;
+        bool audioPanelInitialized_ = false;
+        bool audioPanelDirty_ = false;
+        std::string audioPanelStatus_;
         bool preferencesOpen_ = false;
         std::array<PanelShortcut, 10> panelShortcuts_ = kDefaultPanelShortcuts;
         bool sceneLeftDragActive_ = false;
@@ -360,6 +373,12 @@ class EditorApp {
         char projectWindowTitle_[256] = {};
         int projectWindowWidth_ = 1600;
         int projectWindowHeight_ = 900;
+        char projectWindowX_[32] = {};
+        char projectWindowY_[32] = {};
+        bool projectWindowResizable_ = true;
+        char projectAudioPipeline_[256] = {};
+        float projectAudioMasterVolume_ = 0.85f;
+        bool projectAudioMuted_ = false;
         char openProjectPath_[1024] = {};
         int newObjectPreset_ = 0;
         std::vector<std::string> recentProjects_;

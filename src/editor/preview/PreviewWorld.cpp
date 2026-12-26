@@ -2,8 +2,12 @@
 #include "editor/Strings.hpp"
 
 #include <engine/objects/properties/AnimatorProp.hpp>
+#include <engine/objects/properties/AcousticProp.hpp>
+#include <engine/objects/properties/AudioEmitterProp.hpp>
+#include <engine/objects/properties/AudioSource2DProp.hpp>
 #include <engine/objects/properties/Light.hpp>
 #include <engine/objects/properties/Mesh.hpp>
+#include <engine/objects/properties/RecorderProp.hpp>
 #include <engine/objects/properties/Shader.hpp>
 
 #include <glm/gtc/quaternion.hpp>
@@ -50,6 +54,18 @@ class PreviewSkinnedMeshLight3D final :
     registerProperty(ShaderProp),
     registerProperty(AnimatorProp),
     registerProperty(LightProp) {
+};
+
+class PreviewAudioEmitter3D final : public BasicObject, registerProperty(AudioEmitterProp) {
+};
+
+class PreviewAcoustic3D final : public BasicObject, registerProperty(AcousticProp) {
+};
+
+class PreviewRecorder3D final : public BasicObject, registerProperty(RecorderProp) {
+};
+
+class PreviewAudioSource2D final : public BasicObject2D, registerProperty(AudioSource2DProp) {
 };
 
 Transform toTransform(const TransformData& data){
@@ -189,6 +205,53 @@ void copyAnimator(const AnimatorPropData& data, AnimatorProp& animator){
     animator.autoplay = data.autoplay;
 }
 
+void copyAudioEmitter(const AudioEmitterPropData& data, AudioEmitterProp& emitter){
+    emitter.clip = data.clip;
+    emitter.autoplay = data.autoplay;
+    emitter.loop = data.loop;
+    emitter.volume = data.volume;
+    emitter.pitch = data.pitch;
+    emitter.bus = data.bus;
+    emitter.attenuationModel = data.attenuationModel == "linear"
+        ? AudioEmitterProp::AttenuationModel::Linear
+        : (data.attenuationModel == "exponential"
+            ? AudioEmitterProp::AttenuationModel::Exponential
+            : AudioEmitterProp::AttenuationModel::Inverse);
+    emitter.minDistance = data.minDistance;
+    emitter.maxDistance = data.maxDistance;
+    emitter.rolloff = data.rolloff;
+    emitter.innerAngle = data.innerAngle;
+    emitter.outerAngle = data.outerAngle;
+    emitter.outerGain = data.outerGain;
+    emitter.doppler = data.doppler;
+    emitter.occlusion = data.occlusion;
+    emitter.reflections = data.reflections;
+}
+
+void copyAcoustic(const AcousticPropData& data, AcousticProp& acoustic){
+    acoustic.enabled = data.enabled;
+    acoustic.geometry = data.geometry == "mesh"
+        ? AcousticProp::Geometry::Mesh
+        : (data.geometry == "box"
+            ? AcousticProp::Geometry::Box
+            : AcousticProp::Geometry::Auto);
+    for(std::size_t band = 0; band < 3; ++band){
+        acoustic.absorption[band] = static_cast<float>(data.absorption[band]);
+        acoustic.transmission[band] = static_cast<float>(data.transmission[band]);
+    }
+    acoustic.scattering = static_cast<float>(data.scattering);
+}
+
+void copyAudioSource2D(const AudioSource2DPropData& data, AudioSource2DProp& source){
+    source.clip = data.clip;
+    source.autoplay = data.autoplay;
+    source.loop = data.loop;
+    source.volume = data.volume;
+    source.pitch = data.pitch;
+    source.pan = data.pan;
+    source.bus = data.bus;
+}
+
 } // namespace
 
 EditorCamera3D::EditorCamera3D(){
@@ -218,6 +281,11 @@ void PreviewWorld::clear(){
     root2D_.const_children.push_back(&viewportCanvas_);
     objects_.clear();
     byId_.clear();
+    audioEmitterById_.clear();
+    acousticById_.clear();
+    recorderById_.clear();
+    audioSource2DById_.clear();
+    audio2DObjects_.clear();
     localBounds_.clear();
     errors_.clear();
 }
@@ -522,6 +590,32 @@ void PreviewWorld::rebuild(const Project& project, const std::filesystem::path& 
             root3D_.const_children.push_back(raw);
         }
 
+        // Invisible audio-only children inherit the owning object's world
+        // transform so the scene preview can drive the engine audio part.
+        if(data->props.audioEmitter.has_value()){
+            auto audio = std::make_unique<PreviewAudioEmitter3D>();
+            copyAudioEmitter(*data->props.audioEmitter, *audio);
+            BasicObject* audioRaw = audio.get();
+            raw->const_children.push_back(audioRaw);
+            audioEmitterById_[id] = audioRaw;
+            objects_.push_back(std::move(audio));
+        }
+        if(data->props.acoustic.has_value()){
+            auto audio = std::make_unique<PreviewAcoustic3D>();
+            copyAcoustic(*data->props.acoustic, *audio);
+            BasicObject* audioRaw = audio.get();
+            raw->const_children.push_back(audioRaw);
+            acousticById_[id] = audioRaw;
+            objects_.push_back(std::move(audio));
+        }
+        if(data->props.recorder.has_value()){
+            auto audio = std::make_unique<PreviewRecorder3D>();
+            BasicObject* audioRaw = audio.get();
+            raw->const_children.push_back(audioRaw);
+            recorderById_[id] = audioRaw;
+            objects_.push_back(std::move(audio));
+        }
+
         for(const int childId : data->children){
             self(self, childId, raw);
         }
@@ -529,6 +623,21 @@ void PreviewWorld::rebuild(const Project& project, const std::filesystem::path& 
 
     if(project.findObject(project.engine.world3D) != nullptr){
         buildObject(buildObject, project.engine.world3D, nullptr);
+    }
+
+    // Scene preview hides project 2D visuals, but 2D audio sources are not
+    // spatialized and still take part in the mix.
+    for(const auto& entry : project.objects){
+        const ObjectData& data = entry.second;
+        if(data.world != World::TwoD || !data.props.audioSource2D.has_value()){
+            continue;
+        }
+        auto audio = std::make_unique<PreviewAudioSource2D>();
+        copyAudioSource2D(*data.props.audioSource2D, *audio);
+        BasicObject2D* audioRaw = audio.get();
+        root2D_.const_children.push_back(audioRaw);
+        audioSource2DById_[entry.first] = audioRaw;
+        audio2DObjects_.push_back(std::move(audio));
     }
 }
 
@@ -556,6 +665,33 @@ void PreviewWorld::sync(const Project& project){
             if(AnimatorProp* animator = dynamic_cast<AnimatorProp*>(preview)){
                 copyAnimator(*data->props.animator, *animator);
             }
+        }
+    }
+    for(const auto& entry : audioEmitterById_){
+        const ObjectData* data = project.findObject(entry.first);
+        if(data == nullptr || !data->props.audioEmitter.has_value()){
+            continue;
+        }
+        if(AudioEmitterProp* emitter = dynamic_cast<AudioEmitterProp*>(entry.second)){
+            copyAudioEmitter(*data->props.audioEmitter, *emitter);
+        }
+    }
+    for(const auto& entry : acousticById_){
+        const ObjectData* data = project.findObject(entry.first);
+        if(data == nullptr || !data->props.acoustic.has_value()){
+            continue;
+        }
+        if(AcousticProp* acoustic = dynamic_cast<AcousticProp*>(entry.second)){
+            copyAcoustic(*data->props.acoustic, *acoustic);
+        }
+    }
+    for(const auto& entry : audioSource2DById_){
+        const ObjectData* data = project.findObject(entry.first);
+        if(data == nullptr || !data->props.audioSource2D.has_value()){
+            continue;
+        }
+        if(AudioSource2DProp* source = dynamic_cast<AudioSource2DProp*>(entry.second)){
+            copyAudioSource2D(*data->props.audioSource2D, *source);
         }
     }
 }

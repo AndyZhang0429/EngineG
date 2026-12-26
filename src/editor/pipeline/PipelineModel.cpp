@@ -191,12 +191,15 @@ PipelineGraph buildPipelineGraph(
 ){
     PipelineGraph graph;
 
+    EngineWindowData window;
+    WindowData windowMirror;
+    resolveProjectWindow(project.data, window, windowMirror);
     const int referenceWidth = reference.width > 0
         ? reference.width
-        : project.data.window.width;
+        : window.width;
     const int referenceHeight = reference.height > 0
         ? reference.height
-        : project.data.window.height;
+        : window.height;
 
     std::unordered_map<int, std::vector<int>> cameraRefs;
     std::unordered_map<int, std::vector<int>> canvasRefs;

@@ -4,14 +4,20 @@
 
 #include "ImageOpShaderData.hpp"
 #include "animation/AnimationRuntime.hpp"
+#include "audio/AudioSystem.hpp"
+#include "audio/AudioAcoustics.hpp"
 #include "objects/BasicObject.hpp"
 #include "objects/BasicObject2D.hpp"
 #include "objects/Canvas.hpp"
+#include "objects/properties/AcousticProp.hpp"
+#include "objects/properties/AudioEmitterProp.hpp"
+#include "objects/properties/AudioSource2DProp.hpp"
 #include "objects/properties/Camera.hpp"
 #include "objects/properties/GraphicPipeInput.hpp"
 #include "objects/properties/Rect2D.hpp"
 #include "objects/properties/Light.hpp"
 #include "objects/properties/Mesh.hpp"
+#include "objects/properties/RecorderProp.hpp"
 #include "objects/properties/Shader.hpp"
 
 #include <algorithm>
@@ -48,6 +54,11 @@
 #include <GLFW/glfw3.h>
 
 namespace {
+
+std::filesystem::path& globalAssetRoot(){
+    static std::filesystem::path root;
+    return root;
+}
 
 constexpr uint32_t kFramesInFlight = 2;
 constexpr uint32_t kMaxLights = 8;
@@ -731,6 +742,283 @@ glm::mat4 toMatrix(const Transform& transform){
     return matrix;
 }
 
+std::array<float, 3> toFloat3(const glm::vec3& value){
+    return {value.x, value.y, value.z};
+}
+
+void setAudioSourceTransform(
+    AudioSourceDesc& desc,
+    const glm::mat4& worldMatrix
+){
+    const glm::vec3 position = glm::vec3(worldMatrix[3]);
+    glm::vec3 forward = glm::mat3(worldMatrix) * glm::vec3(0.0f, 0.0f, -1.0f);
+    glm::vec3 up = glm::mat3(worldMatrix) * glm::vec3(0.0f, 1.0f, 0.0f);
+    if(glm::length(forward) > 1.0e-6f){
+        forward = glm::normalize(forward);
+    }else{
+        forward = glm::vec3(0.0f, 0.0f, -1.0f);
+    }
+    if(glm::length(up) > 1.0e-6f){
+        up = glm::normalize(up);
+    }else{
+        up = glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+    desc.position = toFloat3(position);
+    desc.forward = toFloat3(forward);
+    desc.up = toFloat3(up);
+}
+
+void appendAcousticTriangle(
+    std::vector<AudioAcousticTriangle>& triangles,
+    const void* object,
+    const AcousticProp& prop,
+    const glm::vec3& a,
+    const glm::vec3& b,
+    const glm::vec3& c
+){
+    const glm::vec3 normal = glm::cross(b - a, c - a);
+    if(glm::dot(normal, normal) <= 1.0e-12f){
+        return;
+    }
+    AudioAcousticTriangle triangle;
+    triangle.object = object;
+    triangle.p0 = toFloat3(a);
+    triangle.p1 = toFloat3(b);
+    triangle.p2 = toFloat3(c);
+    for(std::size_t band = 0; band < 3; ++band){
+        triangle.absorption[band] = std::clamp(prop.absorption[band], 0.0f, 1.0f);
+        triangle.transmission[band] = std::clamp(prop.transmission[band], 0.0f, 1.0f);
+    }
+    triangle.scattering = std::clamp(prop.scattering, 0.0f, 1.0f);
+    triangles.push_back(triangle);
+}
+
+void appendAcousticBox(
+    std::vector<AudioAcousticTriangle>& triangles,
+    const void* object,
+    const AcousticProp& prop,
+    const glm::vec3& center,
+    const glm::vec3& halfExtents,
+    const glm::mat4& worldMatrix
+){
+    glm::vec3 corners[8];
+    for(int index = 0; index < 8; ++index){
+        const glm::vec3 local(
+            center.x + ((index & 1) != 0 ? halfExtents.x : -halfExtents.x),
+            center.y + ((index & 2) != 0 ? halfExtents.y : -halfExtents.y),
+            center.z + ((index & 4) != 0 ? halfExtents.z : -halfExtents.z)
+        );
+        corners[index] = glm::vec3(worldMatrix * glm::vec4(local, 1.0f));
+    }
+    static const int faces[12][3] = {
+        {0, 2, 1}, {1, 2, 3},
+        {4, 5, 6}, {5, 7, 6},
+        {0, 1, 4}, {1, 5, 4},
+        {2, 6, 3}, {3, 6, 7},
+        {0, 4, 2}, {2, 4, 6},
+        {1, 3, 5}, {3, 7, 5}
+    };
+    for(const auto& face : faces){
+        appendAcousticTriangle(
+            triangles,
+            object,
+            prop,
+            corners[face[0]],
+            corners[face[1]],
+            corners[face[2]]
+        );
+    }
+}
+
+struct AudioCollectState {
+    AudioSceneSnapshot* snapshot = nullptr;
+    int recorderCount = 0;
+    bool collectGeometry = false;
+};
+
+void collectAudioGeometry(
+    BasicObject* object,
+    const glm::mat4& worldMatrix,
+    AudioCollectState& state
+){
+    if(!state.collectGeometry){
+        return;
+    }
+    AcousticProp* acoustic = dynamic_cast<AcousticProp*>(object);
+    if(acoustic == nullptr || !acoustic->enabled){
+        return;
+    }
+    std::vector<AudioAcousticTriangle>& triangles = state.snapshot->triangles;
+    if(triangles.size() >= 200000){
+        return;
+    }
+    const bool hasMesh = [&]() -> bool {
+        if(acoustic->geometry == AcousticProp::Geometry::Box){
+            return false;
+        }
+        MeshProp* meshProp = dynamic_cast<MeshProp*>(object);
+        if(meshProp == nullptr){
+            return false;
+        }
+        return !meshProp->mesh.vertices.empty() && !meshProp->mesh.faces.empty();
+    }();
+    if(!hasMesh){
+        appendAcousticBox(
+            triangles,
+            object,
+            *acoustic,
+            glm::vec3(0.0f),
+            glm::vec3(0.5f),
+            worldMatrix
+        );
+        return;
+    }
+    MeshProp* meshProp = dynamic_cast<MeshProp*>(object);
+    const Mesh& mesh = meshProp->mesh;
+    if(mesh.skeleton.has_value()){
+        // Skinned meshes use their local bind-pose bounds as an acoustic proxy.
+        glm::vec3 minimum(std::numeric_limits<float>::max());
+        glm::vec3 maximum(std::numeric_limits<float>::lowest());
+        for(const Vec3& vertex : mesh.vertices){
+            const glm::vec3 point(
+                static_cast<float>(vertex.x),
+                static_cast<float>(vertex.y),
+                static_cast<float>(vertex.z)
+            );
+            minimum = glm::min(minimum, point);
+            maximum = glm::max(maximum, point);
+        }
+        const glm::vec3 center = (minimum + maximum) * 0.5f;
+        const glm::vec3 halfExtents = glm::max((maximum - minimum) * 0.5f, glm::vec3(0.001f));
+        appendAcousticBox(triangles, object, *acoustic, center, halfExtents, worldMatrix);
+        return;
+    }
+    for(const Face& face : mesh.faces){
+        if(face.v1 >= mesh.vertices.size() ||
+           face.v2 >= mesh.vertices.size() ||
+           face.v3 >= mesh.vertices.size()){
+            continue;
+        }
+        const Vec3& v1 = mesh.vertices[face.v1];
+        const Vec3& v2 = mesh.vertices[face.v2];
+        const Vec3& v3 = mesh.vertices[face.v3];
+        const glm::vec3 a = glm::vec3(worldMatrix * glm::vec4(
+            static_cast<float>(v1.x), static_cast<float>(v1.y), static_cast<float>(v1.z), 1.0f));
+        const glm::vec3 b = glm::vec3(worldMatrix * glm::vec4(
+            static_cast<float>(v2.x), static_cast<float>(v2.y), static_cast<float>(v2.z), 1.0f));
+        const glm::vec3 c = glm::vec3(worldMatrix * glm::vec4(
+            static_cast<float>(v3.x), static_cast<float>(v3.y), static_cast<float>(v3.z), 1.0f));
+        appendAcousticTriangle(triangles, object, *acoustic, a, b, c);
+        if(triangles.size() >= 200000){
+            break;
+        }
+    }
+}
+
+void collectAudio3D(
+    BasicObject* object,
+    const glm::mat4& parentMatrix,
+    AudioCollectState& state
+){
+    if(object == nullptr){
+        return;
+    }
+    const glm::mat4 worldMatrix = parentMatrix * toMatrix(object->transform);
+    AudioSceneSnapshot& snapshot = *state.snapshot;
+
+    if(RecorderProp* recorder = dynamic_cast<RecorderProp*>(object)){
+        (void)recorder;
+        ++state.recorderCount;
+        if(state.recorderCount == 1){
+            snapshot.listener.valid = true;
+            snapshot.listener.object = object;
+            AudioSourceDesc transform;
+            setAudioSourceTransform(transform, worldMatrix);
+            snapshot.listener.position = transform.position;
+            snapshot.listener.forward = transform.forward;
+            snapshot.listener.up = transform.up;
+        }
+    }
+
+    if(AudioEmitterProp* emitter = dynamic_cast<AudioEmitterProp*>(object)){
+        AudioSourceDesc desc;
+        desc.owner = emitter;
+        desc.object = object;
+        desc.spatial = true;
+        desc.clip = emitter->clip;
+        desc.autoplay = emitter->autoplay;
+        desc.loop = emitter->loop;
+        desc.volume = emitter->volume;
+        desc.pitch = emitter->pitch;
+        desc.bus = emitter->bus;
+        desc.attenuationModel = static_cast<int>(emitter->attenuationModel);
+        desc.minDistance = emitter->minDistance;
+        desc.maxDistance = emitter->maxDistance;
+        desc.rolloff = emitter->rolloff;
+        desc.innerAngle = emitter->innerAngle;
+        desc.outerAngle = emitter->outerAngle;
+        desc.outerGain = emitter->outerGain;
+        desc.doppler = emitter->doppler;
+        desc.occlusion = emitter->occlusion;
+        desc.reflections = emitter->reflections;
+        setAudioSourceTransform(desc, worldMatrix);
+        snapshot.sources.push_back(std::move(desc));
+    }
+
+    collectAudioGeometry(object, worldMatrix, state);
+
+    for(BasicObject* child : object->const_children){
+        collectAudio3D(child, worldMatrix, state);
+    }
+    for(BasicObject* child : object->dynamic_children){
+        collectAudio3D(child, worldMatrix, state);
+    }
+}
+
+void collectAudio2D(
+    BasicObject2D* object,
+    AudioSceneSnapshot& snapshot
+){
+    if(object == nullptr){
+        return;
+    }
+    if(AudioSource2DProp* source = dynamic_cast<AudioSource2DProp*>(object)){
+        AudioSourceDesc desc;
+        desc.owner = source;
+        desc.object = object;
+        desc.spatial = false;
+        desc.clip = source->clip;
+        desc.autoplay = source->autoplay;
+        desc.loop = source->loop;
+        desc.volume = source->volume;
+        desc.pitch = source->pitch;
+        desc.pan = source->pan;
+        desc.bus = source->bus;
+        snapshot.sources.push_back(std::move(desc));
+    }
+    for(BasicObject2D* child : object->const_children){
+        collectAudio2D(child, snapshot);
+    }
+    for(BasicObject2D* child : object->dynamic_children){
+        collectAudio2D(child, snapshot);
+    }
+}
+
+std::filesystem::path audioAssetRoot(const std::string& imageAssetRoot){
+    if(!globalAssetRoot().empty()){
+        return globalAssetRoot();
+    }
+    if(!imageAssetRoot.empty()){
+        return std::filesystem::u8path(imageAssetRoot) / "Assets";
+    }
+    std::error_code error;
+    const std::filesystem::path assets = std::filesystem::current_path(error) / "Assets";
+    if(!error && std::filesystem::is_directory(assets, error)){
+        return assets;
+    }
+    return std::filesystem::current_path(error);
+}
+
 QueueFamilyIndices findQueueFamilies(VkPhysicalDevice device, VkSurfaceKHR surface){
     QueueFamilyIndices indices;
 
@@ -787,13 +1075,23 @@ VkSurfaceFormatKHR chooseSurfaceFormat(const std::vector<VkSurfaceFormatKHR>& fo
 
 } // namespace
 
+namespace engineg {
+
+void setAssetRoot(const std::filesystem::path& root){
+    globalAssetRoot() = root.lexically_normal();
+}
+
+std::filesystem::path assetRoot(){
+    return globalAssetRoot();
+}
+
+} // namespace engineg
+
 class Engine::Impl {
     public:
         Impl(
             BasicObject* root,
-            int width,
-            int height,
-            const std::string& title,
+            const EngineProperties& properties,
             std::recursive_mutex* sceneMutex,
             BasicObject2D* root2D
         );
@@ -854,11 +1152,23 @@ class Engine::Impl {
         void setSceneRoots(BasicObject* rootObject, BasicObject2D* root2D){
             rootObject_ = rootObject;
             root2D_ = root2D;
+            ++audioEpoch_;
+            AudioSceneSnapshot empty;
+            empty.epoch = audioEpoch_;
+            audioSystem_.updateScene(empty, 0.0);
         }
 
         void setPreviewCamera(BasicObject* camera, bool ignoreSceneCameras){
             previewCamera_ = camera;
             ignoreSceneCameras_ = ignoreSceneCameras;
+        }
+
+        AudioSystem& audioSystem(){
+            return audioSystem_;
+        }
+
+        const AudioSystem& audioSystem() const{
+            return audioSystem_;
         }
 
     private:
@@ -1002,8 +1312,12 @@ class Engine::Impl {
             glm::mat4 worldMatrix = glm::mat4(1.0f);
         };
 
-        void initWindow(int width, int height, const std::string& title);
+        void initWindow(const EngineWindowProperties& windowProperties);
         void initVulkan();
+
+        void startAudio();
+        void restartAudio();
+        void collectAudioSnapshot(double deltaSeconds);
 
         void createInstance();
         bool validationLayersAvailable() const;
@@ -1258,6 +1572,12 @@ class Engine::Impl {
         GLFWwindow* window_ = nullptr;
         std::function<void(VkCommandBuffer)> uiOverlay_;
         bool paused_ = false;
+        EngineProperties properties_;
+        AudioSystem audioSystem_;
+        bool audioInitialized_ = false;
+        bool audioWarningLogged_ = false;
+        bool warnedMultipleRecorders_ = false;
+        std::uint64_t audioEpoch_ = 1;
         glm::vec4 contentViewport_ = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
         PipelineMappingGraph pipelineMappingGraph_;
         std::string imageAssetRoot_;
@@ -1774,77 +2094,42 @@ void collectPipes2DRecursive(BasicObject2D* object, std::vector<Pipe*>& pipes){
     }
 }
 
-Engine::Engine(BasicObject* rootObject, int width, int height, const std::string& title){
-    if(rootObject == nullptr){
-        throw std::invalid_argument("Engine: rootObject must not be null");
-    }
-
-    if(width <= 0 || height <= 0){
-        throw std::invalid_argument("Engine: window size must be positive");
-    }
-
-    try{
-        attachBehaviorsRecursive(rootObject, *this);
-        initBehaviorsRecursive(rootObject);
-        collectPipesRecursive(rootObject, pipes);
-
-        impl = new Impl(
-            rootObject,
-            width,
-            height,
-            title,
-            &sceneMutex_,
-            nullptr
-        );
-
-        startBehaviorsRecursive(rootObject);
-    }catch(...){
-        try{
-            destroyBehaviorsRecursive(rootObject);
-            detachBehaviorsRecursive(rootObject);
-        }catch(...){
-        }
-
-        delete impl;
-        impl = nullptr;
-        throw;
-    }
-}
-
-Engine::Engine(
+void Engine::initialize(
     BasicObject* rootObject,
     BasicObject2D* root2D,
-    int width,
-    int height,
-    const std::string& title
+    const EngineProperties& properties
 ){
     if(rootObject == nullptr){
         throw std::invalid_argument("Engine: rootObject must not be null");
     }
 
-    if(width <= 0 || height <= 0){
+    if(properties.graphics.window.width <= 0 || properties.graphics.window.height <= 0){
         throw std::invalid_argument("Engine: window size must be positive");
     }
+
+    properties_ = properties;
 
     try{
         attachBehaviorsRecursive(rootObject, *this);
         initBehaviorsRecursive(rootObject);
-        attach2DRecursive(root2D, *this);
-        init2DRecursive(root2D);
+        if(root2D != nullptr){
+            attach2DRecursive(root2D, *this);
+            init2DRecursive(root2D);
+        }
         collectPipesRecursive(rootObject, pipes);
         collectPipes2DRecursive(root2D, pipes);
 
         impl = new Impl(
             rootObject,
-            width,
-            height,
-            title,
+            properties_,
             &sceneMutex_,
             root2D
         );
 
         startBehaviorsRecursive(rootObject);
-        start2DRecursive(root2D);
+        if(root2D != nullptr){
+            start2DRecursive(root2D);
+        }
     }catch(...){
         try{
             destroy2DRecursive(root2D);
@@ -1858,6 +2143,40 @@ Engine::Engine(
         impl = nullptr;
         throw;
     }
+}
+
+Engine::Engine(BasicObject* rootObject, int width, int height, const std::string& title){
+    EngineProperties properties;
+    properties.graphics.window.width = width;
+    properties.graphics.window.height = height;
+    properties.graphics.window.title = title;
+    initialize(rootObject, nullptr, properties);
+}
+
+Engine::Engine(
+    BasicObject* rootObject,
+    BasicObject2D* root2D,
+    int width,
+    int height,
+    const std::string& title
+){
+    EngineProperties properties;
+    properties.graphics.window.width = width;
+    properties.graphics.window.height = height;
+    properties.graphics.window.title = title;
+    initialize(rootObject, root2D, properties);
+}
+
+Engine::Engine(
+    BasicObject* rootObject,
+    BasicObject2D* root2D,
+    const EngineProperties& properties
+){
+    initialize(rootObject, root2D, properties);
+}
+
+Engine::Engine(BasicObject* rootObject, const EngineProperties& properties){
+    initialize(rootObject, nullptr, properties);
 }
 
 Engine::~Engine(){
@@ -1924,6 +2243,22 @@ BasicObject* Engine::rootObject() const{
 
 BasicObject2D* Engine::root2D() const{
     return impl != nullptr ? impl->root2D() : nullptr;
+}
+
+const EngineProperties& Engine::properties() const{
+    return properties_;
+}
+
+const EngineGraphicsProperties& Engine::graphics() const{
+    return properties_.graphics;
+}
+
+AudioControl& Engine::audio(){
+    return impl->audioSystem();
+}
+
+const AudioControl& Engine::audio() const{
+    return impl->audioSystem();
 }
 
 GLFWwindow* Engine::window() const{
@@ -2026,17 +2361,17 @@ const MouseState& Engine::mouseState() const{
 
 Engine::Impl::Impl(
     BasicObject* root,
-    int width,
-    int height,
-    const std::string& title,
+    const EngineProperties& properties,
     std::recursive_mutex* sceneMutex,
     BasicObject2D* root2D
-) : rootObject_(root),
+) : properties_(properties),
+    rootObject_(root),
     root2D_(root2D),
     sceneMutex_(sceneMutex){
     try{
-        initWindow(width, height, title);
+        initWindow(properties_.graphics.window);
         initVulkan();
+        startAudio();
     }catch(...){
         cleanup();
         throw;
@@ -2044,6 +2379,7 @@ Engine::Impl::Impl(
 }
 
 Engine::Impl::~Impl(){
+    audioSystem_.stop();
     cleanup();
 }
 
@@ -2085,10 +2421,12 @@ void Engine::Impl::update(double deltaSeconds){
 
     updateObjectsRecursive(rootObject_, deltaSeconds, animationRuntime_);
     update2DRecursive(root2D_, deltaSeconds);
+    collectAudioSnapshot(deltaSeconds);
 }
 
 void Engine::Impl::setPaused(bool paused){
     paused_ = paused;
+    audioSystem_.setPaused(paused);
 }
 
 bool Engine::Impl::isPaused() const{
@@ -2261,7 +2599,7 @@ bool Engine::Impl::physicalDeviceExtensionAvailable(const char* name) const{
     return false;
 }
 
-void Engine::Impl::initWindow(int width, int height, const std::string& title){
+void Engine::Impl::initWindow(const EngineWindowProperties& windowProperties){
     glfwSetErrorCallback(glfwErrorCallback);
 
     if(glfwInit() != GLFW_TRUE){
@@ -2270,11 +2608,41 @@ void Engine::Impl::initWindow(int width, int height, const std::string& title){
     glfwInitialized_ = true;
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+    glfwWindowHint(GLFW_RESIZABLE, windowProperties.resizable ? GLFW_TRUE : GLFW_FALSE);
+    const std::string title = windowProperties.title.empty()
+        ? std::string("EngineG")
+        : windowProperties.title;
 
-    window_ = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
+    window_ = glfwCreateWindow(
+        windowProperties.width,
+        windowProperties.height,
+        title.c_str(),
+        nullptr,
+        nullptr
+    );
     if(window_ == nullptr){
         throw std::runtime_error("GLFW window creation failed");
+    }
+
+    int workX = 0;
+    int workY = 0;
+    int workWidth = 0;
+    int workHeight = 0;
+    if(GLFWmonitor* monitor = glfwGetPrimaryMonitor()){
+        glfwGetMonitorWorkarea(monitor, &workX, &workY, &workWidth, &workHeight);
+    }
+    if(workWidth > 0 && workHeight > 0){
+        const int maxX = workX + std::max(0, workWidth - windowProperties.width);
+        const int maxY = workY + std::max(0, workHeight - windowProperties.height);
+        const int centeredX = workX + std::max(0, (workWidth - windowProperties.width) / 2);
+        const int centeredY = workY + std::max(0, (workHeight - windowProperties.height) / 2);
+        const int x = windowProperties.x.has_value()
+            ? std::clamp(*windowProperties.x, workX, maxX)
+            : centeredX;
+        const int y = windowProperties.y.has_value()
+            ? std::clamp(*windowProperties.y, workY, maxY)
+            : centeredY;
+        glfwSetWindowPos(window_, x, y);
     }
 
     glfwSetWindowUserPointer(window_, this);
@@ -2282,6 +2650,110 @@ void Engine::Impl::initWindow(int width, int height, const std::string& title){
     glfwSetMouseButtonCallback(window_, mouseButtonCallback);
     glfwSetCursorPosCallback(window_, cursorPositionCallback);
     glfwSetScrollCallback(window_, scrollCallback);
+}
+
+void Engine::Impl::startAudio(){
+    if(audioInitialized_){
+        return;
+    }
+    audioSystem_.start(
+        properties_.audio,
+        audioAssetRoot(imageAssetRoot_)
+    );
+    audioInitialized_ = true;
+    audioSystem_.setPaused(paused_);
+    ++audioEpoch_;
+    if(!audioWarningLogged_ && !audioSystem_.startupWarning().empty()){
+        audioWarningLogged_ = true;
+        std::fprintf(stderr, "[audio] %s\n", audioSystem_.startupWarning().c_str());
+    }
+}
+
+void Engine::Impl::restartAudio(){
+    const float previousMasterVolume = audioInitialized_
+        ? audioSystem_.masterVolume()
+        : properties_.audio.masterVolume;
+    const bool previousMuted = audioInitialized_
+        ? audioSystem_.muted()
+        : properties_.audio.muted;
+    const std::string previousQuality = audioInitialized_
+        ? audioSystem_.acousticsQuality()
+        : std::string();
+    std::vector<std::pair<std::string, float>> previousBusGains;
+    std::vector<std::pair<std::string, bool>> previousBusMutes;
+    for(const AudioBusConfig& bus : audioSystem_.pipeline().buses){
+        previousBusGains.emplace_back(bus.name, audioSystem_.busGain(bus.name));
+        previousBusMutes.emplace_back(bus.name, audioSystem_.busMuted(bus.name));
+    }
+
+    audioSystem_.stop();
+    audioSystem_.start(properties_.audio, audioAssetRoot(imageAssetRoot_));
+    if(audioSystem_.available()){
+        audioSystem_.setMasterVolume(previousMasterVolume);
+        audioSystem_.setMuted(previousMuted);
+        for(const auto& entry : previousBusGains){
+            if(audioSystem_.pipeline().findBus(entry.first) != nullptr){
+                audioSystem_.setBusGain(entry.first, entry.second);
+            }
+        }
+        for(const auto& entry : previousBusMutes){
+            if(entry.second && audioSystem_.pipeline().findBus(entry.first) != nullptr){
+                audioSystem_.setBusMuted(entry.first, true);
+            }
+        }
+        if(!previousQuality.empty()){
+            audioSystem_.setAcousticsQuality(previousQuality);
+        }
+        audioSystem_.setPaused(paused_);
+    }
+    audioInitialized_ = true;
+    ++audioEpoch_;
+    if(!audioWarningLogged_ && !audioSystem_.startupWarning().empty()){
+        audioWarningLogged_ = true;
+        std::fprintf(stderr, "[audio] %s\n", audioSystem_.startupWarning().c_str());
+    }
+}
+
+void Engine::Impl::collectAudioSnapshot(double deltaSeconds){
+    if(!audioSystem_.available()){
+        return;
+    }
+    AudioSceneSnapshot snapshot;
+    snapshot.epoch = audioEpoch_;
+    AudioCollectState state;
+    state.snapshot = &snapshot;
+    state.collectGeometry = audioSystem_.acousticsQuality() != "off";
+
+    collectAudio3D(rootObject_, glm::mat4(1.0f), state);
+    collectAudio2D(root2D_, snapshot);
+
+    if(state.recorderCount > 1 && !warnedMultipleRecorders_){
+        warnedMultipleRecorders_ = true;
+        std::fprintf(stderr, "[audio] multiple recorder components found; using the first one\n");
+    }
+    if(state.recorderCount == 0 && previewCamera_ != nullptr){
+        // Scene previews use the editor camera as a temporary recorder.
+        snapshot.listener.valid = true;
+        snapshot.listener.object = previewCamera_;
+        AudioSourceDesc listenerTransform;
+        setAudioSourceTransform(listenerTransform, toMatrix(previewCamera_->transform));
+        snapshot.listener.position = listenerTransform.position;
+        snapshot.listener.forward = listenerTransform.forward;
+        snapshot.listener.up = listenerTransform.up;
+    }
+
+    bool needsAcoustics = false;
+    for(const AudioSourceDesc& source : snapshot.sources){
+        if(source.spatial && !source.clip.empty() &&
+           (source.occlusion || source.reflections)){
+            needsAcoustics = true;
+            break;
+        }
+    }
+    if(!needsAcoustics){
+        snapshot.triangles.clear();
+    }
+    audioSystem_.updateScene(snapshot, deltaSeconds);
 }
 
 void Engine::Impl::initVulkan(){
@@ -4209,6 +4681,7 @@ void Engine::Impl::updateTextureDescriptors(){
 }
 
 void Engine::Impl::reloadSceneAssets(){
+    restartAudio();
     if(device_ == VK_NULL_HANDLE){
         return;
     }
@@ -11406,6 +11879,8 @@ void Engine::Impl::recordImageGraphCommandBuffer(
 }
 
 void Engine::Impl::cleanup(){
+    audioSystem_.stop();
+    audioInitialized_ = false;
     if(device_ != VK_NULL_HANDLE){
         vkDeviceWaitIdle(device_);
 

@@ -162,6 +162,55 @@ const char* const kProjectGitignore =
     "/Generated/\n"
     "*.tmp\n";
 
+const char* const kDefaultAudioPipeline =
+    "{\n"
+    "    \"format\": \"engineg.audiopipeline\",\n"
+    "    \"version\": 1,\n"
+    "    \"sampleRate\": 48000,\n"
+    "    \"maxVoices\": 64,\n"
+    "    \"acoustics\": {\n"
+    "        \"quality\": \"medium\",\n"
+    "        \"maxDistance\": 100.0,\n"
+    "        \"hrtf\": false\n"
+    "    },\n"
+    "    \"doppler\": {\n"
+    "        \"enabled\": true,\n"
+    "        \"speedOfSound\": 343.0,\n"
+    "        \"metersPerUnit\": 1.0,\n"
+    "        \"maxShift\": 0.5\n"
+    "    },\n"
+    "    \"buses\": [\n"
+    "        {\n"
+    "            \"name\": \"SFX\",\n"
+    "            \"parent\": \"Master\",\n"
+    "            \"gain\": 1.0,\n"
+    "            \"effects\": [],\n"
+    "            \"sends\": []\n"
+    "        },\n"
+    "        {\n"
+    "            \"name\": \"Music\",\n"
+    "            \"parent\": \"Master\",\n"
+    "            \"gain\": 0.7,\n"
+    "            \"effects\": [],\n"
+    "            \"sends\": []\n"
+    "        },\n"
+    "        {\n"
+    "            \"name\": \"Voice\",\n"
+    "            \"parent\": \"Master\",\n"
+    "            \"gain\": 1.0,\n"
+    "            \"effects\": [],\n"
+    "            \"sends\": []\n"
+    "        },\n"
+    "        {\n"
+    "            \"name\": \"UI\",\n"
+    "            \"parent\": \"Master\",\n"
+    "            \"gain\": 1.0,\n"
+    "            \"effects\": [],\n"
+    "            \"sends\": []\n"
+    "        }\n"
+    "    ]\n"
+    "}\n";
+
 bool createTemplateDirectories(
     const std::filesystem::path& root,
     std::string& error
@@ -171,6 +220,9 @@ bool createTemplateDirectories(
         "Assets/Models",
         "Assets/Shaders",
         "Assets/Skyboxes",
+        "Assets/Audio",
+        "Assets/Audio/Clips",
+        "Assets/Audio/IR",
         "Scripts",
         "Bin",
         "Generated",
@@ -439,6 +491,13 @@ bool ProjectSession::create(
     if(!writeTextFileAtomic(
            normalized / "data.json",
            serializeProjectData(newProject.data),
+           error
+       )){
+        return false;
+    }
+    if(!writeTextFileAtomic(
+           normalized / "Assets" / "Audio" / "pipeline.json",
+           kDefaultAudioPipeline,
            error
        )){
         return false;

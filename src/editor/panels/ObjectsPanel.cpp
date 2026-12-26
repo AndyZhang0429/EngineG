@@ -22,7 +22,9 @@ enum Preset : int {
     PresetCamera = 2,
     PresetLight = 3,
     PresetRect = 4,
-    PresetCanvas = 5
+    PresetCanvas = 5,
+    PresetAudioEmitter = 6,
+    PresetAudioSource2D = 7
 };
 
 } // namespace
@@ -161,10 +163,12 @@ void EditorApp::addObjectFromPreset(){
         case PresetMesh:
         case PresetCamera:
         case PresetLight:
+        case PresetAudioEmitter:
             world = World::ThreeD;
             break;
         case PresetRect:
         case PresetCanvas:
+        case PresetAudioSource2D:
             world = World::TwoD;
             break;
         default:
@@ -204,6 +208,12 @@ void EditorApp::addObjectFromPreset(){
             break;
         case PresetCanvas:
             baseName = "CanvasObject";
+            break;
+        case PresetAudioEmitter:
+            baseName = "AudioEmitter";
+            break;
+        case PresetAudioSource2D:
+            baseName = "AudioSource2D";
             break;
         default:
             break;
@@ -248,6 +258,12 @@ void EditorApp::addObjectFromPreset(){
             object.transform2D->width = 0.5;
             object.transform2D->height = 0.5;
             object.props.canvas = CanvasPropData{};
+            break;
+        case PresetAudioEmitter:
+            object.props.audioEmitter = AudioEmitterPropData{};
+            break;
+        case PresetAudioSource2D:
+            object.props.audioSource2D = AudioSource2DPropData{};
             break;
         default:
             break;
@@ -614,6 +630,15 @@ void EditorApp::drawObjectsPanel(){
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.property.audio_emitter"
+                           ).c_str()
+                       )){
+                        newObjectPreset_ = PresetAudioEmitter;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
                 }else{
                     if(ImGui::MenuItem(
                            Strings::getString(
@@ -639,6 +664,15 @@ void EditorApp::drawObjectsPanel(){
                            ).c_str()
                        )){
                         newObjectPreset_ = PresetCanvas;
+                        selectedObjectId_ = targetId;
+                        addObjectFromPreset();
+                    }
+                    if(ImGui::MenuItem(
+                           Strings::getString(
+                               "engineg.property.audio_source_2d"
+                           ).c_str()
+                       )){
+                        newObjectPreset_ = PresetAudioSource2D;
                         selectedObjectId_ = targetId;
                         addObjectFromPreset();
                     }

@@ -36,6 +36,7 @@ function(engineg_add_editor)
             "${PROJECT_SOURCE_DIR}/src/editor/panels/Layout2DPanel.cpp"
             "${PROJECT_SOURCE_DIR}/src/editor/panels/Modals.cpp"
             "${PROJECT_SOURCE_DIR}/src/editor/panels/ObjectsPanel.cpp"
+            "${PROJECT_SOURCE_DIR}/src/editor/panels/AudioPanel.cpp"
             "${PROJECT_SOURCE_DIR}/src/editor/panels/PipelineGraphPanel.cpp"
             "${PROJECT_SOURCE_DIR}/src/editor/panels/PreferencesPanel.cpp"
             "${PROJECT_SOURCE_DIR}/src/editor/panels/ProjectPanel.cpp"

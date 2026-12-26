@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -83,15 +84,25 @@ const char* skyboxModeEnumerator(SkyboxMode mode){
 }
 
 std::string floatLiteral(float value){
-    std::ostringstream stream;
-    stream << std::setprecision(9) << value;
-    std::string result = stream.str();
-    if(result.find('.') == std::string::npos &&
-       result.find('e') == std::string::npos &&
-       result.find('E') == std::string::npos){
-        result += ".0";
+    // Use the shortest decimal that still round-trips to the same float so
+    // generated defaults stay readable (0.85f instead of 0.850000024f).
+    for(int precision : {7, 8, 9}){
+        std::ostringstream stream;
+        stream << std::setprecision(precision) << value;
+        std::string result = stream.str();
+        if(result.find('.') == std::string::npos &&
+           result.find('e') == std::string::npos &&
+           result.find('E') == std::string::npos){
+            result += ".0";
+        }
+        const float parsed = std::strtof(result.c_str(), nullptr);
+        if(parsed == value){
+            return result + "f";
+        }
     }
-    return result + "f";
+    std::ostringstream stream;
+    stream << std::setprecision(9) << value << "f";
+    return stream.str();
 }
 
 const char* mappingNodeKindName(PipelineToolKind kind){
@@ -142,6 +153,10 @@ std::string propBaseName(const std::string& key){
     if(key == "animator") return "AnimatorProp";
     if(key == "rect") return "Rect2DProp";
     if(key == "canvas") return "CanvasProp";
+    if(key == "audioEmitter") return "AudioEmitterProp";
+    if(key == "audioSource2D") return "AudioSource2DProp";
+    if(key == "acoustic") return "AcousticProp";
+    if(key == "recorder") return "RecorderProp";
     return {};
 }
 
@@ -154,6 +169,10 @@ std::string propHeader(const std::string& key){
     if(key == "animator") return "<engine/objects/properties/AnimatorProp.hpp>";
     if(key == "rect") return "<engine/objects/properties/Rect2D.hpp>";
     if(key == "canvas") return "<engine/objects/Canvas.hpp>";
+    if(key == "audioEmitter") return "<engine/objects/properties/AudioEmitterProp.hpp>";
+    if(key == "audioSource2D") return "<engine/objects/properties/AudioSource2DProp.hpp>";
+    if(key == "acoustic") return "<engine/objects/properties/AcousticProp.hpp>";
+    if(key == "recorder") return "<engine/objects/properties/RecorderProp.hpp>";
     return {};
 }
 
@@ -167,7 +186,17 @@ std::vector<std::string> propKeys(const ObjectData& object){
     if(object.props.animator.has_value()) keys.push_back("animator");
     if(object.props.rect.has_value()) keys.push_back("rect");
     if(object.props.canvas.has_value()) keys.push_back("canvas");
+    if(object.props.audioEmitter.has_value()) keys.push_back("audioEmitter");
+    if(object.props.audioSource2D.has_value()) keys.push_back("audioSource2D");
+    if(object.props.acoustic.has_value()) keys.push_back("acoustic");
+    if(object.props.recorder.has_value()) keys.push_back("recorder");
     return keys;
+}
+
+const char* attenuationModelEnumerator(const std::string& model){
+    if(model == "linear") return "AudioEmitterProp::AttenuationModel::Linear";
+    if(model == "exponential") return "AudioEmitterProp::AttenuationModel::Exponential";
+    return "AudioEmitterProp::AttenuationModel::Inverse";
 }
 
 std::vector<const ObjectData*> depthFirstOrder(
@@ -378,10 +407,78 @@ std::string generateClassSource(
         out << "\n";
         // AnimatorProp is mixed in as a property base, so its control fields
         // are direct members of the generated object.
-        out << "    clip = " << cppString(animator.clip) << ";\n";
-        out << "    speed = " << floatLiteral(animator.speed) << ";\n";
-        out << "    loop = " << (animator.loop ? "true" : "false") << ";\n";
-        out << "    autoplay = " << (animator.autoplay ? "true" : "false") << ";\n";
+        // Qualify through the base: audio props also have clip/loop/autoplay.
+        out << "    AnimatorProp::clip = " << cppString(animator.clip) << ";\n";
+        out << "    AnimatorProp::speed = " << floatLiteral(animator.speed) << ";\n";
+        out << "    AnimatorProp::loop = " << (animator.loop ? "true" : "false") << ";\n";
+        out << "    AnimatorProp::autoplay = " << (animator.autoplay ? "true" : "false") << ";\n";
+    }
+
+    if(object.props.audioEmitter.has_value()){
+        const AudioEmitterPropData& emitter = *object.props.audioEmitter;
+        out << "\n";
+        out << "    AudioEmitterProp::clip = " << cppString(emitter.clip) << ";\n";
+        out << "    AudioEmitterProp::autoplay = "
+            << (emitter.autoplay ? "true" : "false") << ";\n";
+        out << "    AudioEmitterProp::loop = "
+            << (emitter.loop ? "true" : "false") << ";\n";
+        out << "    AudioEmitterProp::volume = " << floatLiteral(emitter.volume) << ";\n";
+        out << "    AudioEmitterProp::pitch = " << floatLiteral(emitter.pitch) << ";\n";
+        out << "    AudioEmitterProp::bus = " << cppString(emitter.bus) << ";\n";
+        out << "    AudioEmitterProp::attenuationModel = "
+            << attenuationModelEnumerator(emitter.attenuationModel) << ";\n";
+        out << "    AudioEmitterProp::minDistance = "
+            << floatLiteral(emitter.minDistance) << ";\n";
+        out << "    AudioEmitterProp::maxDistance = "
+            << floatLiteral(emitter.maxDistance) << ";\n";
+        out << "    AudioEmitterProp::rolloff = "
+            << floatLiteral(emitter.rolloff) << ";\n";
+        out << "    AudioEmitterProp::innerAngle = "
+            << floatLiteral(emitter.innerAngle) << ";\n";
+        out << "    AudioEmitterProp::outerAngle = "
+            << floatLiteral(emitter.outerAngle) << ";\n";
+        out << "    AudioEmitterProp::outerGain = "
+            << floatLiteral(emitter.outerGain) << ";\n";
+        out << "    AudioEmitterProp::doppler = "
+            << floatLiteral(emitter.doppler) << ";\n";
+        out << "    AudioEmitterProp::occlusion = "
+            << (emitter.occlusion ? "true" : "false") << ";\n";
+        out << "    AudioEmitterProp::reflections = "
+            << (emitter.reflections ? "true" : "false") << ";\n";
+    }
+
+    if(object.props.audioSource2D.has_value()){
+        const AudioSource2DPropData& source = *object.props.audioSource2D;
+        out << "\n";
+        out << "    AudioSource2DProp::clip = " << cppString(source.clip) << ";\n";
+        out << "    AudioSource2DProp::autoplay = "
+            << (source.autoplay ? "true" : "false") << ";\n";
+        out << "    AudioSource2DProp::loop = "
+            << (source.loop ? "true" : "false") << ";\n";
+        out << "    AudioSource2DProp::volume = " << floatLiteral(source.volume) << ";\n";
+        out << "    AudioSource2DProp::pitch = " << floatLiteral(source.pitch) << ";\n";
+        out << "    AudioSource2DProp::pan = " << floatLiteral(source.pan) << ";\n";
+        out << "    AudioSource2DProp::bus = " << cppString(source.bus) << ";\n";
+    }
+
+    if(object.props.acoustic.has_value()){
+        const AcousticPropData& acoustic = *object.props.acoustic;
+        out << "\n";
+        out << "    AcousticProp::enabled = "
+            << (acoustic.enabled ? "true" : "false") << ";\n";
+        out << "    AcousticProp::geometry = AcousticProp::Geometry::"
+            << (acoustic.geometry == "mesh" ? "Mesh"
+                : (acoustic.geometry == "box" ? "Box" : "Auto")) << ";\n";
+        out << "    AcousticProp::absorption = {"
+            << floatLiteral(static_cast<float>(acoustic.absorption[0])) << ", "
+            << floatLiteral(static_cast<float>(acoustic.absorption[1])) << ", "
+            << floatLiteral(static_cast<float>(acoustic.absorption[2])) << "};\n";
+        out << "    AcousticProp::transmission = {"
+            << floatLiteral(static_cast<float>(acoustic.transmission[0])) << ", "
+            << floatLiteral(static_cast<float>(acoustic.transmission[1])) << ", "
+            << floatLiteral(static_cast<float>(acoustic.transmission[2])) << "};\n";
+        out << "    AcousticProp::scattering = "
+            << floatLiteral(static_cast<float>(acoustic.scattering)) << ";\n";
     }
 
     if(object.props.rect.has_value()){
@@ -586,10 +683,45 @@ std::string generateEngineStateSource(
     return out.str();
 }
 
+std::string generateEnginePropertiesHeader(const Project& project){
+    EngineWindowData window;
+    WindowData mirror;
+    resolveProjectWindow(project.data, window, mirror);
+    const std::string title = window.title.empty() ? project.data.name : window.title;
+
+    std::ostringstream out;
+    out << fileHeader(nullptr);
+    out << "#pragma once\n\n";
+    out << "#include <engine/EngineProperties.hpp>\n\n";
+    out << "inline EngineProperties projectEngineProperties(){\n";
+    out << "    EngineProperties properties;\n";
+    if(window.x.has_value()){
+        out << "    properties.graphics.window.x = " << *window.x << ";\n";
+    }
+    if(window.y.has_value()){
+        out << "    properties.graphics.window.y = " << *window.y << ";\n";
+    }
+    out << "    properties.graphics.window.width = " << window.width << ";\n";
+    out << "    properties.graphics.window.height = " << window.height << ";\n";
+    out << "    properties.graphics.window.title = " << cppString(title) << ";\n";
+    out << "    properties.graphics.window.resizable = "
+        << (window.resizable ? "true" : "false") << ";\n";
+    out << "    properties.audio.pipeline = "
+        << cppString(project.data.engine.audio.pipeline) << ";\n";
+    out << "    properties.audio.masterVolume = "
+        << floatLiteral(static_cast<float>(project.data.engine.audio.masterVolume)) << ";\n";
+    out << "    properties.audio.muted = "
+        << (project.data.engine.audio.muted ? "true" : "false") << ";\n";
+    out << "    return properties;\n";
+    out << "}\n";
+    return out.str();
+}
+
 std::string generateMainSource(const Project& project){
     std::ostringstream out;
     out << fileHeader(nullptr);
     out << "#include \"EngineState.hpp\"\n\n";
+    out << "#include \"EngineProperties.hpp\"\n\n";
     out << "#include <engine/Engine.hpp>\n\n";
     out << "#include <algorithm>\n";
     out << "#include <atomic>\n";
@@ -668,13 +800,12 @@ std::string generateMainSource(const Project& project){
     out << "            projectRoot = projectRoot.parent_path();\n";
     out << "        }\n";
     out << "        std::filesystem::current_path(projectRoot);\n\n";
+    out << "        engineg::setAssetRoot(projectRoot / \"Assets\");\n\n";
     out << "        EngineState state;\n";
     out << "        Engine engine(\n";
     out << "            state.root3D(),\n";
     out << "            state.root2D(),\n";
-    out << "            " << project.data.window.width << ",\n";
-    out << "            " << project.data.window.height << ",\n";
-    out << "            " << cppString(project.data.window.title) << "\n";
+    out << "            projectEngineProperties()\n";
     out << "        );\n\n";
     out << "        engine.setPipelineMappingGraph(state.pipelineMappingGraph());\n\n";
     out << "        std::thread renderThread(renderFrameLoop, std::ref(engine));\n\n";
@@ -882,6 +1013,10 @@ bool CodeGenerator::generate(
     files.emplace_back(
         "EngineState.cpp",
         generateEngineStateSource(project, ordered, memberNames, pipeMemberNames)
+    );
+    files.emplace_back(
+        "EngineProperties.hpp",
+        generateEnginePropertiesHeader(project)
     );
     files.emplace_back("main.cpp", generateMainSource(project));
 

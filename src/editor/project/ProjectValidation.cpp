@@ -1,5 +1,6 @@
 #include "ProjectValidation.hpp"
 #include "editor/Strings.hpp"
+#include "engine/audio/AudioPipeline.hpp"
 
 #include "editor/pipeline/PipelineModel.hpp"
 
@@ -165,7 +166,9 @@ const std::unordered_set<std::string>& reservedTypeNames(){
         "monobehavior", "monobehavior2d", "canvas", "canvasprop", "canvas2d",
         "root2d", "graphicpipe", "graphicpipeinputprop", "rect2dprop",
         "animatorprop", "face", "submesh", "meshmaterial", "meshtexture",
-        "alphamode", "lighttype", "enginestate"
+        "alphamode", "lighttype", "enginestate",
+        "audioemitterprop", "audiosource2dprop", "acousticprop",
+        "recorderprop", "audiocontrol", "audiopipeline", "audiosystem"
     };
     return names;
 }
@@ -521,20 +524,41 @@ void validateProjectHeader(const ProjectData& data, ValidationResult& result){
             Strings::getString("engineg.validation.project.target_invalid")
         );
     }
-    if(data.window.width <= 0){
+    EngineWindowData window;
+    WindowData mirror;
+    resolveProjectWindow(data, window, mirror);
+    if(window.width <= 0){
         result.addError(
             "data.json",
-            Strings::getString(
-                "engineg.validation.project.window_width"
-            )
+            "engine.graphics.window.width: must be greater than zero"
         );
     }
-    if(data.window.height <= 0){
+    if(window.height <= 0){
         result.addError(
             "data.json",
-            Strings::getString(
-                "engineg.validation.project.window_height"
-            )
+            "engine.graphics.window.height: must be greater than zero"
+        );
+    }
+    const EngineAudioData& audio = data.engine.audio;
+    const std::filesystem::path pipelinePath(audio.pipeline);
+    bool pipelineEscapes = audio.pipeline.empty() ||
+        pipelinePath.is_absolute() || pipelinePath.has_root_name();
+    for(const std::filesystem::path& component : pipelinePath){
+        if(component == ".."){
+            pipelineEscapes = true;
+        }
+    }
+    if(pipelineEscapes){
+        result.addError(
+            "data.json",
+            "engine.audio.pipeline: must be a relative path inside Assets/"
+        );
+    }
+    if(!std::isfinite(audio.masterVolume) ||
+       audio.masterVolume < 0.0 || audio.masterVolume > 1.0){
+        result.addError(
+            "data.json",
+            "engine.audio.masterVolume: must be in [0, 1]"
         );
     }
 }
@@ -551,7 +575,7 @@ void validateEngineHeader(const EngineStateData& engine, ValidationResult& resul
             )
         );
     }
-    if(engine.version != kProjectFormatVersion){
+    if(engine.version != kEngineStateFormatVersion){
         result.addError(
             location,
             Strings::format(
@@ -1071,6 +1095,338 @@ void validateHierarchy(const Project& project, ValidationResult& result){
     }
 }
 
+bool hasParentTraversal(const std::string& raw){
+    std::string text = raw;
+    std::replace(text.begin(), text.end(), '\\', '/');
+    std::size_t start = 0;
+    while(start <= text.size()){
+        const std::size_t slash = text.find('/', start);
+        const std::string component = text.substr(
+            start,
+            slash == std::string::npos ? std::string::npos : slash - start
+        );
+        if(component == ".."){
+            return true;
+        }
+        if(slash == std::string::npos){
+            break;
+        }
+        start = slash + 1;
+    }
+    return false;
+}
+
+void validateAudioProject(
+    const Project& project,
+    const std::filesystem::path& projectRoot,
+    ValidationResult& result
+){
+    const std::string dataLocation = "data.json";
+    const EngineAudioData& audio = project.data.engine.audio;
+    const std::filesystem::path pipelinePath(audio.pipeline);
+    const bool pipelinePathValid = !audio.pipeline.empty() &&
+        !pipelinePath.is_absolute() &&
+        !pipelinePath.has_root_name() &&
+        !hasParentTraversal(audio.pipeline);
+
+    AudioPipeline pipeline = AudioPipeline::builtinDefault();
+    bool pipelineAvailable = false;
+    if(pipelinePathValid && !projectRoot.empty()){
+        const std::filesystem::path fullPath =
+            projectRoot / "Assets" / std::filesystem::u8path(audio.pipeline);
+        std::error_code fileError;
+        if(!std::filesystem::is_regular_file(fullPath, fileError)){
+            result.addWarning(
+                dataLocation,
+                "engine.audio.pipeline: audio pipeline file is missing; "
+                "the runtime uses the built-in pipeline"
+            );
+        }else{
+            std::vector<AudioPipelineDiagnostic> diagnostics;
+            AudioPipeline parsed;
+            const bool ok = loadAudioPipelineFile(
+                fullPath,
+                parsed,
+                diagnostics,
+                "Assets/" + audio.pipeline
+            );
+            for(const AudioPipelineDiagnostic& diagnostic : diagnostics){
+                const std::string message = "audio pipeline" +
+                    (diagnostic.path.empty() ? std::string() : ": " + diagnostic.path) +
+                    ": " + diagnostic.message;
+                if(diagnostic.severity == AudioDiagnosticSeverity::Error){
+                    result.addError("Assets/" + audio.pipeline, message);
+                }else{
+                    result.addWarning("Assets/" + audio.pipeline, message);
+                }
+            }
+            if(ok){
+                pipeline = std::move(parsed);
+                pipelineAvailable = true;
+            }
+        }
+    }else if(pipelinePathValid){
+        // Without a project root the pipeline file cannot be inspected; still
+        // reject obviously invalid authoring values below.
+    }
+    (void)pipelineAvailable;
+    std::unordered_set<std::string> busNames;
+    for(const AudioBusConfig& bus : pipeline.buses){
+        busNames.insert(bus.name);
+    }
+    busNames.insert("Master");
+
+    const auto validateBus = [&](const std::string& field,
+                                 const std::string& bus,
+                                 const std::string& location){
+        if(bus.empty() || busNames.count(bus) == 0){
+            result.addError(
+                location,
+                field + ": unknown audio bus \"" + bus + "\""
+            );
+        }
+    };
+    const auto validateClip = [&](const std::string& field,
+                                  const std::string& clip,
+                                  const std::string& location){
+        if(clip.empty()){
+            return;
+        }
+        const std::filesystem::path path = std::filesystem::u8path(clip);
+        if(path.is_absolute() || path.has_root_name() || hasParentTraversal(clip)){
+            result.addError(
+                location,
+                field + ": must be a relative path inside Assets/Audio/"
+            );
+            return;
+        }
+        if(!projectRoot.empty()){
+            std::error_code error;
+            const std::filesystem::path audioPath =
+                projectRoot / "Assets" / "Audio" / path;
+            const std::filesystem::path directPath =
+                projectRoot / "Assets" / path;
+            if(!std::filesystem::is_regular_file(audioPath, error) &&
+               !std::filesystem::is_regular_file(directPath, error)){
+                result.addWarning(
+                    location,
+                    field + ": audio clip file is missing"
+                );
+            }
+        }
+    };
+    const auto finiteRange = [](double value, double minimum, double maximum){
+        return std::isfinite(value) && value >= minimum && value <= maximum;
+    };
+
+    int recorderCount = 0;
+    int spatialEmitterCount = 0;
+    for(const auto& entry : project.objects){
+        const int id = entry.first;
+        const ObjectData& object = entry.second;
+        const std::string location = objectLocation(id);
+        const bool is3D = object.world == World::ThreeD;
+        const bool hasEmitter = object.props.audioEmitter.has_value();
+        const bool hasSource2D = object.props.audioSource2D.has_value();
+        const bool hasAcoustic = object.props.acoustic.has_value();
+        const bool hasRecorder = object.props.recorder.has_value();
+
+        if(is3D && hasSource2D){
+            result.addError(
+                location,
+                "audioSource2D: only allowed on 2D objects"
+            );
+        }
+        if(!is3D && hasEmitter){
+            result.addError(
+                location,
+                "audioEmitter: only allowed on 3D objects"
+            );
+        }
+        if(!is3D && hasAcoustic){
+            result.addError(
+                location,
+                "acoustic: only allowed on 3D objects"
+            );
+        }
+        if(!is3D && hasRecorder){
+            result.addError(
+                location,
+                "recorder: only allowed on 3D objects"
+            );
+        }
+
+        if(hasEmitter){
+            const AudioEmitterPropData& emitter = *object.props.audioEmitter;
+            validateBus("audioEmitter.bus", emitter.bus, location);
+            validateClip("audioEmitter.clip", emitter.clip, location);
+            if(emitter.attenuationModel != "inverse" &&
+               emitter.attenuationModel != "linear" &&
+               emitter.attenuationModel != "exponential"){
+                result.addError(
+                    location,
+                    "audioEmitter.attenuationModel: must be \"inverse\", "
+                    "\"linear\" or \"exponential\""
+                );
+            }
+            if(!(emitter.minDistance > 0.0f) || !std::isfinite(emitter.minDistance)){
+                result.addError(
+                    location,
+                    "audioEmitter.minDistance: must be greater than zero"
+                );
+            }
+            if(!(emitter.maxDistance > 0.0f) || !std::isfinite(emitter.maxDistance)){
+                result.addError(
+                    location,
+                    "audioEmitter.maxDistance: must be greater than zero"
+                );
+            }else if(emitter.maxDistance < emitter.minDistance){
+                result.addError(
+                    location,
+                    "audioEmitter.maxDistance: must not be less than minDistance"
+                );
+            }
+            if(!(emitter.rolloff >= 0.0f) || !std::isfinite(emitter.rolloff)){
+                result.addError(
+                    location,
+                    "audioEmitter.rolloff: must not be negative"
+                );
+            }
+            if(!finiteRange(emitter.innerAngle, 0.0, 360.0) ||
+               !finiteRange(emitter.outerAngle, 0.0, 360.0)){
+                result.addError(
+                    location,
+                    "audioEmitter.innerAngle/outerAngle: must be in [0, 360]"
+                );
+            }else if(emitter.outerAngle < emitter.innerAngle){
+                result.addError(
+                    location,
+                    "audioEmitter.outerAngle: must not be less than innerAngle"
+                );
+            }
+            if(!finiteRange(emitter.outerGain, 0.0, 1.0)){
+                result.addError(
+                    location,
+                    "audioEmitter.outerGain: must be in [0, 1]"
+                );
+            }
+            if(!finiteRange(emitter.doppler, 0.0, 2.0)){
+                result.addError(
+                    location,
+                    "audioEmitter.doppler: must be in [0, 2]"
+                );
+            }
+            if(!(emitter.volume >= 0.0f) || !std::isfinite(emitter.volume)){
+                result.addError(
+                    location,
+                    "audioEmitter.volume: must not be negative"
+                );
+            }
+            if(!(emitter.pitch > 0.0f) || !std::isfinite(emitter.pitch)){
+                result.addError(
+                    location,
+                    "audioEmitter.pitch: must be greater than zero"
+                );
+            }
+            if(is3D){
+                ++spatialEmitterCount;
+            }
+        }
+
+        if(hasSource2D){
+            const AudioSource2DPropData& source = *object.props.audioSource2D;
+            validateBus("audioSource2D.bus", source.bus, location);
+            validateClip("audioSource2D.clip", source.clip, location);
+            if(!finiteRange(source.pan, -1.0, 1.0)){
+                result.addError(
+                    location,
+                    "audioSource2D.pan: must be in [-1, 1]"
+                );
+            }
+            if(!(source.volume >= 0.0f) || !std::isfinite(source.volume)){
+                result.addError(
+                    location,
+                    "audioSource2D.volume: must not be negative"
+                );
+            }
+            if(!(source.pitch > 0.0f) || !std::isfinite(source.pitch)){
+                result.addError(
+                    location,
+                    "audioSource2D.pitch: must be greater than zero"
+                );
+            }
+        }
+
+        if(hasAcoustic){
+            const AcousticPropData& acoustic = *object.props.acoustic;
+            if(acoustic.geometry != "auto" &&
+               acoustic.geometry != "mesh" &&
+               acoustic.geometry != "box"){
+                result.addError(
+                    location,
+                    "acoustic.geometry: must be \"auto\", \"mesh\" or \"box\""
+                );
+            }
+            for(std::size_t band = 0; band < 3; ++band){
+                const double absorption = acoustic.absorption[band];
+                const double transmission = acoustic.transmission[band];
+                if(!finiteRange(absorption, 0.0, 1.0)){
+                    result.addError(
+                        location,
+                        "acoustic.absorption: must contain values in [0, 1]"
+                    );
+                    break;
+                }
+                if(!finiteRange(transmission, 0.0, 1.0)){
+                    result.addError(
+                        location,
+                        "acoustic.transmission: must contain values in [0, 1]"
+                    );
+                    break;
+                }
+                if(absorption + transmission > 1.0 + 1.0e-9){
+                    result.addError(
+                        location,
+                        "acoustic.absorption + acoustic.transmission: "
+                        "must not exceed 1 in any frequency band"
+                    );
+                    break;
+                }
+            }
+            if(!finiteRange(acoustic.scattering, 0.0, 1.0)){
+                result.addError(
+                    location,
+                    "acoustic.scattering: must be in [0, 1]"
+                );
+            }
+            if(acoustic.geometry == "mesh" && !object.props.mesh.has_value()){
+                result.addWarning(
+                    location,
+                    "acoustic.geometry: \"mesh\" requires a mesh prop; "
+                    "using a box proxy"
+                );
+            }
+        }
+
+        if(hasRecorder && is3D){
+            ++recorderCount;
+        }
+    }
+
+    if(recorderCount > 1){
+        result.addWarning(
+            "data.json",
+            "multiple recorder components found; the runtime uses the first one"
+        );
+    }
+    if(spatialEmitterCount > 0 && recorderCount == 0){
+        result.addWarning(
+            "data.json",
+            "project has 3D audio emitters but no recorder; 3D audio is silent"
+        );
+    }
+}
+
 } // namespace
 
 ValidationResult validateProject(
@@ -1081,6 +1437,7 @@ ValidationResult validateProject(
 
     validateProjectHeader(project.data, result);
     validateEngineHeader(project.engine, result);
+    validateAudioProject(project, projectRoot, result);
 
     for(std::size_t index = 0; index < project.engine.pipelineTools.size();
         ++index){

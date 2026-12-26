@@ -185,7 +185,9 @@ void testCreateOpenAndReopen(){
 
     const std::string dataText = readText(root / "data.json");
     CHECK(dataText.find("\"format\": \"engineg.data\"") != std::string::npos);
-    CHECK(dataText.find("\"version\": 1") != std::string::npos);
+    CHECK(dataText.find("\"version\": 2") != std::string::npos);
+    CHECK(dataText.find("\"engine\"") != std::string::npos);
+    CHECK(dataText.find("\"audio\"") != std::string::npos);
     CHECK(dataText.find("\"name\": \"Demo\"") != std::string::npos);
     CHECK(dataText.find('\r') == std::string::npos);
     CHECK(!dataText.empty() && dataText.back() == '\n');
@@ -767,12 +769,12 @@ void testFatalLoadErrors(){
         CHECK(session.create(root, makeOptions(), error));
         session.close();
         std::string data = readText(root / "data.json");
-        data = replaceOnce(data, "\"version\": 1", "\"version\": 2");
+        data = replaceOnce(data, "\"version\": 2", "\"version\": 3");
         writeText(root / "data.json", data);
 
         ProjectSession reopened;
         CHECK(!reopened.open(root, error));
-        CHECK(error.find("unsupported version 2") != std::string::npos);
+        CHECK(error.find("unsupported version 3") != std::string::npos);
 
         std::error_code removeError;
         fs::remove_all(root, removeError);
@@ -1251,6 +1253,320 @@ void testStrings(){
     Strings::setLanguage(Strings::Language::English, false);
 }
 
+void testAudioProjectData(){
+    // v1 data migrates to v2 in memory: top-level window becomes
+    // engine.graphics.window and audio takes its defaults.
+    {
+        ValidationResult issues;
+        ProjectData legacy;
+        const bool parsed = parseProjectData(
+            R"({
+  "format": "engineg.data",
+  "version": 1,
+  "name": "Legacy",
+  "target": "Legacy",
+  "window": { "width": 800, "height": 600, "title": "Legacy Window" }
+})",
+            legacy,
+            issues,
+            "data.json"
+        );
+        CHECK(parsed);
+        CHECK(legacy.version == 2);
+        CHECK(legacy.engine.graphics.window.width == 800);
+        CHECK(legacy.engine.graphics.window.height == 600);
+        CHECK(legacy.engine.graphics.window.title == "Legacy Window");
+        CHECK(!legacy.engine.graphics.window.x.has_value());
+        CHECK(!legacy.engine.graphics.window.y.has_value());
+        CHECK(legacy.engine.graphics.window.resizable);
+        CHECK(legacy.engine.audio.pipeline == "Audio/pipeline.json");
+        CHECK(std::fabs(legacy.engine.audio.masterVolume - 0.85) < 1.0e-9);
+        CHECK(!legacy.engine.audio.muted);
+        CHECK(legacy.window.title == "Legacy Window");
+    }
+
+    // v2 round trip, including null x/y and non-default audio defaults.
+    {
+        ProjectData data;
+        data.name = "V2";
+        data.target = "V2";
+        data.engine.graphics.window.x = 120;
+        data.engine.graphics.window.y = std::nullopt;
+        data.engine.graphics.window.width = 1024;
+        data.engine.graphics.window.height = 768;
+        data.engine.graphics.window.title = "V2 Title";
+        data.engine.graphics.window.resizable = false;
+        data.engine.audio.pipeline = "Audio/custom.json";
+        data.engine.audio.masterVolume = 0.5;
+        data.engine.audio.muted = true;
+
+        const std::string text = serializeProjectData(data);
+        CHECK(text.find("\"version\": 2") != std::string::npos);
+        CHECK(text.find("\"x\": 120") != std::string::npos);
+        CHECK(text.find("\"y\": null") != std::string::npos);
+        CHECK(text.find("\"resizable\": false") != std::string::npos);
+        CHECK(text.find("\"masterVolume\": 0.5") != std::string::npos);
+        CHECK(text.find("\"muted\": true") != std::string::npos);
+        CHECK(text.find("\"engine\"") != std::string::npos);
+
+        ValidationResult issues;
+        ProjectData parsed;
+        CHECK(parseProjectData(text, parsed, issues, "data.json"));
+        CHECK(issues.issues.empty());
+        CHECK(parsed.engine.graphics.window.x.has_value() &&
+              *parsed.engine.graphics.window.x == 120);
+        CHECK(!parsed.engine.graphics.window.y.has_value());
+        CHECK(parsed.engine.graphics.window.width == 1024);
+        CHECK(parsed.engine.graphics.window.height == 768);
+        CHECK(parsed.engine.graphics.window.title == "V2 Title");
+        CHECK(!parsed.engine.graphics.window.resizable);
+        CHECK(parsed.engine.audio.pipeline == "Audio/custom.json");
+        CHECK(std::fabs(parsed.engine.audio.masterVolume - 0.5) < 1.0e-9);
+        CHECK(parsed.engine.audio.muted);
+    }
+
+    // v2 rejects the legacy top-level window and unknown audio fields.
+    {
+        ValidationResult issues;
+        ProjectData rejected;
+        CHECK(!parseProjectData(
+            R"({
+  "format": "engineg.data",
+  "version": 2,
+  "name": "Bad",
+  "target": "Bad",
+  "window": { "width": 800, "height": 600, "title": "Bad" }
+})",
+            rejected,
+            issues,
+            "data.json"
+        ));
+        CHECK(issues.hasErrors());
+
+        issues = ValidationResult{};
+        CHECK(!parseProjectData(
+            R"({
+  "format": "engineg.data",
+  "version": 2,
+  "name": "Bad",
+  "target": "Bad",
+  "engine": {
+    "audio": { "pipeline": "Audio/pipeline.json", "masterVolume": 0.5, "bogus": 1 }
+  }
+})",
+            rejected,
+            issues,
+            "data.json"
+        ));
+        CHECK_ISSUE(issues, Severity::Error, "engine.audio.bogus: unknown field");
+    }
+
+    // New project template contains audio folders and the default pipeline.
+    const fs::path root = makeTempRoot("audio");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+    CHECK(fs::is_regular_file(root / "Assets" / "Audio" / "pipeline.json"));
+    CHECK(fs::is_directory(root / "Assets" / "Audio" / "Clips"));
+    CHECK(session.project().data.version == 2);
+    CHECK(session.project().data.engine.audio.pipeline == "Audio/pipeline.json");
+    CHECK(std::fabs(session.project().data.engine.audio.masterVolume - 0.85) < 1.0e-9);
+
+    writeText(root / "Assets" / "Audio" / "Clips" / "test.wav", "RIFF");
+    writeText(root / "Assets" / "Audio" / "Clips" / "ui.wav", "RIFF");
+
+    ObjectData emitterData = makeObjectData(
+        0, World::ThreeD, "AudioEmitter", "AudioEmitter");
+    emitterData.props.audioEmitter = AudioEmitterPropData{};
+    emitterData.props.audioEmitter->clip = "Clips/test.wav";
+    emitterData.props.audioEmitter->autoplay = false;
+    emitterData.props.audioEmitter->loop = false;
+    emitterData.props.audioEmitter->volume = 0.75f;
+    emitterData.props.audioEmitter->pitch = 1.25f;
+    emitterData.props.audioEmitter->bus = "SFX";
+    emitterData.props.audioEmitter->attenuationModel = "linear";
+    emitterData.props.audioEmitter->minDistance = 2.0f;
+    emitterData.props.audioEmitter->maxDistance = 40.0f;
+    emitterData.props.audioEmitter->rolloff = 0.5f;
+    emitterData.props.audioEmitter->innerAngle = 60.0f;
+    emitterData.props.audioEmitter->outerAngle = 180.0f;
+    emitterData.props.audioEmitter->outerGain = 0.25f;
+    emitterData.props.audioEmitter->doppler = 0.5f;
+    emitterData.props.audioEmitter->occlusion = false;
+    emitterData.props.audioEmitter->reflections = false;
+    emitterData.props.acoustic = AcousticPropData{};
+    emitterData.props.acoustic->geometry = "box";
+    emitterData.props.acoustic->absorption = {0.1, 0.2, 0.3};
+    emitterData.props.acoustic->transmission = {0.05, 0.04, 0.03};
+    emitterData.props.acoustic->scattering = 0.4;
+    emitterData.props.recorder = RecorderPropData{};
+    ObjectData& emitter = addChild(
+        session.project(), std::move(emitterData), 1);
+    const int emitterId = emitter.id;
+
+    ObjectData sourceData = makeObjectData(
+        0, World::TwoD, "UiSound", "UiSound");
+    sourceData.props.audioSource2D = AudioSource2DPropData{};
+    sourceData.props.audioSource2D->clip = "Clips/ui.wav";
+    sourceData.props.audioSource2D->autoplay = false;
+    sourceData.props.audioSource2D->loop = false;
+    sourceData.props.audioSource2D->pan = 0.5f;
+    sourceData.props.audioSource2D->bus = "UI";
+    ObjectData& source = addChild(
+        session.project(), std::move(sourceData), 2);
+    const int sourceId = source.id;
+
+    CHECK(session.save(error));
+    session.close();
+
+    ProjectSession reopened;
+    CHECK(reopened.open(root, error));
+    const ObjectData* loadedEmitter = reopened.project().findObject(emitterId);
+    const ObjectData* loadedSource = reopened.project().findObject(sourceId);
+    CHECK(loadedEmitter != nullptr);
+    CHECK(loadedSource != nullptr);
+    if(loadedEmitter != nullptr){
+        CHECK(loadedEmitter->props.audioEmitter.has_value());
+        CHECK(loadedEmitter->props.acoustic.has_value());
+        CHECK(loadedEmitter->props.recorder.has_value());
+        if(loadedEmitter->props.audioEmitter.has_value()){
+            const AudioEmitterPropData& loaded = *loadedEmitter->props.audioEmitter;
+            CHECK(loaded.clip == "Clips/test.wav");
+            CHECK(!loaded.autoplay);
+            CHECK(!loaded.loop);
+            CHECK(std::fabs(loaded.volume - 0.75f) < 1.0e-6f);
+            CHECK(std::fabs(loaded.pitch - 1.25f) < 1.0e-6f);
+            CHECK(loaded.bus == "SFX");
+            CHECK(loaded.attenuationModel == "linear");
+            CHECK(std::fabs(loaded.minDistance - 2.0f) < 1.0e-6f);
+            CHECK(std::fabs(loaded.maxDistance - 40.0f) < 1.0e-6f);
+            CHECK(std::fabs(loaded.rolloff - 0.5f) < 1.0e-6f);
+            CHECK(std::fabs(loaded.innerAngle - 60.0f) < 1.0e-6f);
+            CHECK(std::fabs(loaded.outerAngle - 180.0f) < 1.0e-6f);
+            CHECK(std::fabs(loaded.outerGain - 0.25f) < 1.0e-6f);
+            CHECK(std::fabs(loaded.doppler - 0.5f) < 1.0e-6f);
+            CHECK(!loaded.occlusion);
+            CHECK(!loaded.reflections);
+        }
+        if(loadedEmitter->props.acoustic.has_value()){
+            const AcousticPropData& loaded = *loadedEmitter->props.acoustic;
+            CHECK(loaded.geometry == "box");
+            CHECK(std::fabs(loaded.absorption[1] - 0.2) < 1.0e-9);
+            CHECK(std::fabs(loaded.transmission[2] - 0.03) < 1.0e-9);
+            CHECK(std::fabs(loaded.scattering - 0.4) < 1.0e-9);
+        }
+    }
+    if(loadedSource != nullptr && loadedSource->props.audioSource2D.has_value()){
+        const AudioSource2DPropData& loaded = *loadedSource->props.audioSource2D;
+        CHECK(loaded.clip == "Clips/ui.wav");
+        CHECK(!loaded.autoplay);
+        CHECK(!loaded.loop);
+        CHECK(std::fabs(loaded.pan - 0.5f) < 1.0e-6f);
+        CHECK(loaded.bus == "UI");
+    }
+
+    const ValidationResult valid = validateProject(reopened.project(), root);
+    CHECK(!hasIssue(valid, Severity::Error, "audio"));
+    CHECK(!hasIssue(valid, Severity::Warning, "audio"));
+
+    // Code generation: EngineProperties header, runtime setup and audio props.
+    error.clear();
+    const bool generated = CodeGenerator::generate(
+        reopened.project(), root, error);
+    if(!generated){
+        std::fprintf(stderr, "audio codegen failed: %s\n", error.c_str());
+    }
+    CHECK(generated);
+    CHECK(fs::is_regular_file(root / "Generated" / "EngineProperties.hpp"));
+    const std::string propertiesHeader =
+        readText(root / "Generated" / "EngineProperties.hpp");
+    CHECK(propertiesHeader.find("projectEngineProperties()") != std::string::npos);
+    CHECK(propertiesHeader.find("properties.graphics.window.width = 1600;") !=
+          std::string::npos);
+    CHECK(propertiesHeader.find("properties.graphics.window.height = 900;") !=
+          std::string::npos);
+    CHECK(propertiesHeader.find("properties.audio.pipeline = \"Audio/pipeline.json\";") !=
+          std::string::npos);
+    CHECK(propertiesHeader.find("properties.audio.masterVolume = 0.85f;") !=
+          std::string::npos);
+    CHECK(propertiesHeader.find("properties.audio.muted = false;") !=
+          std::string::npos);
+    const std::string mainSource = readText(root / "Generated" / "main.cpp");
+    CHECK(mainSource.find("#include \"EngineProperties.hpp\"") != std::string::npos);
+    CHECK(mainSource.find("engineg::setAssetRoot(projectRoot / \"Assets\");") !=
+          std::string::npos);
+    CHECK(mainSource.find("projectEngineProperties()") != std::string::npos);
+
+    const std::string emitterHeader =
+        readText(root / "Generated" / "Classes" / "AudioEmitter.hpp");
+    CHECK(emitterHeader.find("registerProperty(AudioEmitterProp)") != std::string::npos);
+    CHECK(emitterHeader.find("registerProperty(AcousticProp)") != std::string::npos);
+    CHECK(emitterHeader.find("registerProperty(RecorderProp)") != std::string::npos);
+    CHECK(emitterHeader.find("<engine/objects/properties/AudioEmitterProp.hpp>") !=
+          std::string::npos);
+    const std::string emitterSource =
+        readText(root / "Generated" / "Classes" / "AudioEmitter.cpp");
+    CHECK(emitterSource.find("AudioEmitterProp::clip = \"Clips/test.wav\";") !=
+          std::string::npos);
+    CHECK(emitterSource.find("AudioEmitterProp::attenuationModel = "
+                             "AudioEmitterProp::AttenuationModel::Linear;") !=
+          std::string::npos);
+    CHECK(emitterSource.find("AcousticProp::geometry = AcousticProp::Geometry::Box;") !=
+          std::string::npos);
+    const std::string sourceHeader =
+        readText(root / "Generated" / "Classes" / "UiSound.hpp");
+    CHECK(sourceHeader.find("registerProperty(AudioSource2DProp)") != std::string::npos);
+    const std::string sourceSource =
+        readText(root / "Generated" / "Classes" / "UiSound.cpp");
+    CHECK(sourceSource.find("AudioSource2DProp::pan = 0.5f;") != std::string::npos);
+    const std::string manifest =
+        readText(root / "Generated" / ".manifest.json");
+    CHECK(manifest.find("EngineProperties.hpp") != std::string::npos);
+
+    // Audio validation: bad acoustic material, unknown bus, world mismatch
+    // and pipeline cycles are reported.
+    ObjectData* mutableEmitter = reopened.project().findObject(emitterId);
+    ObjectData* mutableSource = reopened.project().findObject(sourceId);
+    CHECK(mutableEmitter != nullptr);
+    CHECK(mutableSource != nullptr);
+    if(mutableEmitter != nullptr && mutableSource != nullptr){
+        mutableEmitter->props.audioEmitter->bus = "MissingBus";
+        mutableEmitter->props.acoustic->absorption = {0.8, 0.15, 0.15};
+        mutableEmitter->props.acoustic->transmission = {0.5, 0.0, 0.0};
+        mutableSource->props.audioEmitter = AudioEmitterPropData{};
+        const ValidationResult invalid =
+            validateProject(reopened.project(), root);
+        CHECK_ISSUE(invalid, Severity::Error, "unknown audio bus");
+        CHECK_ISSUE(invalid, Severity::Error,
+                    "acoustic.absorption + acoustic.transmission");
+        CHECK_ISSUE(invalid, Severity::Error,
+                    "audioEmitter: only allowed on 3D objects");
+        mutableSource->props.audioEmitter.reset();
+    }
+
+    writeText(
+        root / "Assets" / "Audio" / "pipeline.json",
+        R"({
+  "format": "engineg.audiopipeline",
+  "version": 1,
+  "buses": [
+    { "name": "A", "parent": "B" },
+    { "name": "B", "parent": "A" }
+  ]
+})"
+    );
+    const ValidationResult cyclic = validateProject(reopened.project(), root);
+    CHECK_ISSUE(cyclic, Severity::Error, "cycle");
+
+    // Missing pipeline file is only a warning.
+    std::error_code removeError;
+    fs::remove(root / "Assets" / "Audio" / "pipeline.json", removeError);
+    const ValidationResult missing = validateProject(reopened.project(), root);
+    CHECK_ISSUE(missing, Severity::Warning, "pipeline file is missing");
+
+    fs::remove_all(root, removeError);
+}
+
 } // namespace
 
 int main(){
@@ -1266,6 +1582,7 @@ int main(){
     testJsonDefaultsAndErrors();
     testCodeGeneratorBasics();
     testSkyboxData();
+    testAudioProjectData();
     testGamePackaging();
     testStrings();
 

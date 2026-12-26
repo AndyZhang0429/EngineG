@@ -63,6 +63,9 @@ std::string dropHintForPath(const std::string& relativePath){
     if(relativePath.rfind("Assets/Images/", 0) == 0){
         return Strings::getString("engineg.files.drop_hint.image");
     }
+    if(relativePath.rfind("Assets/Audio/", 0) == 0){
+        return Strings::getString("engineg.files.drop_hint.audio");
+    }
     if(relativePath.rfind("Scripts/", 0) == 0){
         return Strings::getString("engineg.files.drop_hint.script");
     }

@@ -2,6 +2,7 @@
 // editor actions. Feature-specific code lives under panels/, build/, preview/
 // and runtime/.
 #include "Editor.hpp"
+#include <engine/audio/AudioControl.hpp>
 #include "EditorShared.hpp"
 
 #include <imgui.h>
@@ -20,6 +21,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 
 namespace editor {
@@ -162,8 +164,9 @@ EditorApp::EditorApp(const std::filesystem::path& initialProject)
           1600,
           900,
           editorWindowTitle().c_str()
-      ){
+    ){
     Strings::initialize();
+    engine_.audio().setMuted(!audioPreview_);
     loadEditorState();
     prepareNewProjectForm();
     openProjectPath_[0] = '\0';
@@ -793,6 +796,23 @@ void EditorApp::drawMenuBar(){
         focusTitle("engineg.panel.objects.title", PanelShortcut::Objects);
         focusTitle("engineg.panel.inspector.title", PanelShortcut::Inspector);
         focusTitle("engineg.panel.project.title", PanelShortcut::Project);
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.panel.audio.title").c_str(),
+               nullptr,
+               false,
+               projectOpen
+           )){
+            focusAudioPending_ = true;
+        }
+        ImGui::Separator();
+        if(ImGui::MenuItem(
+               Strings::getString("engineg.menu.audio_preview").c_str(),
+               nullptr,
+               audioPreview_
+           )){
+            audioPreview_ = !audioPreview_;
+            engine_.audio().setMuted(!audioPreview_);
+        }
         ImGui::EndMenu();
     }
 
@@ -983,6 +1003,10 @@ void EditorApp::drawDockSpaceAndPanels(){
             project
         );
         ImGui::DockBuilderDockWindow(
+            uiTitle("engineg.panel.audio.title").c_str(),
+            project
+        );
+        ImGui::DockBuilderDockWindow(
             uiTitle("engineg.panel.game.title").c_str(),
             remaining
         );
@@ -1008,6 +1032,7 @@ void EditorApp::drawDockSpaceAndPanels(){
     drawFileBrowserPanel();
     drawInspectorPanel();
     drawProjectPanel();
+    drawAudioPanel();
     drawScenePanel();
     drawGamePanel();
     layout2DPanel_.draw(
@@ -1063,6 +1088,10 @@ void EditorApp::drawDockSpaceAndPanels(){
     if(focusProjectPending_){
         ImGui::SetWindowFocus(uiTitle("engineg.panel.project.title").c_str());
         focusProjectPending_ = false;
+    }
+    if(focusAudioPending_){
+        ImGui::SetWindowFocus(uiTitle("engineg.panel.audio.title").c_str());
+        focusAudioPending_ = false;
     }
 }
 
@@ -1155,6 +1184,13 @@ void EditorApp::prepareNewProjectForm(){
     if(projectWindowTitle_[0] == '\0'){
         std::snprintf(projectWindowTitle_, sizeof(projectWindowTitle_), "Demo");
     }
+    if(projectAudioPipeline_[0] == '\0'){
+        std::snprintf(
+            projectAudioPipeline_,
+            sizeof(projectAudioPipeline_),
+            "Audio/pipeline.json"
+        );
+    }
     if(projectParent_[0] == '\0'){
         std::error_code error;
         const std::filesystem::path current = std::filesystem::current_path(error);
@@ -1192,9 +1228,43 @@ void EditorApp::createProjectFromForm(){
     ProjectCreateOptions options;
     options.data.name = name;
     options.data.target = trimCopy(projectTarget_);
-    options.data.window.width = projectWindowWidth_;
-    options.data.window.height = projectWindowHeight_;
-    options.data.window.title = trimCopy(projectWindowTitle_);
+    options.data.engine.graphics.window.width = projectWindowWidth_;
+    options.data.engine.graphics.window.height = projectWindowHeight_;
+    options.data.engine.graphics.window.title = trimCopy(projectWindowTitle_);
+    options.data.engine.graphics.window.resizable = projectWindowResizable_;
+    const auto parseWindowCoordinate = [](const char* text) -> std::pair<bool, std::optional<int>>{
+        const std::string trimmed = trimCopy(text);
+        if(trimmed.empty()){
+            return {true, std::nullopt};
+        }
+        try{
+            std::size_t consumed = 0;
+            const long long value = std::stoll(trimmed, &consumed, 10);
+            if(consumed != trimmed.size() ||
+               value < static_cast<long long>(std::numeric_limits<int>::min()) ||
+               value > static_cast<long long>(std::numeric_limits<int>::max())){
+                return {false, std::nullopt};
+            }
+            return {true, static_cast<int>(value)};
+        }catch(const std::exception&){
+            return {false, std::nullopt};
+        }
+    };
+    const auto [xValid, xValue] = parseWindowCoordinate(projectWindowX_);
+    const auto [yValid, yValue] = parseWindowCoordinate(projectWindowY_);
+    if(!xValid || !yValid){
+        modalError_ = Strings::getString(
+            "engineg.editor.error.window_position_invalid"
+        );
+        return;
+    }
+    options.data.engine.graphics.window.x = xValue;
+    options.data.engine.graphics.window.y = yValue;
+    options.data.engine.audio.pipeline = trimCopy(projectAudioPipeline_);
+    options.data.engine.audio.masterVolume =
+        static_cast<double>(projectAudioMasterVolume_);
+    options.data.engine.audio.muted = projectAudioMuted_;
+    normalizeProjectData(options.data);
     options.shaderTemplateDir = editorShaderTemplateDir();
 
     std::string error;
