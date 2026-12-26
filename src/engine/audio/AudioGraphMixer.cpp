@@ -135,22 +135,6 @@ Biquad bandpassFilter(double frequency, double q){
     return result;
 }
 
-void applyBiquad(Biquad& band, double* data, std::size_t frames){
-    for(std::size_t index = 0; index < frames; ++index){
-        const double input = data[index];
-        const int channel = 0;
-        const double output = band.b0 * input +
-            band.z1[static_cast<std::size_t>(channel)];
-        band.z1[static_cast<std::size_t>(channel)] =
-            band.b1 * input -
-            band.a1 * output +
-            band.z2[static_cast<std::size_t>(channel)];
-        band.z2[static_cast<std::size_t>(channel)] =
-            band.b2 * input - band.a2 * output;
-        data[index] = output;
-    }
-}
-
 double curveGainDb(
     const std::vector<AudioEqPoint>& points,
     double frequency
@@ -625,6 +609,7 @@ void EffectState::process(
 }
 
 struct PathState {
+    int sourceChannel = 1;
     int outputChannel = 1;
     std::vector<EffectState> effects;
 };
@@ -651,6 +636,7 @@ void AudioGraphMixer::configure(const std::vector<AudioGraphPath>& paths){
     impl_->paths.reserve(paths.size());
     for(const AudioGraphPath& path : paths){
         PathState state;
+        state.sourceChannel = path.sourceChannel;
         state.outputChannel = path.outputChannel;
         state.effects.reserve(path.effects.size());
         for(const AudioEffectConfig& effect : path.effects){
@@ -667,7 +653,7 @@ bool AudioGraphMixer::empty() const{
 }
 
 void AudioGraphMixer::process(
-    std::int16_t* interleavedStereo,
+    float* interleavedStereo,
     std::size_t frames
 ){
     if(interleavedStereo == nullptr || frames == 0){
@@ -681,14 +667,19 @@ void AudioGraphMixer::process(
     for(std::size_t frame = 0; frame < frames; ++frame){
         impl_->input[0][frame] = static_cast<double>(
             interleavedStereo[frame * 2]
-        ) / 32768.0;
+        );
         impl_->input[1][frame] = static_cast<double>(
             interleavedStereo[frame * 2 + 1]
-        ) / 32768.0;
+        );
     }
     for(PathState& path : impl_->paths){
-        impl_->work[0] = impl_->input[0];
-        impl_->work[1] = impl_->input[1];
+        const std::size_t sourceChannel =
+            path.sourceChannel == 2 ? 1u : 0u;
+        // Processing nodes are mono. Feed the selected source channel to
+        // both internal channels of the dual-mono effect processors and take
+        // the left result as this path's mono signal.
+        impl_->work[0] = impl_->input[sourceChannel];
+        impl_->work[1] = impl_->input[sourceChannel];
         for(EffectState& effect : path.effects){
             effect.process(impl_->work[0], impl_->work[1]);
         }
@@ -696,17 +687,13 @@ void AudioGraphMixer::process(
             path.outputChannel == 2 ? 1 : 0;
         for(std::size_t frame = 0; frame < frames; ++frame){
             impl_->output[destination][frame] +=
-                impl_->work[destination][frame];
+                impl_->work[0][frame];
         }
     }
     for(std::size_t frame = 0; frame < frames; ++frame){
         const double left = std::clamp(impl_->output[0][frame], -1.0, 1.0);
         const double right = std::clamp(impl_->output[1][frame], -1.0, 1.0);
-        interleavedStereo[frame * 2] = static_cast<std::int16_t>(
-            std::lrint(left * 32767.0)
-        );
-        interleavedStereo[frame * 2 + 1] = static_cast<std::int16_t>(
-            std::lrint(right * 32767.0)
-        );
+        interleavedStereo[frame * 2] = static_cast<float>(left);
+        interleavedStereo[frame * 2 + 1] = static_cast<float>(right);
     }
 }

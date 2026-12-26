@@ -70,7 +70,7 @@ flowchart TB
 
 - 项目根目录的判定条件是 `data.json` 与 `Objects/engine.json` 同时存在。
 - **没有 scene 概念**：没有 scene 文件、没有 Scene 类、没有场景切换；项目就是一组物体加一份引擎状态。
-- 根 `data.json`：`format/version/name/target` 加上引擎属性 `engine`（`graphics.window` 为默认窗口位置、尺寸、标题与可调整大小；`audio` 为管线路径、主音量与静音），格式版本 2（v1 的顶层 `window` 在读取时自动迁移）。**该 v2 schema 为规划内容；当前代码仍写 v1。**
+- 根 `data.json`：`format/version/name/target` 加上引擎属性 `engine`（`graphics.window` 为默认窗口位置、尺寸、标题与可调整大小；`audio` 为启动主音量与静音），格式版本 2（v1 的顶层 `window` 在读取时自动迁移）。
 - `Objects/engine.json`：`format/version/roots{world3D,ui2D}/pipes[]`，格式版本 1；`pipes` 只定义 pipe 资源（id、尺寸，**没有名字**），**不保存绑定**。
 - `Objects/<id>.json`：`id/name/class/world/parent/children/transform/transform2D/props/behavior`。
 - `roots` 指向 3D、2D 各一个根物体；`children` 决定顺序；根物体的 `parent=0`。
@@ -129,10 +129,8 @@ flowchart TB
 
 #### 4.4 引擎组成与项目属性
 
-> 状态：规划中的目标设计（尚未实现）。当前代码仍使用 `data.json` v1 与旧的 `Engine` 构造方式；详见[项目属性与引擎组成](project-properties.md)。
-
 - `Engine` 由**图像部分**（窗口、Vulkan、渲染与图形资源）与**音频部分**（OpenAL Soft、解码、声源、声学与 EFX）组成，两部分共享 `EngineState` 物体树与行为生命周期。
-- 引擎属性 `EngineProperties` 由 `Engine` 在构造时持有（`engine.properties()` 只读），分为 `graphics`（默认窗口位置、尺寸、标题与可调整大小）与 `audio`（管线资产路径、启动主音量与静音）。
+- 引擎属性 `EngineProperties` 由 `Engine` 在构造时持有（`engine.properties()` 只读），分为 `graphics`（默认窗口位置、尺寸、标题与可调整大小）与 `audio`（启动主音量与静音）；全局音频设置与节点图保存在 `Objects/engine.json` 的 `audioPipeline` / `audioTools` / `audioLinks` 中。
 - 生成器从 `data.json.engine` 生成 `Generated/EngineProperties.hpp`，生成的 `main.cpp` 将其传给 `Engine`；运行期不读取 `data.json`。
 - 编辑器内嵌的 Scene/静态 Game 预览 `Engine` 不套用项目的默认窗口位置与大小，而使用编辑器预览属性；预览不播放音频，只有“开始”运行游戏测试时才输出声音。构建后的生成程序才使用项目属性。
 - 数据 schema、v1→v2 迁移、`Engine` 两部分的接口与生命周期详见[项目属性与引擎组成](project-properties.md)。
@@ -151,7 +149,7 @@ flowchart TB
 | `FileBrowserPanel` | 浏览项目的 `Assets/` 与 `Scripts/` 文件树；可将文件拖到网格、着色器或图像路径字段，或拖到检视器的行为脚本区域以附加 `.hpp` 脚本；单击选择，`F2` 重命名文件或文件夹（同步项目引用；脚本 `.hpp`/`.cpp` 同步类名与行为脚本；保护必需目录并拒绝重名）；**视图 → 文件** / `Ctrl+6`。 |
 | `AssetsPanel` | 浏览 `Assets/`：Images、Models、Shaders 等（运行期资产）；导入非 egm 模型（复制模型及其依赖到 `Assets/Models/`，并读取骨骼/动画列表）；导入图片时复制到 Images。 |
 | `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D、2D 与未知分类，缺少 .cpp 的提示，被引用次数）；新建 3D/2D 脚本模板，删除脚本（同时解除物体上的引用），附加到当前选中的物体；不放在 `Assets/` 下。 |
-| `ProjectPanel` | `data.json` 的 name/target 与引擎属性（`engine.graphics.window` 默认窗口位置、尺寸、标题与可调整大小；`engine.audio` 的 `pipeline/masterVolume/muted`）、`engine.json` 的 roots/pipes 摘要；校验与状态；**构建**入口；构建与代码生成通过异步弹窗进行，不显示构建日志面板。 |
+| `ProjectPanel` | `data.json` 的 name/target 与引擎属性（`engine.graphics.window` 默认窗口位置、尺寸、标题与可调整大小；`engine.audio` 的 `masterVolume/muted`）、`engine.json` 的 roots/pipes 摘要；校验与状态；**构建**入口；构建与代码生成通过异步弹窗进行，不显示构建日志面板。 |
 | `ConsolePanel` | 生成器、CMake 与运行输出。 |
 | `CodePanel` | 只读预览选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState`。 |
 | `WelcomePanel` | 新建项目、打开项目、导入压缩包、最近的项目。 |

@@ -29,6 +29,8 @@ class AudioPipelineGraphPanel {
             bool valid = false;
             int from = 0;
             int to = 0;
+            std::string fromPort;
+            std::string toPort;
         };
 
         std::unordered_map<int, ImVec2> positions_;

@@ -20,9 +20,9 @@ class AudioGraphMixer {
         AudioGraphMixer& operator=(const AudioGraphMixer&) = delete;
 
         void configure(const std::vector<AudioGraphPath>& paths);
-        // Processes interleaved stereo 16-bit PCM in place. When no path is
-        // configured the output is silence (the source has no route).
-        void process(std::int16_t* interleavedStereo, std::size_t frames);
+        // Processes interleaved stereo 32-bit float PCM in place. When no
+        // path is configured the output is silence (the source has no route).
+        void process(float* interleavedStereo, std::size_t frames);
         bool empty() const;
 
     private:

@@ -1461,7 +1461,13 @@ void testAudioProjectData(){
     }
 
     const ValidationResult valid = validateProject(reopened.project(), root);
-    CHECK(!hasIssue(valid, Severity::Error, "audio"));
+    // Once the project has audio graph content, every used input must be
+<<<<<<< HEAD
+    // connected; unused inputs are filled with an Empty audio node.
+=======
+    // connected; unused inputs are filled with the fixed Empty audio source.
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
+    CHECK_ISSUE(valid, Severity::Error, "input port");
     // The 2D source has no graph route yet, so it is reported as silent.
     CHECK_ISSUE(valid, Severity::Warning, "not connected to Left or Right");
 
@@ -1479,11 +1485,15 @@ void testAudioProjectData(){
         copy.id = kFirstAudioEffectNodeId - 1;
         copy.effect.type = "copy";
         reopened.project().engine.audioTools.push_back(copy);
+        AudioToolData emptyAudio;
+        emptyAudio.id = kFirstAudioEffectNodeId - 2;
+        emptyAudio.effect.type = "empty";
+        reopened.project().engine.audioTools.push_back(emptyAudio);
         const int sourceNode = audioComponentNodeId(
             sourceId, AudioComponentKind::Source2D
         );
         reopened.project().engine.audioLinks.push_back(
-            AudioLinkData{sourceNode, copy.id, "out", "in"}
+            AudioLinkData{sourceNode, copy.id, "outL", "in"}
         );
         reopened.project().engine.audioLinks.push_back(
             AudioLinkData{copy.id, echo.id, "out1", "in"}
@@ -1493,6 +1503,20 @@ void testAudioProjectData(){
         );
         reopened.project().engine.audioLinks.push_back(
             AudioLinkData{echo.id, kAudioRightOutputNodeId, "out", "in"}
+        );
+        reopened.project().engine.audioLinks.push_back(
+            AudioLinkData{
+<<<<<<< HEAD
+                emptyAudio.id,
+=======
+                kAudioEmptySourceNodeId,
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
+                audioComponentNodeId(
+                    emitterId, AudioComponentKind::Recorder
+                ),
+                "out",
+                "in"
+            }
         );
         reopened.project().engine.audioPipeline.maxVoices = 24;
         reopened.project().engine.audioPipeline.acoustics.quality = "low";
@@ -1512,7 +1536,7 @@ void testAudioProjectData(){
             engineIssues,
             "Objects/engine.json"
         ));
-        CHECK(parsedEngine.audioTools.size() == 2);
+        CHECK(parsedEngine.audioTools.size() == 3);
         if(!parsedEngine.audioTools.empty()){
             CHECK(parsedEngine.audioTools[0].id == kFirstAudioEffectNodeId);
             CHECK(parsedEngine.audioTools[0].effect.type == "echo");
@@ -1522,11 +1546,12 @@ void testAudioProjectData(){
             if(delayIt != parsedEngine.audioTools[0].effect.params.end()){
                 CHECK(std::fabs(delayIt->second - 0.05) < 1.0e-9);
             }
+            CHECK(parsedEngine.audioTools[2].effect.type == "empty");
         }
-        CHECK(parsedEngine.audioLinks.size() == 4);
+        CHECK(parsedEngine.audioLinks.size() == 5);
         CHECK(parsedEngine.audioPipeline.maxVoices == 24);
         CHECK(parsedEngine.audioPipeline.acoustics.quality == "low");
-        if(parsedEngine.audioLinks.size() == 4){
+        if(parsedEngine.audioLinks.size() == 5){
             CHECK(parsedEngine.audioLinks[1].sourcePort == "out1");
             CHECK(parsedEngine.audioLinks[2].sourcePort == "out2");
         }
@@ -1621,7 +1646,7 @@ void testAudioProjectData(){
         );
         reopened.project().engine.audioLinks.push_back(
             AudioLinkData{
-                sourceNode, kAudioLeftOutputNodeId, "out", "in"
+                sourceNode, kAudioLeftOutputNodeId, "outL", "in"
             }
         );
         const ValidationResult fanout = validateProject(

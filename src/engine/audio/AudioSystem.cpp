@@ -433,7 +433,7 @@ struct AudioSystem::Impl {
         std::array<int, kQueueDepth> freeSlots{};
         int freeSlotCount = 0;
         std::deque<QueueEntry> queue;
-        std::vector<int16_t> scratch;
+        std::vector<float> scratch;
         ALuint occlusionFilter = 0;
 
         // Transport state.
@@ -465,7 +465,7 @@ struct AudioSystem::Impl {
         // Early reflection tap sources and the full decoded PCM shared by
         // their static buffers (service thread only).
         std::vector<TapVoice> reflectionTaps;
-        std::vector<int16_t> fullPcm;
+        std::vector<float> fullPcm;
         ma_uint64 fullPcmFrames = 0;
         bool fullPcmLoaded = false;
         bool fullPcmUnavailable = false;
@@ -902,7 +902,7 @@ struct AudioSystem::Impl {
             return false;
         }
         ma_decoder_config config = ma_decoder_config_init(
-            ma_format_s16,
+            ma_format_f32,
             kChannels,
             kEngineSampleRate
         );
@@ -914,12 +914,12 @@ struct AudioSystem::Impl {
         }
         const ma_uint64 maximumFrames =
             static_cast<ma_uint64>(kMaxReflectionClipSeconds * kEngineSampleRate);
-        std::vector<int16_t> pcm;
+        std::vector<float> pcm;
         if(voice.totalFrames > 0){
             pcm.reserve(static_cast<std::size_t>(
                 std::min(voice.totalFrames, maximumFrames) * kChannels));
         }
-        std::vector<int16_t> chunk(static_cast<std::size_t>(kChunkFrames) * kChannels);
+        std::vector<float> chunk(static_cast<std::size_t>(kChunkFrames) * kChannels);
         while(true){
             ma_uint64 framesRead = 0;
             const ma_result result = ma_decoder_read_pcm_frames(
@@ -1055,9 +1055,9 @@ struct AudioSystem::Impl {
             }
             alBufferData(
                 tap.buffer,
-                AL_FORMAT_STEREO16,
+                AL_FORMAT_STEREO_FLOAT32,
                 voice.fullPcm.data(),
-                static_cast<ALsizei>(voice.fullPcm.size() * sizeof(int16_t)),
+                static_cast<ALsizei>(voice.fullPcm.size() * sizeof(float)),
                 kEngineSampleRate
             );
             if(alGetError() != AL_NO_ERROR){
@@ -1216,7 +1216,7 @@ struct AudioSystem::Impl {
             return false;
         }
         ma_decoder_config config = ma_decoder_config_init(
-            ma_format_s16,
+            ma_format_f32,
             kChannels,
             kEngineSampleRate
         );
@@ -1239,6 +1239,8 @@ struct AudioSystem::Impl {
         std::string signature;
         for(const AudioGraphPath& path : voice.desc.graphPaths){
             signature += "path;";
+            signature += std::to_string(path.sourceChannel);
+            signature += ";";
             signature += std::to_string(path.outputChannel);
             signature += ";";
             for(const AudioEffectConfig& effect : path.effects){
@@ -1306,27 +1308,23 @@ struct AudioSystem::Impl {
                 break;
             }
             if(!voice.desc.spatial){
-                voice.graphMixer.process(voice.scratch.data(), framesRead);
                 const float pan = clampValue(voice.desc.pan, -1.0f, 1.0f);
                 if(pan != 0.0f){
-                    const double leftGain = pan > 0.0f ? 1.0 - pan : 1.0;
-                    const double rightGain = pan < 0.0f ? 1.0 + pan : 1.0;
+                    const float leftGain = pan > 0.0f ? 1.0f - pan : 1.0f;
+                    const float rightGain = pan < 0.0f ? 1.0f + pan : 1.0f;
                     for(ma_uint64 frame = 0; frame < framesRead; ++frame){
-                        voice.scratch[frame * 2] = static_cast<int16_t>(
-                            std::lrint(voice.scratch[frame * 2] * leftGain)
-                        );
-                        voice.scratch[frame * 2 + 1] = static_cast<int16_t>(
-                            std::lrint(voice.scratch[frame * 2 + 1] * rightGain)
-                        );
+                        voice.scratch[frame * 2] *= leftGain;
+                        voice.scratch[frame * 2 + 1] *= rightGain;
                     }
                 }
+                voice.graphMixer.process(voice.scratch.data(), framesRead);
             }
             ALuint buffer = voice.buffers[static_cast<std::size_t>(slot)];
             alBufferData(
                 buffer,
-                AL_FORMAT_STEREO16,
+                AL_FORMAT_STEREO_FLOAT32,
                 voice.scratch.data(),
-                static_cast<ALsizei>(framesRead * kChannels * sizeof(int16_t)),
+                static_cast<ALsizei>(framesRead * kChannels * sizeof(float)),
                 kEngineSampleRate
             );
             alSourceQueueBuffers(voice.source, 1, &buffer);
@@ -1417,7 +1415,7 @@ struct AudioSystem::Impl {
         }
         voice.resolvedPath = resolved;
         ma_decoder_config config = ma_decoder_config_init(
-            ma_format_s16,
+            ma_format_f32,
             kChannels,
             kEngineSampleRate
         );

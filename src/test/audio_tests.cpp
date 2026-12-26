@@ -537,7 +537,7 @@ void testAudioSystem(){
         rightNode.kind = AudioGraphNodeKind::Output;
         rightNode.outputChannel = 2;
         graph.nodes.push_back(rightNode);
-        graph.links.push_back(AudioGraphLink{0, 1});
+        graph.links.push_back(AudioGraphLink{0, 1, "outL", "in"});
         graph.links.push_back(AudioGraphLink{1, 2});
         graph.links.push_back(AudioGraphLink{1, 3});
         audio.setAudioGraph(graph);
@@ -676,7 +676,7 @@ void testAudioGraphRuntime(){
     graph.links.push_back(AudioGraphLink{2, 3});
     graph.links.push_back(AudioGraphLink{3, 4});
     graph.links.push_back(AudioGraphLink{3, 5});
-    graph.links.push_back(AudioGraphLink{1, 4});
+    graph.links.push_back(AudioGraphLink{1, 4, "outL", "in"});
 
     const AudioGraphRuntime runtime = buildAudioGraphRuntime(pipeline, graph);
     CHECK(runtime.active);
@@ -697,6 +697,48 @@ void testAudioGraphRuntime(){
     CHECK(!emitterRoute);
     CHECK(sourceRoute);
 
+    // A 2D source exposes Left/Right mono outputs; each output port starts
+    // its own mono path. Mono clips are decoded to two equal channels.
+    AudioGraph stereoGraph;
+    AudioGraphNode stereoSource;
+    stereoSource.kind = AudioGraphNodeKind::Source2D;
+    stereoSource.owner = &sourceOwner;
+    stereoGraph.nodes.push_back(stereoSource);
+    AudioGraphNode stereoLeft;
+    stereoLeft.kind = AudioGraphNodeKind::Output;
+    stereoLeft.outputChannel = 1;
+    stereoGraph.nodes.push_back(stereoLeft);
+    AudioGraphNode stereoRight;
+    stereoRight.kind = AudioGraphNodeKind::Output;
+    stereoRight.outputChannel = 2;
+    stereoGraph.nodes.push_back(stereoRight);
+    stereoGraph.links.push_back(
+        AudioGraphLink{0, 1, "outL", "in"}
+    );
+    stereoGraph.links.push_back(
+        AudioGraphLink{0, 2, "outR", "in"}
+    );
+    const AudioGraphRuntime stereoRuntime = buildAudioGraphRuntime(
+        pipeline, stereoGraph
+    );
+    CHECK(stereoRuntime.routes.size() == 1);
+    if(!stereoRuntime.routes.empty()){
+        const AudioGraphRoute& route = stereoRuntime.routes[0];
+        CHECK(route.paths.size() == 2);
+        bool leftFromLeft = false;
+        bool rightFromRight = false;
+        for(const AudioGraphPath& path : route.paths){
+            if(path.sourceChannel == 1 && path.outputChannel == 1){
+                leftFromLeft = true;
+            }
+            if(path.sourceChannel == 2 && path.outputChannel == 2){
+                rightFromRight = true;
+            }
+        }
+        CHECK(leftFromLeft);
+        CHECK(rightFromRight);
+    }
+
     AudioGraph inactive;
     AudioGraphNode noLinkSource;
     noLinkSource.kind = AudioGraphNodeKind::Emitter;
@@ -716,7 +758,7 @@ void testAudioGraphRuntime(){
     AudioGraph noOutput = graph;
     noOutput.links.clear();
     noOutput.links.push_back(AudioGraphLink{0, 2});
-    noOutput.links.push_back(AudioGraphLink{1, 2});
+    noOutput.links.push_back(AudioGraphLink{1, 2, "outL", "in"});
     const AudioGraphRuntime mutedRuntime = buildAudioGraphRuntime(
         pipeline, noOutput
     );
@@ -742,7 +784,7 @@ void testAudioGraphRuntime(){
     copyRight.kind = AudioGraphNodeKind::Output;
     copyRight.outputChannel = 2;
     copied.nodes.push_back(copyRight);
-    copied.links.push_back(AudioGraphLink{0, 1, "out", "in"});
+    copied.links.push_back(AudioGraphLink{0, 1, "outL", "in"});
     copied.links.push_back(AudioGraphLink{1, 2, "out1", "in"});
     copied.links.push_back(AudioGraphLink{1, 3, "out2", "in"});
     const AudioGraphRuntime copyRuntime = buildAudioGraphRuntime(
@@ -778,7 +820,7 @@ void testAudioGraphRuntime(){
     gainOutput.kind = AudioGraphNodeKind::Output;
     gainOutput.outputChannel = 1;
     gainGraph.nodes.push_back(gainOutput);
-    gainGraph.links.push_back(AudioGraphLink{0, 1, "out", "in"});
+    gainGraph.links.push_back(AudioGraphLink{0, 1, "outL", "in"});
     gainGraph.links.push_back(AudioGraphLink{1, 2, "out", "in"});
     const AudioGraphRuntime gainRuntime = buildAudioGraphRuntime(
         pipeline, gainGraph

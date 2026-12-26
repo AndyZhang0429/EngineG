@@ -748,10 +748,12 @@ std::string generateEngineStateSource(
     for(const AudioToolData& tool : project.engine.audioTools){
         out << "    {\n";
         out << "        AudioGraphNode node;\n";
-        out << "        node.kind = AudioGraphNodeKind::Effect;\n";
-        if(tool.effect.type == "equalizer" && tool.eqCurve.size() == 1){
+        if(tool.effect.type == "empty"){
+            out << "        node.kind = AudioGraphNodeKind::Silence;\n";
+        }else if(tool.effect.type == "equalizer" && tool.eqCurve.size() == 1){
             // A single-point EQ curve controls the whole line up/down; realize
             // it as a broadband graph gain instead of four fixed EFX bands.
+            out << "        node.kind = AudioGraphNodeKind::Effect;\n";
             out << "        node.effect.type = \"gain\";\n";
             const double gain = std::clamp(
                 std::pow(10.0, tool.eqCurve.front().gainDb / 20.0),
@@ -761,6 +763,7 @@ std::string generateEngineStateSource(
             out << "        node.effect.params[\"gain\"] = "
                 << num(gain) << ";\n";
         }else{
+            out << "        node.kind = AudioGraphNodeKind::Effect;\n";
             out << "        node.effect.type = " << cppString(tool.effect.type) << ";\n";
             for(const auto& parameter : tool.effect.params){
                 out << "        node.effect.params[" << cppString(parameter.first)
@@ -779,6 +782,12 @@ std::string generateEngineStateSource(
         out << "        graph.nodes.push_back(node);\n";
         out << "    }\n";
     }
+    out << "    {\n";
+    out << "        AudioGraphNode node;\n";
+    out << "        node.kind = AudioGraphNodeKind::Silence;\n";
+    out << "        nodeIndexById[kAudioEmptySourceNodeId] = static_cast<int>(graph.nodes.size());\n";
+    out << "        graph.nodes.push_back(node);\n";
+    out << "    }\n";
     out << "    {\n";
     out << "        AudioGraphNode node;\n";
     out << "        node.kind = AudioGraphNodeKind::Output;\n";

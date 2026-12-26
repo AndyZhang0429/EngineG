@@ -796,6 +796,21 @@
     "engineg.audio.graph.toolbar_hint": "节点图修改随项目自动保存。",
     "engineg.audio.settings_autosave_hint": "更改会随项目保存并自动应用到音频预览。",
     "engineg.audio.device_unavailable": "音频设备不可用，预览无声。",
-    "engineg.audio.preview_only_in_game": "音频仅在运行游戏测试时播放。"
+    "engineg.audio.preview_only_in_game": "音频仅在运行游戏测试时播放。",
+    "engineg.audio.graph.name.mix": "混合",
+    "engineg.audio.graph.mix_desc": "2 个输入，1 个输出；显式混合",
+    "engineg.audio.graph.name.empty_audio": "空音频",
+    "engineg.audio.graph.empty_desc": "固定空音频输入",
+    "engineg.audio.graph.kind.silence": "固定源",
+    "engineg.audio.graph.port_in_1": "输入 1",
+    "engineg.audio.graph.port_in_2": "输入 2",
+    "engineg.audio.graph.error.input_used": "该输入已连接；请插入混合节点来合并信号。",
+    "engineg.audio.graph.port_out_l": "输出 L",
+<<<<<<< HEAD
+    "engineg.audio.graph.port_out_r": "输出 R",
+    "engineg.audio.graph.context.add_fixed_input": "添加固定输入"
+=======
+    "engineg.audio.graph.port_out_r": "输出 R"
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
   }
 }

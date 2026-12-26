@@ -142,7 +142,7 @@ Generated `main.cpp`:
 - `EngineProperties.hpp` is fully rebuilt by the generator and must not be
   edited by hand;
 - The asset root must still be set before `EngineState` / `Engine`, so that the
-  audio pipeline path and model/shader lookups resolve relative to `Assets/`.
+  model/shader and audio asset lookups resolve relative to `Assets/`.
 
 #### 3.3 Runtime rules
 
@@ -173,7 +173,7 @@ flowchart TB
     subgraph engine["Engine (facade: shared scene roots, update, behavior lifecycle)"]
         facade["Engine<br/>properties() / update(dt) / shouldClose()"]
         gfx["graphics part GraphicsSystem<br/>window / Vulkan / rendering / graphics resources"]
-        aud["audio part AudioSystem<br/>OpenAL Soft / decoding / sources / acoustics / EFX"]
+        aud["audio part AudioSystem<br/>OpenAL Soft / decoding / 2D graph / acoustics"]
         facade --> gfx
         facade --> aud
     end
@@ -185,7 +185,7 @@ runtime parts:
 | Part | Responsibilities |
 | --- | --- |
 | Graphics part `GraphicsSystem` | Creates the window from `properties.graphics.window` (position/size/title/resizable); GLFW/Vulkan context, renderer, graphics resource cache, cameras/previews, `render()`, and graphics reload |
-| Audio part `AudioSystem` | Initializes OpenAL Soft from `properties.audio`, loads the pipeline asset, and sets initial volume/mute; PCM decoding and buffer queues, 3D/2D sources, recorder listener, acoustic tracing, and EFX mapping (see [Audio System Design](audio.md)) |
+| Audio part `AudioSystem` | Initializes OpenAL Soft, applies the 2D audio graph and global audio settings, and sets initial volume/mute; PCM decoding and buffer queues, 3D/2D sources, recorder listener, acoustic tracing, 2D graph mixing, and 3D spatialization (see [Audio System Design](audio.md)) |
 
 Shared scene roots, the `EngineState` object tree, behavior lifecycle,
 `update(dt)` scheduling, and thread synchronization remain the responsibility of
@@ -209,11 +209,11 @@ code use only the `EngineProperties` constructor.
    clamping; initialization failure throws an exception (matching current
    behavior).
 3. Start each behavior's `onStart`.
-4. Construct and start the **audio part**: resolve `properties.audio.pipeline`
-   (relative to the asset root), initialize OpenAL Soft (with no device or a
-   missing library, degrade to disabled audio and warn without preventing the
-   graphics part from starting), apply `masterVolume` and `muted`, and publish
-   the initial `AudioSceneSnapshot`.
+4. Construct and start the **audio part**: initialize OpenAL Soft (with no device
+   or a missing library, degrade to disabled audio and warn without preventing
+   the graphics part from starting), apply `masterVolume` and `muted`, apply
+   `EngineState::audioGraph()` / `audioPipeline()`, and publish the initial
+   `AudioSceneSnapshot`.
 5. Runtime: the logic thread calls `engine.update(dt)` (behaviors, animation,
    and audio snapshots); the render thread calls `engine.render()` (forwarded to
    the graphics part); the audio part runs independently on the OpenAL Soft
@@ -243,10 +243,8 @@ test uses the project audio configuration in `Generated/EngineProperties.hpp`.
 - **Validation**:
   - `window.width/height > 0`; `x`/`y` are null or integers; `title` is a
     string; `resizable` is a boolean;
-  - `audio.pipeline` must be a relative path that does not escape `Assets/`; if
-    the file exists, validate the pipeline-to-OpenAL-EFX mapping per the audio
-    design; if it is missing, warn (the runtime falls back to the built-in
-    pipeline);
+  - validate `audioPipeline` and the audio node graph per the audio design;
+    the legacy `data.json.engine.audio.pipeline` path is no longer used;
   - `masterVolume ∈ [0,1]`; `muted` is a boolean;
   - v1 migrates automatically; v2 rejects a top-level `window` field and
     unknown fields inside `engine`.

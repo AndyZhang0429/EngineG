@@ -796,6 +796,21 @@
     "engineg.audio.graph.toolbar_hint": "Graph edits are saved with the project automatically.",
     "engineg.audio.settings_autosave_hint": "Changes are saved with the project and applied to the audio preview automatically.",
     "engineg.audio.device_unavailable": "Audio device unavailable; preview is silent.",
-    "engineg.audio.preview_only_in_game": "Audio plays only while the game test is running."
+    "engineg.audio.preview_only_in_game": "Audio plays only while the game test is running.",
+    "engineg.audio.graph.name.mix": "Mix",
+    "engineg.audio.graph.mix_desc": "2 inputs, 1 output; explicit mix",
+    "engineg.audio.graph.name.empty_audio": "Empty audio",
+    "engineg.audio.graph.empty_desc": "Fixed silent input",
+    "engineg.audio.graph.kind.silence": "Fixed source",
+    "engineg.audio.graph.port_in_1": "In 1",
+    "engineg.audio.graph.port_in_2": "In 2",
+    "engineg.audio.graph.error.input_used": "That input is already connected; insert a Mix node to combine signals.",
+    "engineg.audio.graph.port_out_l": "Out L",
+<<<<<<< HEAD
+    "engineg.audio.graph.port_out_r": "Out R",
+    "engineg.audio.graph.context.add_fixed_input": "Add Fixed Input"
+=======
+    "engineg.audio.graph.port_out_r": "Out R"
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
   }
 }

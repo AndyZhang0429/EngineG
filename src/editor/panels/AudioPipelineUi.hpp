@@ -28,6 +28,7 @@ inline const std::vector<std::string>& audioGraphToolTypeNames(){
     static const std::vector<std::string> names = []{
         std::vector<std::string> result;
         result.push_back("copy");
+        result.push_back("mix");
         const std::vector<std::string>& effects = audioEffectTypeNames();
         result.insert(result.end(), effects.begin(), effects.end());
         return result;
@@ -35,7 +36,21 @@ inline const std::vector<std::string>& audioGraphToolTypeNames(){
     return names;
 }
 
+inline const std::vector<std::string>& audioGraphFixedInputTypeNames(){
+    static const std::vector<std::string> names = {"empty"};
+    return names;
+}
+
 inline std::map<std::string, double> defaultEffectParams(const std::string& type){
+    if(type == "mix"){
+        return {};
+    }
+<<<<<<< HEAD
+    if(type == "empty"){
+        return {};
+    }
+=======
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
     if(type == "lowpass"){
         return {{"gain", 1.0}, {"gainHF", 1.0}};
     }

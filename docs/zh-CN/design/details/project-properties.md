@@ -129,7 +129,7 @@ flowchart TB
     subgraph engine["Engine（门面：共享场景根、update、行为生命周期）"]
         facade["Engine<br/>properties() / update(dt) / shouldClose()"]
         gfx["图像部分 GraphicsSystem<br/>窗口 / Vulkan / 渲染 / 图形资源"]
-        aud["音频部分 AudioSystem<br/>OpenAL Soft / 解码 / 声源 / 声学 / EFX"]
+        aud["音频部分 AudioSystem<br/>OpenAL Soft / 解码 / 2D 节点图 / 声学"]
         facade --> gfx
         facade --> aud
     end
@@ -140,7 +140,7 @@ flowchart TB
 | 部分 | 职责 |
 | --- | --- |
 | 图像部分 `GraphicsSystem` | 按 `properties.graphics.window` 创建窗口（位置/大小/标题/可调整大小）；GLFW/Vulkan 上下文、渲染器、图形资源缓存、相机/预览、`render()` 与图形重载 |
-| 音频部分 `AudioSystem` | 按 `properties.audio` 初始化 OpenAL Soft、加载管线资产、设置初始音量/静音；PCM 解码与 buffer 队列、3D/2D 声源、录音器 listener、声学追踪与 EFX 映射（详见[音频系统设计](audio.md)） |
+| 音频部分 `AudioSystem` | 初始化 OpenAL Soft、应用 2D 音频节点图与全局音频设置、设置初始音量/静音；PCM 解码与缓冲队列、3D/2D 声源、录音器 listener、声学追踪、2D 节点图混音与 3D 空间化（详见[音频系统设计](audio.md)） |
 
 共享的场景根、`EngineState` 物体树、行为生命周期、`update(dt)` 调度和线程同步仍由 `Engine` 门面负责；它们不是第三个“部分”，只负责协调图像与音频。
 
@@ -153,7 +153,7 @@ flowchart TB
 1. `Engine` 保存 `properties`；先执行行为的 `attach` / `init`（`onInit`，早于窗口/Vulkan；行为脚本可设置声源属性）。
 2. 构造**图像部分**：按 `properties.graphics.window` 创建窗口与 Vulkan 资源；窗口居中与位置钳制由该部分完成；初始化失败则抛异常（与当前行为一致）。
 3. 启动行为的 `onStart`。
-4. 构造并启动**音频部分**：解析 `properties.audio.pipeline`（相对资产根）、初始化 OpenAL Soft（无设备或缺库时降级为禁用音频并告警，不阻止图像部分启动）、应用 `masterVolume` 与 `muted`，并发布初始的 `AudioSceneSnapshot`。
+4. 构造并启动**音频部分**：初始化 OpenAL Soft（无设备或缺库时降级为禁用音频并告警，不阻止图像部分启动）、应用 `masterVolume` 与 `muted`、应用 `EngineState::audioGraph()` / `audioPipeline()`，并发布初始的 `AudioSceneSnapshot`。
 5. 运行期：逻辑线程调用 `engine.update(dt)`（行为、动画与音频快照）；渲染线程调用 `engine.render()`（转发到图像部分）；音频部分由 OpenAL Soft 混音线程和引擎音频服务线程独立运行。
 6. 析构：先触发行为的 `onDestroy`/`detach`，再停止并销毁**音频部分**（音频服务线程、声学 worker、OpenAL 上下文），最后销毁**图像部分**（Vulkan/GLFW/窗口）。`EngineState` 必须比 `Engine` 活得久（在生成的 `main.cpp` 中先声明 `EngineState`）。
 
@@ -165,7 +165,7 @@ flowchart TB
 - **“项目”面板与项目属性编辑**：显示并可编辑 `data.json.engine.graphics.window` 的全部字段与 `engine.audio`（masterVolume、muted）；提交走 `SetProjectCommand`，保存时写 v2。
 - **校验**：
   - `window.width/height > 0`，`x`/`y` 为 null 或整数，`title` 为字符串，`resizable` 为布尔；
-  - `audio.pipeline` 必须是不逃出 `Assets/` 的相对路径；若文件存在，按音频设计校验管线到 OpenAL EFX 的映射；缺失时给出警告（运行期回退到内置管线）；
+  - `audioPipeline` 与音频节点图按音频设计校验；旧版 `data.json.engine.audio.pipeline` 路径字段不再使用；
   - `masterVolume ∈ [0,1]`，`muted` 为布尔；
   - v1 自动迁移，v2 拒绝顶层 `window` 和 `engine` 内的未知字段。
 - **生成器**：读取并规范化 v2，生成 `Generated/EngineProperties.hpp`；`main.cpp` 用它构造 `Engine`；`--check` 比较该文件。

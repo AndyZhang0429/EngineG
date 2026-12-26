@@ -1363,10 +1363,11 @@ void validateAudioProject(
     // Audio node graph (mirrors the image pipeline tools/links flow).
     struct AudioNodeCheck {
         std::string label;
-        // 0 emitter, 1 source2D, 2 recorder, 3 tool, 4 output.
+        // 0 emitter, 1 source2D, 2 recorder, 3 tool, 4 output, 5 empty source.
         int kind = 0;
         std::string location;
         bool copyNode = false;
+        bool mixNode = false;
     };
     std::unordered_map<int, AudioNodeCheck> audioNodes;
     for(const auto& entry : project.objects){
@@ -1393,7 +1394,13 @@ void validateAudioProject(
     audioNodes[kAudioRightOutputNodeId] = AudioNodeCheck{
         "Right channel output", 4, "audio graph"
     };
+<<<<<<< HEAD
+=======
+    audioNodes[kAudioEmptySourceNodeId] = AudioNodeCheck{
+        "Empty audio", 5, "audio graph"
+    };
 
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
     for(std::size_t index = 0; index < project.engine.audioTools.size(); ++index){
         const AudioToolData& tool = project.engine.audioTools[index];
         const std::string location =
@@ -1411,18 +1418,26 @@ void validateAudioProject(
             );
         }
         if(tool.id <= kFirstAudioEffectNodeId){
+            const bool emptyTool = tool.effect.type == "empty";
             audioNodes[tool.id] = AudioNodeCheck{
-                "audio effect " + tool.effect.type,
-                3,
+                emptyTool ? "Empty audio" : "audio effect " + tool.effect.type,
+                emptyTool ? 5 : 3,
                 location,
-                tool.effect.type == "copy"
+                tool.effect.type == "copy",
+                tool.effect.type == "mix"
             };
         }
-        if(tool.effect.type == "copy"){
+<<<<<<< HEAD
+        if(tool.effect.type == "copy" || tool.effect.type == "mix" ||
+           tool.effect.type == "empty"){
+=======
+        if(tool.effect.type == "copy" || tool.effect.type == "mix"){
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
             if(!tool.effect.params.empty()){
                 result.addError(
                     "engine.json",
-                    location + ": a Copy node takes no parameters"
+                    location + ": a " + tool.effect.type +
+                    " node takes no parameters"
                 );
             }
         }else{
@@ -1489,7 +1504,10 @@ void validateAudioProject(
     std::unordered_set<std::string> usedOutputPorts;
     const auto nodeOutputs = [](const AudioNodeCheck& node){
         std::vector<std::string> ports;
-        if(node.kind == 1 || node.kind == 2){
+        if(node.kind == 1){
+            ports.push_back("outL");
+            ports.push_back("outR");
+        }else if(node.kind == 2 || node.kind == 5){
             ports.push_back("out");
         }else if(node.kind == 3){
             if(node.copyNode){
@@ -1501,6 +1519,21 @@ void validateAudioProject(
         }
         return ports;
     };
+    const auto nodeInputs = [](const AudioNodeCheck& node){
+        std::vector<std::string> ports;
+        if(node.kind == 2 || node.kind == 4){
+            ports.push_back("in");
+        }else if(node.kind == 3){
+            if(node.mixNode){
+                ports.push_back("in1");
+                ports.push_back("in2");
+            }else{
+                ports.push_back("in");
+            }
+        }
+        return ports;
+    };
+    std::unordered_set<std::string> usedInputPorts;
     for(std::size_t index = 0; index < project.engine.audioLinks.size(); ++index){
         const AudioLinkData& link = project.engine.audioLinks[index];
         const std::string location =
@@ -1530,11 +1563,13 @@ void validateAudioProject(
                 location + ".source: an output channel has no audio output"
             );
         }
-        if(targetIt->second.kind == 0 || targetIt->second.kind == 1){
+        if(targetIt->second.kind == 0 || targetIt->second.kind == 1 ||
+           targetIt->second.kind == 5){
             result.addError(
                 "engine.json",
-                location + ".target: audio players have no input; "
-                "connect only to processing nodes, recorders or outputs"
+                location + ".target: audio players and the Empty audio "
+                "source have no input; connect only to processing nodes, "
+                "recorders or outputs"
             );
         }
         const std::vector<std::string> outputs = nodeOutputs(sourceIt->second);
@@ -1549,12 +1584,28 @@ void validateAudioProject(
                     " has no output port \"" + link.sourcePort + "\""
             );
         }
-        if(targetIt->second.kind == 2 || targetIt->second.kind == 3 ||
-           targetIt->second.kind == 4){
-            if(link.targetPort != "in"){
+        {
+            const std::vector<std::string> inputPorts =
+                nodeInputs(targetIt->second);
+            if(std::find(
+                   inputPorts.begin(),
+                   inputPorts.end(),
+                   link.targetPort
+               ) == inputPorts.end()){
                 result.addError(
                     "engine.json",
-                    location + ".targetPort: audio nodes only accept \"in\""
+                    location + ".targetPort: node " +
+                        std::to_string(link.targetNode) +
+                        " has no input port \"" + link.targetPort + "\""
+                );
+            }else if(!usedInputPorts.insert(
+                          std::to_string(link.targetNode) + ":" +
+                          link.targetPort
+                      ).second){
+                result.addError(
+                    "engine.json",
+                    location + ": input port is connected more than once; "
+                    "insert a Mix node to combine signals"
                 );
             }
         }
@@ -1586,6 +1637,47 @@ void validateAudioProject(
             );
         }
         audioOutgoing[link.sourceNode].push_back(link.targetNode);
+    }
+
+    // When the audio graph has any content, every node input must be connected
+<<<<<<< HEAD
+    // exactly once. Unused inputs are filled with an Empty audio node added to
+    // an audio-free project keeps its graph empty and remains valid.
+    bool hasAudioGraphContent = !project.engine.audioLinks.empty();
+    for(const auto& entry : audioNodes){
+        if((entry.second.kind >= 1 && entry.second.kind <= 3) ||
+           entry.second.kind == 5){
+=======
+    // exactly once. Unused inputs are filled with the fixed Empty audio source;
+    // an audio-free project keeps its graph empty and remains valid.
+    bool hasAudioGraphContent = !project.engine.audioLinks.empty();
+    for(const auto& entry : audioNodes){
+        if(entry.second.kind >= 1 && entry.second.kind <= 3){
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
+            hasAudioGraphContent = true;
+            break;
+        }
+    }
+    for(const auto& entry : audioNodes){
+        const AudioNodeCheck& node = entry.second;
+        if(!hasAudioGraphContent){
+            continue;
+        }
+        if(node.kind != 2 && node.kind != 3 && node.kind != 4){
+            continue;
+        }
+        for(const std::string& port : nodeInputs(node)){
+            if(usedInputPorts.count(
+                   std::to_string(entry.first) + ":" + port
+               ) == 0){
+                result.addError(
+                    "engine.json",
+                    node.location + ": input port \"" + port +
+                    "\" is not connected; connect a source, an upstream "
+                    "node, a Mix node or Empty audio"
+                );
+            }
+        }
     }
 
     // Cycle detection.

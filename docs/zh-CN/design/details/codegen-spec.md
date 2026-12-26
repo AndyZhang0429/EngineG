@@ -100,7 +100,7 @@
 - `propertyPipes` 定义整数属性管道（id、源物体/端口、目标物体/端口），当前用于把画布的实际宽高送入相机的目标宽高。
 - `pipelineTools` / `pipelineLinks` 可选，定义图像工具、固定输入源节点及其类型化连线；工具节点使用负 id，连线可引用物体 id 或工具 id。
 - `audioPipeline` 可选，定义全局音频设置（采样率、声部上限、声学与多普勒）；`EngineState` 生成 `AudioPipeline audioPipeline()`，`main.cpp` 与编辑器运行时配置调用 `engine.setAudioPipeline(...)`。
-- `audioTools` / `audioLinks` 可选，定义音频处理节点及其单声道音频连线；处理节点使用负 id（≤ -3），`-1` / `-2` 为左/右声道输出，2D 音频播放器与录音机节点由物体 id 与属性类型推导。普通节点使用 `out` / `in` 端口，`copy` 处理节点有 `out1` / `out2` 两个输出端口；每个输出端口最多一条连线，分支必须经过 `copy` 节点。`EngineState` 会生成 `AudioGraph audioGraph()`。
+- `audioTools` / `audioLinks` 可选，定义音频节点图。工具节点使用负 id（≤ -3），`-1` / `-2` 为 Left/Right 输出；2D 音频播放器节点由物体 id 与属性类型推导，固定提供 `outL`、`outR` 两个单声道输出（单声道片段同样双输出）；录音机节点为单点录音、单输出。Copy 为 `in → out1/out2`，Mix 为 `in1/in2 → out`，效果节点为单声道 `in → out`，`empty` 工具节点是无输入、单输出的 Empty audio，生成 `AudioGraphNodeKind::Silence`。每个输入/输出端口最多一条连线；有图内容时处理节点、Recorder 和 Left/Right 的所有输入必须连接，分支用 Copy，合并用 Mix。`EngineState` 生成 `AudioGraph audioGraph()`。
 - 绑定记录在物体的 props 上：3D 相机的 `props.graphicPipeInput.pipe` 与 2D 画布的 `props.canvas.pipe` 指向 `pipes[].id`。
 - 每个相机/画布最多绑定一个 pipe；每个 pipe 最多被一个相机和一个画布引用（`GraphicPipe` 为单 input/output）。
 

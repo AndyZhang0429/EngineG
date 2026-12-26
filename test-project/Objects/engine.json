@@ -47,11 +47,6 @@
     "pipelineLinks": [],
     "audioTools": [
         {
-            "id": -3,
-            "effect": "copy",
-            "params": {}
-        },
-        {
             "id": -4,
             "effect": "equalizer",
             "params": {
@@ -89,30 +84,61 @@
                     "gainDb": -18.0
                 }
             ]
+        },
+        {
+            "id": -3,
+            "effect": "equalizer",
+            "params": {
+                "highCutoff": 6000.0,
+                "highGain": 0.126,
+                "lowCutoff": 200.0,
+                "lowGain": 0.24655699188262062,
+                "mid1Center": 1032.7053221953997,
+                "mid1Gain": 0.13104124752319027,
+                "mid1Width": 0.6,
+                "mid2Center": 1500.0,
+                "mid2Gain": 0.1339104127134951,
+                "mid2Width": 0.6,
+                "wet": 1.0
+            },
+            "curve": [
+                {
+                    "frequency": 20.0,
+                    "gainDb": -18.0
+                },
+                {
+                    "frequency": 49.48488856669982,
+                    "gainDb": 0.12766027450561523
+                },
+                {
+                    "frequency": 129.57028726434396,
+                    "gainDb": -18.0
+                }
+            ]
         }
     ],
     "audioLinks": [
         {
-            "source": -3,
+            "source": -4,
             "target": -1,
-            "sourcePort": "out2",
-            "targetPort": "in"
-        },
-        {
-            "source": -3,
-            "target": -2,
-            "sourcePort": "out1",
+            "sourcePort": "out",
             "targetPort": "in"
         },
         {
             "source": 34,
             "target": -4,
-            "sourcePort": "out",
+            "sourcePort": "outL",
             "targetPort": "in"
         },
         {
-            "source": -4,
+            "source": 34,
             "target": -3,
+            "sourcePort": "outR",
+            "targetPort": "in"
+        },
+        {
+            "source": -3,
+            "target": -2,
             "sourcePort": "out",
             "targetPort": "in"
         }

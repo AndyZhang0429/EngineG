@@ -93,9 +93,8 @@ flowchart TB
   switching; a project is a set of objects plus engine state.
 - Root `data.json`: `format/version/name/target` plus engine properties `engine`
   (`graphics.window`: default window position, size, title, and resizability;
-  `audio`: pipeline asset path, master volume, and mute), format version 2 (the
-  v1 top-level `window` is migrated automatically on read). **This v2 schema is
-  planned**; current code still writes v1.
+  `audio`: startup master volume and mute), format version 2 (the
+  v1 top-level `window` is migrated automatically on read).
 - `Objects/engine.json`: `format/version/roots{world3D,ui2D}/pipes[]`, format
   version 1; `pipes` defines only pipe resources (id, size, **no name**) and
   **stores no bindings**.
@@ -197,15 +196,14 @@ The repository's `src/` tree is the source of truth for the full source layout.
 
 #### 4.4 Engine composition and project properties
 
-> Status: planned target design (not yet implemented). The current code still uses `data.json` v1 and the old `Engine` constructor; see [Project Properties and Engine Composition](project-properties.md).
-
 - `Engine` consists of a **graphics part** (window, Vulkan, rendering, graphics
   resources) and an **audio part** (OpenAL Soft, decoding, sources, acoustics,
   EFX); both share the `EngineState` object tree and behavior lifecycle.
 - Engine properties `EngineProperties` are held by `Engine` at construction
   (`engine.properties()` is read-only) and split into `graphics` (default window
-  position, size, title, resizability) and `audio` (pipeline asset path, startup
-  master volume, mute).
+  position, size, title, resizability) and `audio` (startup master volume,
+  mute); global audio settings and the node graph live in `Objects/engine.json`
+  under `audioPipeline` / `audioTools` / `audioLinks`.
 - The generator turns `data.json.engine` into `Generated/EngineProperties.hpp`,
   and the generated `main.cpp` passes it to `Engine`; nothing reads `data.json`
   at runtime.
@@ -231,7 +229,7 @@ The repository's `src/` tree is the source of truth for the full source layout.
 | `FileBrowserPanel` | Browses the project's `Assets/` and `Scripts/` file trees; drag files onto Mesh/Shader/Image path fields, or onto the Inspector's Behaviors section to attach a `.hpp` script; single-click to select, `F2` renames a file or folder (project references are updated, script `.hpp`/`.cpp` class names and behaviors stay in sync, required directories are protected, and duplicate names are rejected); **View → Files** / `Ctrl+6`. |
 | `AssetsPanel` | Browses `Assets/`: Images, Models, Shaders, and so on (runtime assets); imports non-egm models (copies the model and its dependencies to `Assets/Models/` and reads the skeleton/animation list); image import copies into Images. |
 | `ScriptsPanel` | Recursively lists `Scripts/**/*.hpp` (3D, 2D, and unknown classification; missing-.cpp hints; reference count); creates 3D/2D script templates, deletes scripts (removing object references), and attaches scripts to the current selection; not stored under `Assets/`. |
-| `ProjectPanel` | `data.json` name/target and engine properties (`engine.graphics.window` default window position, size, title, and resizability; `engine.audio` `pipeline/masterVolume/muted`), plus a summary of `engine.json` roots/pipes; validation and status; the **Build** entry point; Build and code generation run in asynchronous modals, with no Build log panel. |
+| `ProjectPanel` | `data.json` name/target and engine properties (`engine.graphics.window` default window position, size, title, and resizability; `engine.audio` `masterVolume/muted`), plus a summary of `engine.json` roots/pipes; validation and status; the **Build** entry point; Build and code generation run in asynchronous modals, with no Build log panel. |
 | `ConsolePanel` | Code generator, CMake, and runtime output. |
 | `CodePanel` | Read-only preview of the selected object's `Generated/Classes/<Class>.cpp` or `EngineState`. |
 | `WelcomePanel` | New Project, Open Project, Import archive, Recent Projects. |

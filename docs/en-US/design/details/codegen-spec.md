@@ -116,13 +116,17 @@ audio pipeline settings live in `audioPipeline` inside `Objects/engine.json`.
   input source nodes, and their typed links. Tool nodes use negative ids; links
   may reference object ids or tool ids.
 - `audioPipeline` is optional and defines global audio settings (sample rate, voice limit, acoustics and Doppler). `EngineState` emits `AudioPipeline audioPipeline()`, and generated `main.cpp` plus the editor runtime-config hook call `engine.setAudioPipeline(...)`.
-- `audioTools` / `audioLinks` are optional and define audio processing nodes
-  and their mono audio links. Processing nodes use negative ids (<= -3), -1/-2
-  are the Left/Right channel outputs, and 2D audio player / recorder nodes are
-  derived from object ids and component kinds. Normal nodes use `out` / `in`
-  ports; a `copy` processing node has two outputs, `out1` / `out2`. Each output
-  port carries at most one link, and branching must go through a `copy` node.
-  `EngineState` emits `AudioGraph audioGraph()`.
+- `audioTools` / `audioLinks` are optional and define the audio node graph.
+  Tool nodes use negative ids (<= -3), and -1/-2 are the Left/Right outputs.
+  A 2D audio player node is derived from an object id and component kind and
+  exposes two mono outputs, `outL` and `outR` (mono clips get both outputs);
+  the recorder node is single-point recording with one mono output. Copy uses
+  `in -> out1/out2`, Mix uses `in1/in2 -> out`, effect nodes use mono
+  `in -> out`, and an `empty` tool node is a no-input, single-output Empty
+  audio node emitted as `AudioGraphNodeKind::Silence`. Each input and output
+  port has at most one link; when the graph has content, every input of
+  processing nodes, Recorder, and Left/Right must be connected. Branching uses
+  Copy and merging uses Mix. `EngineState` emits `AudioGraph audioGraph()`.
 - Bindings live on object props: the 3D camera's `props.graphicPipeInput.pipe`
   and the 2D canvas's `props.canvas.pipe` point to `pipes[].id`.
 - Each camera/canvas has at most one pipe, and each pipe is referenced by at

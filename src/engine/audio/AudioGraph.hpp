@@ -12,6 +12,8 @@
 inline constexpr int kAudioLeftOutputNodeId = -1;
 inline constexpr int kAudioRightOutputNodeId = -2;
 inline constexpr int kFirstAudioEffectNodeId = -3;
+// Fixed silent source input that can fill any input port without audio.
+inline constexpr int kAudioEmptySourceNodeId = -1000000;
 
 enum class AudioComponentKind : int {
     Emitter = 0,
@@ -35,7 +37,8 @@ enum class AudioGraphNodeKind {
     Source2D,
     Recorder,
     Effect,
-    Output
+    Output,
+    Silence
 };
 
 struct AudioGraphNode {
@@ -46,15 +49,23 @@ struct AudioGraphNode {
     int outputChannel = 0;
 };
 
-// Links connect a node's mono output to another node's mono input. Output
-// nodes have no output; sources have no input; recorders are pass-through
-// monitor/record taps with both input and output.
+// Links connect a node's mono output to another node's mono input. A 2D source
+// exposes two mono outputs, "outL" and "outR", even when the clip is mono.
+// Recorder and processing nodes expose one mono output; Copy exposes "out1"
+// and "out2". Output and processing nodes have exactly one input connection;
+// input mixing must be explicit through a Mix node. Output nodes have no
+<<<<<<< HEAD
+// output; 2D sources and Empty Audio nodes have no input; recorders
+=======
+// output; 2D sources and the fixed Empty Audio node have no input; recorders
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
+// are pass-through monitor/record taps.
 struct AudioGraphLink {
     int from = 0;
     int to = 0;
-    // Output/input port ids. Normal nodes use "out" -> "in"; Copy processing
-    // nodes have two outputs, "out1" and "out2". Each output port may carry at
-    // most one link.
+    // Output/input port ids. 2D sources use "outL"/"outR"; normal processing
+    // nodes use "out" -> "in"; Copy processing nodes have two outputs, "out1"
+    // and "out2". Each output port may carry at most one link.
     std::string fromPort = "out";
     std::string toPort = "in";
 };
@@ -90,8 +101,10 @@ inline bool audioGraphsEqual(const AudioGraph& left, const AudioGraph& right){
     return true;
 }
 
-// Route info derived from the audio node graph for one mono source component.
+// Route info derived from the audio node graph for one 2D source component.
 struct AudioGraphPath {
+    // 2D source output channel this path reads: 1 = Left, 2 = Right.
+    int sourceChannel = 1;
     // Effect nodes along one source-to-output path, in authored order.
     std::vector<AudioEffectConfig> effects;
     // 1 = Left output, 2 = Right output.

@@ -46,6 +46,7 @@ constexpr float kRowHeight = 200.0f;
 enum class NodeType {
     Emitter,
     Source2D,
+    Silence,
     Recorder,
     Effect,
     Output
@@ -56,7 +57,9 @@ struct NodeInfo {
     NodeType type = NodeType::Effect;
     bool hasInput = false;
     bool copyNode = false;
+    bool mixNode = false;
     bool eqNode = false;
+    std::vector<std::string> inputPorts;
     std::vector<std::string> outputPorts;
     float height = kSourceHeight;
     int objectId = -1;
@@ -71,6 +74,7 @@ struct LinkVisual {
     int to = 0;
     std::string fromPort;
     std::string toPort;
+    bool invalidPort = false;
     ImVec2 p0{0.0f, 0.0f};
     ImVec2 p1{0.0f, 0.0f};
     ImVec2 p2{0.0f, 0.0f};
@@ -176,6 +180,7 @@ ImU32 headerColor(NodeType type){
     switch(type){
         case NodeType::Emitter: return IM_COL32(120, 88, 53, 255);
         case NodeType::Source2D: return IM_COL32(47, 104, 82, 255);
+        case NodeType::Silence: return IM_COL32(74, 84, 98, 255);
         case NodeType::Recorder: return IM_COL32(85, 110, 70, 255);
         case NodeType::Effect: return IM_COL32(96, 72, 130, 255);
         case NodeType::Output: return IM_COL32(49, 86, 128, 255);
@@ -229,6 +234,9 @@ std::string sourceKindLabel(NodeType type){
     if(type == NodeType::Source2D){
         return Strings::getString("engineg.audio.graph.kind.source2d");
     }
+    if(type == NodeType::Silence){
+        return Strings::getString("engineg.audio.graph.kind.silence");
+    }
     if(type == NodeType::Recorder){
         return Strings::getString("engineg.audio.graph.kind.recorder");
     }
@@ -239,6 +247,15 @@ std::string toolTypeLabel(const std::string& type){
     if(type == "copy"){
         return Strings::getString("engineg.audio.graph.name.copy");
     }
+    if(type == "mix"){
+        return Strings::getString("engineg.audio.graph.name.mix");
+    }
+<<<<<<< HEAD
+    if(type == "empty"){
+        return Strings::getString("engineg.audio.graph.name.empty_audio");
+    }
+=======
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
     if(type == "equalizer"){
         return Strings::getString("engineg.audio.graph.name.eq");
     }
@@ -286,7 +303,13 @@ void AudioPipelineGraphPanel::draw(
                 object.id, AudioComponentKind::Source2D
             );
             node.type = NodeType::Source2D;
-            node.outputPorts.push_back("out");
+<<<<<<< HEAD
+            node.outputPorts.push_back("outR");
+            node.outputPorts.push_back("outL");
+=======
+            node.outputPorts.push_back("outL");
+            node.outputPorts.push_back("outR");
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
             node.height = kSourceHeight;
             node.objectId = object.id;
             node.title = object.name;
@@ -301,6 +324,7 @@ void AudioPipelineGraphPanel::draw(
             );
             node.type = NodeType::Recorder;
             node.hasInput = true;
+            node.inputPorts.push_back("in");
             node.outputPorts.push_back("out");
             node.height = kRecorderHeight;
             node.objectId = object.id;
@@ -316,14 +340,35 @@ void AudioPipelineGraphPanel::draw(
         const AudioToolData& tool = project.engine.audioTools[index];
         NodeInfo node;
         node.id = tool.id;
+        node.toolIndex = static_cast<int>(index);
+        if(tool.effect.type == "empty"){
+            node.type = NodeType::Silence;
+            node.height = kSourceHeight;
+            node.outputPorts.push_back("out");
+            node.title = toolTypeLabel(tool.effect.type);
+            node.kindLabel = sourceKindLabel(NodeType::Silence);
+            node.detail = Strings::getString("engineg.audio.graph.empty_desc");
+            nodes.push_back(std::move(node));
+            continue;
+        }
         node.type = NodeType::Effect;
         node.hasInput = true;
         node.copyNode = tool.effect.type == "copy";
+        node.mixNode = tool.effect.type == "mix";
         node.eqNode = tool.effect.type == "equalizer";
-        node.height = node.copyNode
+        node.height = node.copyNode || node.mixNode
             ? kCopyEffectHeight
             : (node.eqNode ? kEqEffectHeight : kEffectHeight);
+        if(node.mixNode){
+            node.inputPorts.push_back("in1");
+            node.inputPorts.push_back("in2");
+        }else{
+            node.inputPorts.push_back("in");
+        }
+<<<<<<< HEAD
+=======
         node.toolIndex = static_cast<int>(index);
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
         if(node.copyNode){
             node.outputPorts.push_back("out1");
             node.outputPorts.push_back("out2");
@@ -334,9 +379,25 @@ void AudioPipelineGraphPanel::draw(
         node.kindLabel = sourceKindLabel(NodeType::Effect);
         node.detail = node.copyNode
             ? Strings::getString("engineg.audio.graph.copy_desc")
-            : (node.eqNode
-                ? Strings::getString("engineg.audio.graph.eq.node_desc")
-                : toolParamSummary(tool.effect));
+            : (node.mixNode
+                ? Strings::getString("engineg.audio.graph.mix_desc")
+                : (node.eqNode
+                    ? Strings::getString("engineg.audio.graph.eq.node_desc")
+                    : toolParamSummary(tool.effect)));
+<<<<<<< HEAD
+=======
+        nodes.push_back(std::move(node));
+    }
+    {
+        NodeInfo node;
+        node.id = kAudioEmptySourceNodeId;
+        node.type = NodeType::Silence;
+        node.outputPorts.push_back("out");
+        node.height = kSourceHeight;
+        node.title = Strings::getString("engineg.audio.graph.name.empty_audio");
+        node.kindLabel = sourceKindLabel(NodeType::Silence);
+        node.detail = Strings::getString("engineg.audio.graph.empty_desc");
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
         nodes.push_back(std::move(node));
     }
     {
@@ -344,6 +405,7 @@ void AudioPipelineGraphPanel::draw(
         node.id = kAudioLeftOutputNodeId;
         node.type = NodeType::Output;
         node.hasInput = true;
+        node.inputPorts.push_back("in");
         node.height = kOutputHeight;
         node.title = Strings::getString("engineg.audio.graph.channel.left");
         node.kindLabel = Strings::getString(
@@ -359,6 +421,7 @@ void AudioPipelineGraphPanel::draw(
         node.id = kAudioRightOutputNodeId;
         node.type = NodeType::Output;
         node.hasInput = true;
+        node.inputPorts.push_back("in");
         node.height = kOutputHeight;
         node.title = Strings::getString("engineg.audio.graph.channel.right");
         node.kindLabel = Strings::getString(
@@ -387,7 +450,9 @@ void AudioPipelineGraphPanel::draw(
         bool found = false;
         for(const AudioLinkData& link : project.engine.audioLinks){
             if(link.sourceNode == selectedLink_.from &&
-               link.targetNode == selectedLink_.to){
+               link.sourcePort == selectedLink_.fromPort &&
+               link.targetNode == selectedLink_.to &&
+               link.targetPort == selectedLink_.toPort){
                 found = true;
                 break;
             }
@@ -433,7 +498,9 @@ void AudioPipelineGraphPanel::draw(
                     links.end(),
                     [&](const AudioLinkData& link){
                         return link.sourceNode == selectedLink_.from &&
-                            link.targetNode == selectedLink_.to;
+                            link.sourcePort == selectedLink_.fromPort &&
+                            link.targetNode == selectedLink_.to &&
+                            link.targetPort == selectedLink_.toPort;
                     }
                 ),
                 links.end()
@@ -447,13 +514,16 @@ void AudioPipelineGraphPanel::draw(
             if(node.id != selectedNodeId_){
                 continue;
             }
-            if(node.type == NodeType::Effect && node.toolIndex >= 0 &&
-               node.toolIndex < static_cast<int>(project.engine.audioTools.size())){
+            if(node.toolIndex >= 0 &&
+                node.toolIndex < static_cast<int>(project.engine.audioTools.size())){
                 AudioToolData& tool = project.engine.audioTools[
                     static_cast<std::size_t>(node.toolIndex)
                 ];
                 ImGui::PushID("audio-selected-effect");
-                std::vector<std::string> typeOptions = audioGraphToolTypeNames();
+                std::vector<std::string> typeOptions =
+                    tool.effect.type == "empty"
+                        ? std::vector<std::string>{"empty"}
+                        : audioGraphToolTypeNames();
                 int typeIndex = -1;
                 for(std::size_t type = 0; type < typeOptions.size(); ++type){
                     if(typeOptions[type] == tool.effect.type){
@@ -1199,7 +1269,19 @@ void AudioPipelineGraphPanel::draw(
             minimum.y + node.height * zoom_
         );
     };
-    const auto inputLocal = [](const NodeInfo& node){
+    const auto inputLocal = [](const NodeInfo& node,
+                               const std::string& port){
+        if(node.inputPorts.size() <= 1){
+            return ImVec2(0.0f, node.height - 22.0f);
+        }
+        for(std::size_t index = 0; index < node.inputPorts.size(); ++index){
+            if(node.inputPorts[index] == port){
+                return ImVec2(
+                    0.0f,
+                    node.height - 22.0f - 32.0f * static_cast<float>(index)
+                );
+            }
+        }
         return ImVec2(0.0f, node.height - 22.0f);
     };
     const auto outputLocal = [](const NodeInfo& node,
@@ -1242,8 +1324,8 @@ void AudioPipelineGraphPanel::draw(
                 }
             };
             if(wantInput){
-                if(node.hasInput){
-                    consider(inputLocal(node), "in");
+                for(const std::string& port : node.inputPorts){
+                    consider(inputLocal(node, port), port);
                 }
             }else{
                 for(const std::string& port : node.outputPorts){
@@ -1269,23 +1351,25 @@ void AudioPipelineGraphPanel::draw(
                     to = &node;
                 }
             }
-            if(from == nullptr || to == nullptr ||
-               !to->hasInput || link.targetPort != "in"){
+            if(from == nullptr || to == nullptr){
                 continue;
             }
+            const bool targetPortExists = std::find(
+                to->inputPorts.begin(),
+                to->inputPorts.end(),
+                link.targetPort
+            ) != to->inputPorts.end();
             const bool sourcePortExists = std::find(
                 from->outputPorts.begin(),
                 from->outputPorts.end(),
                 link.sourcePort
             ) != from->outputPorts.end();
-            if(!sourcePortExists){
-                continue;
-            }
             LinkVisual visual;
             visual.from = link.sourceNode;
             visual.to = link.targetNode;
             visual.fromPort = link.sourcePort;
             visual.toPort = link.targetPort;
+            visual.invalidPort = !sourcePortExists || !targetPortExists;
             visual.p0 = toScreen(
                 add(
                     positions_[from->id],
@@ -1293,7 +1377,7 @@ void AudioPipelineGraphPanel::draw(
                 )
             );
             visual.p3 = toScreen(
-                add(positions_[to->id], inputLocal(*to))
+                add(positions_[to->id], inputLocal(*to, link.targetPort))
             );
             makeLinkCurve(visual.p0, visual.p3, zoom_, visual);
             links.push_back(std::move(visual));
@@ -1332,12 +1416,18 @@ void AudioPipelineGraphPanel::draw(
             return Strings::getString("engineg.audio.graph.error.self");
         }
         for(const AudioLinkData& link : project.engine.audioLinks){
-            if(link.sourceNode == fromId && link.targetNode == toId){
-                return Strings::getString("engineg.audio.graph.error.duplicate");
+            if(link.targetNode == toId && link.targetPort == toPort){
+                // The dragged output's old link is replaced below, so it
+                // does not block reconnecting that same output port.
+                if(link.sourceNode == fromId &&
+                   link.sourcePort == fromPort){
+                    continue;
+                }
+                return Strings::getString(
+                    "engineg.audio.graph.error.input_used"
+                );
             }
         }
-        (void)fromPort;
-        (void)toPort;
         // Reject cycles: to -> ... -> from would close a loop.
         std::unordered_set<int> visited;
         std::vector<int> pending;
@@ -1359,7 +1449,10 @@ void AudioPipelineGraphPanel::draw(
         }
         return {};
     };
-    const auto removeLink = [&](int fromId, int toId) -> bool {
+    const auto removeLink = [&](int fromId,
+                                const std::string& fromPort,
+                                int toId,
+                                const std::string& toPort) -> bool {
         auto& linksRef = project.engine.audioLinks;
         const std::size_t before = linksRef.size();
         linksRef.erase(
@@ -1368,7 +1461,9 @@ void AudioPipelineGraphPanel::draw(
                 linksRef.end(),
                 [&](const AudioLinkData& link){
                     return link.sourceNode == fromId &&
-                        link.targetNode == toId;
+                        link.sourcePort == fromPort &&
+                        link.targetNode == toId &&
+                        link.targetPort == toPort;
                 }
             ),
             linksRef.end()
@@ -1448,7 +1543,9 @@ void AudioPipelineGraphPanel::draw(
                 if(hitLink != nullptr){
                     selectedLink_.valid = true;
                     selectedLink_.from = hitLink->from;
+                    selectedLink_.fromPort = hitLink->fromPort;
                     selectedLink_.to = hitLink->to;
+                    selectedLink_.toPort = hitLink->toPort;
                     selectedNodeId_ = 0;
                 }else{
                     selectedNodeId_ = 0;
@@ -1464,10 +1561,12 @@ void AudioPipelineGraphPanel::draw(
         const LinkVisual* hitLink = hitNode == nullptr
             ? findLinkAt(io.MousePos) : nullptr;
         if(hitLink != nullptr){
-            if(removeLink(hitLink->from, hitLink->to)){
+            if(removeLink(hitLink->from, hitLink->fromPort, hitLink->to, hitLink->toPort)){
                 if(selectedLink_.valid &&
                    selectedLink_.from == hitLink->from &&
-                   selectedLink_.to == hitLink->to){
+                   selectedLink_.fromPort == hitLink->fromPort &&
+                   selectedLink_.to == hitLink->to &&
+                   selectedLink_.toPort == hitLink->toPort){
                     selectedLink_ = LinkSelection{};
                 }
                 onModified();
@@ -1485,6 +1584,47 @@ void AudioPipelineGraphPanel::draw(
         ImGui::OpenPopup("##AudioPipelineContext");
     }
     if(ImGui::BeginPopup("##AudioPipelineContext")){
+        const auto addTool = [&](const std::string& type){
+            int newId = kFirstAudioEffectNodeId;
+            bool used = true;
+            while(used){
+                used = false;
+                for(const AudioToolData& tool : project.engine.audioTools){
+                    if(tool.id == newId){
+                        used = true;
+                        break;
+                    }
+                }
+                if(used){
+                    --newId;
+                }
+            }
+            AudioToolData tool;
+            tool.id = newId;
+            tool.effect.type = type;
+            tool.effect.params = defaultEffectParams(type);
+            project.engine.audioTools.push_back(std::move(tool));
+            positions_[newId] = ImVec2(
+                contextGraphPosition_.x - kNodeWidth * 0.5f,
+                contextGraphPosition_.y - 40.0f
+            );
+            selectedNodeId_ = newId;
+            selectedLink_ = LinkSelection{};
+            lastActionError_.clear();
+            onModified();
+        };
+        if(ImGui::BeginMenu(
+               Strings::getString(
+                   "engineg.audio.graph.context.add_fixed_input"
+               ).c_str()
+           )){
+            for(const std::string& type : audioGraphFixedInputTypeNames()){
+                if(ImGui::MenuItem(toolTypeLabel(type).c_str())){
+                    addTool(type);
+                }
+            }
+            ImGui::EndMenu();
+        }
         if(ImGui::BeginMenu(
                Strings::getString(
                    "engineg.audio.graph.context.add_effect"
@@ -1492,33 +1632,7 @@ void AudioPipelineGraphPanel::draw(
            )){
             for(const std::string& type : audioGraphToolTypeNames()){
                 if(ImGui::MenuItem(toolTypeLabel(type).c_str())){
-                    int newId = kFirstAudioEffectNodeId;
-                    bool used = true;
-                    while(used){
-                        used = false;
-                        for(const AudioToolData& tool : project.engine.audioTools){
-                            if(tool.id == newId){
-                                used = true;
-                                break;
-                            }
-                        }
-                        if(used){
-                            --newId;
-                        }
-                    }
-                    AudioToolData tool;
-                    tool.id = newId;
-                    tool.effect.type = type;
-                    tool.effect.params = defaultEffectParams(type);
-                    project.engine.audioTools.push_back(std::move(tool));
-                    positions_[newId] = ImVec2(
-                        contextGraphPosition_.x - kNodeWidth * 0.5f,
-                        contextGraphPosition_.y - 40.0f
-                    );
-                    selectedNodeId_ = newId;
-                    selectedLink_ = LinkSelection{};
-                    lastActionError_.clear();
-                    onModified();
+                    addTool(type);
                 }
             }
             ImGui::EndMenu();
@@ -1527,7 +1641,7 @@ void AudioPipelineGraphPanel::draw(
            ImGui::MenuItem(
                Strings::getString("engineg.audio.graph.disconnect").c_str()
            )){
-            if(removeLink(selectedLink_.from, selectedLink_.to)){
+            if(removeLink(selectedLink_.from, selectedLink_.fromPort, selectedLink_.to, selectedLink_.toPort)){
                 selectedLink_ = LinkSelection{};
                 onModified();
             }
@@ -1633,7 +1747,7 @@ void AudioPipelineGraphPanel::draw(
        (ImGui::IsKeyPressed(ImGuiKey_Delete, false) ||
         ImGui::IsKeyPressed(ImGuiKey_Backspace, false))){
         if(selectedLink_.valid){
-            if(removeLink(selectedLink_.from, selectedLink_.to)){
+            if(removeLink(selectedLink_.from, selectedLink_.fromPort, selectedLink_.to, selectedLink_.toPort)){
                 selectedLink_ = LinkSelection{};
                 onModified();
             }
@@ -1675,8 +1789,14 @@ void AudioPipelineGraphPanel::draw(
     for(const LinkVisual& visual : links){
         const bool selected = selectedLink_.valid &&
             selectedLink_.from == visual.from &&
-            selectedLink_.to == visual.to;
-        const ImU32 color = selected ? kSelectedLinkColor : kLinkColor;
+            selectedLink_.fromPort == visual.fromPort &&
+            selectedLink_.to == visual.to &&
+            selectedLink_.toPort == visual.toPort;
+        const ImU32 color = selected
+            ? kSelectedLinkColor
+            : (visual.invalidPort
+                ? IM_COL32(196, 84, 84, 255)
+                : kLinkColor);
         drawList->AddBezierCubic(
             visual.p0,
             visual.p1,
@@ -1725,7 +1845,7 @@ void AudioPipelineGraphPanel::draw(
                 add(
                     positions_[source->id],
                     linkSourceIsInput_
-                        ? inputLocal(*source)
+                        ? inputLocal(*source, linkSourcePort_)
                         : outputLocal(*source, linkSourcePort_)
                 )
             );
@@ -1982,13 +2102,25 @@ void AudioPipelineGraphPanel::draw(
             }
         }
         const float portFontSize = 9.5f * zoom_;
-        const float portY = minimum.y + (node.height - 30.0f) * zoom_;
-        if(node.hasInput){
+        for(std::size_t portIndex = 0;
+            portIndex < node.inputPorts.size();
+            ++portIndex){
+            const std::string label = node.inputPorts.size() <= 1
+                ? Strings::getString("engineg.audio.graph.port_in")
+                : Strings::getString(
+                      portIndex == 0
+                          ? "engineg.audio.graph.port_in_1"
+                          : "engineg.audio.graph.port_in_2"
+                  );
+            const float labelY = minimum.y + (
+                node.height - 30.0f -
+                32.0f * static_cast<float>(portIndex)
+            ) * zoom_;
             drawText(
                 drawList,
-                ImVec2(minimum.x + 10.0f * zoom_, portY),
+                ImVec2(minimum.x + 10.0f * zoom_, labelY),
                 kTextDim,
-                Strings::getString("engineg.audio.graph.port_in"),
+                label,
                 portFontSize
             );
         }
@@ -1999,13 +2131,25 @@ void AudioPipelineGraphPanel::draw(
             for(std::size_t portIndex = 0;
                 portIndex < node.outputPorts.size();
                 ++portIndex){
-                const std::string label = node.outputPorts.size() <= 1
-                    ? outLabel
-                    : Strings::getString(
-                          portIndex == 0
-                              ? "engineg.audio.graph.port_out_1"
-                              : "engineg.audio.graph.port_out_2"
-                      );
+                const std::string label =
+                    node.type == NodeType::Source2D &&
+                    node.outputPorts.size() > 1
+                        ? Strings::getString(
+<<<<<<< HEAD
+                              node.outputPorts[portIndex] == "outL"
+=======
+                              portIndex == 0
+>>>>>>> 9449ab5ff60fc86edcd44f1e7d1a5603fcede5f4
+                                  ? "engineg.audio.graph.port_out_l"
+                                  : "engineg.audio.graph.port_out_r"
+                          )
+                        : (node.outputPorts.size() <= 1
+                            ? outLabel
+                            : Strings::getString(
+                                  portIndex == 0
+                                      ? "engineg.audio.graph.port_out_1"
+                                      : "engineg.audio.graph.port_out_2"
+                              ));
                 const float labelY = minimum.y + (
                     node.height - 30.0f -
                     32.0f * static_cast<float>(portIndex)
@@ -2044,8 +2188,8 @@ void AudioPipelineGraphPanel::draw(
                 1.2f
             );
         };
-        if(node.hasInput){
-            drawSocket(inputLocal(node), kInputSocketColor);
+        for(const std::string& port : node.inputPorts){
+            drawSocket(inputLocal(node, port), kInputSocketColor);
         }
         for(const std::string& port : node.outputPorts){
             drawSocket(outputLocal(node, port), kOutputSocketColor);
