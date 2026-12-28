@@ -1,5 +1,5 @@
 {
-    "id": 8,
+    "id": 10,
     "name": "AudioSource2D",
     "class": "AudioSource2D",
     "world": "2d",
@@ -16,7 +16,7 @@
     },
     "props": {
         "audioSource2D": {
-            "clip": "Clips/mafumafu-killing-time.wav",
+            "clip": "mafumafu-killing-time.wav",
             "autoplay": true,
             "loop": true,
             "volume": 1.0,

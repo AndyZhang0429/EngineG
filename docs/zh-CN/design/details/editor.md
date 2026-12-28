@@ -1,9 +1,9 @@
 # EngineG 编辑器设计
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/editor.md)
-> 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
+> 状态：v4 草案（2026-12-28 更新）。v4 取代 v3。
 > 代码文档：[src/editor](../../help/develop/src/editor/README.md)
-> 相关文档：[开发计划](../plan.md) · [编辑器功能设计](editor-function.md) · [编辑器 UI](editor-ui.md)
+> 相关文档：[开发计划](../plan.md) · [编辑器功能设计](editor-function.md) · [编辑器 UI](editor-ui.md) · [Git 检视面板](git-review.md)
 
 ## 概述
 
@@ -154,6 +154,8 @@ flowchart TB
 | `CodePanel` | 只读预览选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState`。 |
 | `WelcomePanel` | 新建项目、打开项目、导入压缩包、最近的项目。 |
 | `StatsPanel` | 3D/2D 物体数，相机/画布/pipe 数，帧时间。 |
+
+规划在 `1.1.0` 交付的 Git 检视面板在面板区提供仓库状态、更改、提交和历史入口，在中央停靠区提供只读的文本/图像差异、物品级差异与冲突合并视图；它与编辑器状态的协调规则见[Git 检视面板](git-review.md)。
 
 规划中的音视频导出为 Camera 与 Recorder 属性块各增加一个位于右上角的下拉框，用于在 Preview (Default) 与 Export (Default) 两套配置之间切换；该下拉框只切换当前编辑的配置集，不决定预览或导出实际使用哪套配置。详见[音视频导出设计](audio-video-export.md)。
 
@@ -319,6 +321,7 @@ flowchart TB
 | P9 图像工具（已实现） | 右键菜单中的**反相** / **混合** / **分离** / **复制**与固定输入**颜色** / **数值** / **图像**节点；管线持久化与拓扑排序；离屏图像渲染图；剩余限制：仅光栅路径、无缩略图、无筛选资源选择器 | 工具节点可连线、校验与保存；预览与运行时按图显示处理后的图像 |
 | P10 项目属性与引擎组成（规划） | `EngineProperties` 公共类型、`Engine` 拆为图像/音频两部分、`data.json` v2 与 v1 迁移、`EngineProperties.hpp` 生成 | 生成程序按项目属性创建窗口与音频；`Engine` 两部分的接口贯通；编辑器的往返与迁移测试通过 |
 | P11 音视频导出与能力查询（规划） | 相机/录音器的 Preview (Default) / Export (Default) 配置与属性块右上角下拉；Engine 的 `hardwareRayTracingAvailable()` / `dlssAvailable()` 查询；相机的 `tryHardwareRayTracing` 与 `dlssMode`；导出任务参数（采样率、逻辑帧率、渲染帧率、模拟帧数/时间）与默认窗口大小输出（详见[音视频导出设计](audio-video-export.md)） | 预览只用预览配置、导出只用导出配置；能力查询驱动 UI 与校验；导出任务按指定参数产出音视频文件且输出大小等于默认窗口大小 |
+| P12 Git 检视面板（`1.1.0` 规划） | 仓库状态、更改、提交和历史入口；只读文本/图像差异、物品级差异与冲突合并视图；本机 Git 与编辑器保存/重新加载的协调（详见[Git 检视面板](git-review.md)） | 面板流程、物品级差异（结构、物品整体、属性增减和属性修改）与冲突安全状态通过验收 |
 
 ### 14. 风险与待确认
 

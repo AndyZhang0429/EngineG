@@ -1,7 +1,7 @@
 # EngineG 编辑器功能设计
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/editor-function.md)
-> 状态：v4 草案（2026-12-23 更新）。v4 取代 v3。
+> 状态：v4 草案（2026-12-28 更新）。v4 取代 v3。
 > 代码文档：[src/editor](../../help/develop/src/editor/README.md)
 > 相关文档：[编辑器设计](editor.md) · [编辑器 UI](editor-ui.md) · [开发计划](../plan.md)
 
@@ -19,6 +19,7 @@
 - 脚本、骨骼动画、音频、相机与天空盒等系统通过统一属性与生成契约接入编辑器。
 - 项目导出/导入压缩包、SDK 打包与游戏运行包属于项目分发流程，分阶段实现。
 - 首选项、快捷键和界面语言属于本地编辑器设置。
+- Git 检视面板通过本机 Git 提供仓库操作，并在普通文件差异之外按结构、物品整体、属性增减和属性修改比较项目数据（规划）。
 
 ## 功能
 
@@ -34,3 +35,4 @@
 - [相机与天空盒系统集成。](skybox.md)
 - [编辑器首选项与快捷键。](preferences-shortcuts.md)
 - [编辑器本地化设置。](editor-localization.md)
+- [Git 检视面板：仓库操作与项目数据的物品级差异（规划）。](git-review.md)

@@ -125,21 +125,21 @@
             "targetPort": "in"
         },
         {
-            "source": 34,
+            "source": -3,
+            "target": -2,
+            "sourcePort": "out",
+            "targetPort": "in"
+        },
+        {
+            "source": 42,
             "target": -4,
             "sourcePort": "outL",
             "targetPort": "in"
         },
         {
-            "source": 34,
+            "source": 42,
             "target": -3,
             "sourcePort": "outR",
-            "targetPort": "in"
-        },
-        {
-            "source": -3,
-            "target": -2,
-            "sourcePort": "out",
             "targetPort": "in"
         }
     ]

@@ -14,6 +14,7 @@ the same directory layout, file names, and section structure.
 - [Editor Functional Design](design/details/editor-function.md)
 - [Editor UI](design/details/editor-ui.md)
 - [Editor Localization (Strings)](design/details/editor-localization.md)
+- [Git Review Panel](design/details/git-review.md)
 - [Code Generation Specification](design/details/codegen-spec.md)
 - [Script Design](design/details/script.md)
 - [Skeletal Animation System Design (Engine Side)](design/details/skeletal-animation.md)

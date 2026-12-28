@@ -1,7 +1,7 @@
 # EngineG Editor Functional Design
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/editor-function.md)
-> Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
+> Status: v4 draft (updated 2026-12-28). v4 supersedes v3.
 > Code documentation: [src/editor](../../help/develop/src/editor/README.md)
 > Related: [Editor Design](editor.md) · [Editor UI](editor-ui.md) · [Development Plan](../plan.md)
 
@@ -19,6 +19,7 @@ Editor functionality is built around code-generated 3D/2D projects: the user cre
 - Scripts, skeletal animation, audio, cameras, skyboxes, and other systems integrate through shared property and generation contracts.
 - Project archive export/import, SDK packaging, and game packages belong to the project distribution flow and are delivered in stages.
 - Preferences, shortcuts, and interface language are local editor settings.
+- The Git Review Panel uses local Git for repository operations and compares project data by structure, whole items, property additions and removals, and property modifications in addition to ordinary file diffs (planned).
 
 ## Features
 
@@ -34,3 +35,4 @@ Editor functionality is built around code-generated 3D/2D projects: the user cre
 - [Camera and skybox system integration.](skybox.md)
 - [Editor preferences and shortcuts.](preferences-shortcuts.md)
 - [Editor localization settings.](editor-localization.md)
+- [Git Review Panel: repository operations and item-level diffs for project data (planned).](git-review.md)

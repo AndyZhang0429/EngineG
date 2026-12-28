@@ -12,6 +12,7 @@
 - [编辑器功能设计](design/details/editor-function.md)
 - [编辑器 UI](design/details/editor-ui.md)
 - [编辑器本地化（Strings）](design/details/editor-localization.md)
+- [Git 检视面板](design/details/git-review.md)
 - [代码生成规范](design/details/codegen-spec.md)
 - [脚本设计](design/details/script.md)
 - [骨骼动画系统设计（引擎侧）](design/details/skeletal-animation.md)

@@ -1,9 +1,9 @@
 # EngineG Editor Design
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/editor.md)
-> Status: v4 draft (updated 2026-12-23). v4 supersedes v3.
+> Status: v4 draft (updated 2026-12-28). v4 supersedes v3.
 > Code documentation: [src/editor](../../help/develop/src/editor/README.md)
-> Related: [Development Plan](../plan.md) · [Editor Functional Design](editor-function.md) · [Editor UI](editor-ui.md)
+> Related: [Development Plan](../plan.md) · [Editor Functional Design](editor-function.md) · [Editor UI](editor-ui.md) · [Git Review Panel](git-review.md)
 
 ## Overview
 
@@ -234,6 +234,8 @@ The repository's `src/` tree is the source of truth for the full source layout.
 | `CodePanel` | Read-only preview of the selected object's `Generated/Classes/<Class>.cpp` or `EngineState`. |
 | `WelcomePanel` | New Project, Open Project, Import archive, Recent Projects. |
 | `StatsPanel` | 3D/2D object count, camera/canvas/pipe count, frame time. |
+
+The Git Review Panel planned for `1.1.0` provides repository status, changes, commit, and history entry points in the panel area, and read-only text/image diffs, item-level diffs, and a conflict merge view in the central dock; see [Git Review Panel](git-review.md) for its coordination rules with editor state.
 
 The planned audio/video export adds a **Preview (Default) / Export (Default)** drop-down at the top-right of each Camera and Recorder property block to switch the configuration set being edited; the drop-down does not affect which set preview or export uses. See [Audio/Video Export Design](audio-video-export.md).
 
@@ -570,6 +572,7 @@ skinning variant.
 | P9 Image tools (implemented) | Invert / Blend / Split / Copy and fixed-input Color / Value / Image nodes in the context menu; pipeline persistence and topological sorting; offscreen image render graph; remaining limitations: raster-only path, no thumbnails, no filtered asset picker | Tool nodes can be connected, validated, and saved; preview and runtime display processed images according to the graph |
 | P10 Project properties and engine composition (planned) | `EngineProperties` public types, splitting `Engine` into graphics/audio parts, `data.json` v2 and v1 migration, `EngineProperties.hpp` generation | The generated program creates its window and audio from project properties; the two `Engine` parts work end to end; editor round-trip and migration tests pass |
 | P11 Audio/video export and capability queries (planned) | Preview (Default) / Export (Default) configuration for cameras and recorders with the top-right property-block drop-down; Engine `hardwareRayTracingAvailable()` / `dlssAvailable()` queries; camera `tryHardwareRayTracing` and `dlssMode`; export-job parameters (sample rate, logic frame rate, render frame rate, simulation frames/time) and default-window-size output (see [Audio/Video Export Design](audio-video-export.md)) | Preview uses only preview configuration and export uses only export configuration; capability queries drive the UI and validation; export jobs produce audio/video files with the specified parameters and output size equal to the default window size |
+| P12 Git Review Panel (planned for `1.1.0`) | Repository status, changes, commit, and history entry points; read-only text/image diffs, item-level diffs, and a conflict merge view; coordination between local Git and editor save/reload (see [Git Review Panel](git-review.md)) | Panel flows, item-level diffs (structure, whole items, property additions/removals, and property modifications), and the conflict-safe state pass acceptance |
 
 ### 14. Risks and open questions
 
