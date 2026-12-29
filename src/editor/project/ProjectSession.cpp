@@ -168,6 +168,7 @@ bool createTemplateDirectories(
 ){
     const char* const directories[] = {
         "Assets/Images",
+        "Assets/Videos",
         "Assets/Models",
         "Assets/Shaders",
         "Assets/Skyboxes",
@@ -553,6 +554,11 @@ bool ProjectSession::open(
     std::filesystem::create_directories(
         normalized / "Assets" / "Skyboxes",
         skyboxFolderError
+    );
+    std::error_code videoFolderError;
+    std::filesystem::create_directories(
+        normalized / "Assets" / "Videos",
+        videoFolderError
     );
 
     loaded.refreshNextObjectId();

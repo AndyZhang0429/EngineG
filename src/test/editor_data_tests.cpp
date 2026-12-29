@@ -1762,6 +1762,337 @@ void testAudioEqCurveData(){
     }
 }
 
+void testExtendedProperties(){
+    const fs::path root = makeTempRoot("extended_properties");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+    CHECK(error.empty());
+
+    {
+        std::ofstream image(root / "Assets" / "Images" / "card.png", std::ios::binary);
+        image << "not-a-real-png";
+        std::ofstream svg(root / "Assets" / "Images" / "icon.svg", std::ios::binary);
+        svg << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"16\" viewBox=\"0 0 32 16\">"
+               "<rect x=\"1\" y=\"1\" width=\"30\" height=\"14\" fill=\"#ff8800\"/>"
+               "</svg>";
+        std::ofstream particles(root / "Assets" / "Images" / "spark.png", std::ios::binary);
+        particles << "not-a-real-png";
+        std::ofstream video(root / "Assets" / "Videos" / "intro.mp4", std::ios::binary);
+        video << "not-a-real-video";
+    }
+
+    SpritePropData sprite;
+    sprite.source = "card.png";
+    sprite.color = {0.5, 0.75, 1.0, 0.8};
+    sprite.uv = {0.1, 0.2, 0.9, 0.8};
+    sprite.filter = "nearest";
+    sprite.flipX = true;
+
+    SvgPropData svg;
+    svg.source = "icon.svg";
+    svg.color = {0.25, 0.5, 0.75, 0.9};
+
+    VideoPropData video;
+    video.source = "intro.mp4";
+    video.loop = false;
+    video.autoplay = false;
+    video.speed = 1.5;
+    video.opacity = 0.75;
+    video.fit = "cover";
+
+    ParticleSystem2DPropData particles2D;
+    particles2D.texture = "spark.png";
+    particles2D.maxParticles = 128;
+    particles2D.duration = 2.0;
+    particles2D.loop = false;
+    particles2D.burstCount = 8;
+    particles2D.emissionRate = 12.0;
+    particles2D.lifetime = {0.25, 0.75};
+    particles2D.startSpeed = {0.02, 0.08};
+    particles2D.startSize = {0.01, 0.03};
+    particles2D.startColor = {1.0, 0.5, 0.25, 1.0};
+    particles2D.endColor = {0.2, 0.1, 0.0, 0.0};
+    particles2D.gravity = {0.0, 0.2};
+    particles2D.shape = "circle";
+    particles2D.shapeSize = {0.1, 0.0};
+    particles2D.simulateInWorldSpace = false;
+    particles2D.blendMode = "additive";
+    particles2D.seed = -7;
+
+    ParticleSystemPropData particles3D;
+    particles3D.texture = "spark.png";
+    particles3D.shape = "sphere";
+    particles3D.shapeSize = {0.2, 0.0, 0.0};
+    particles3D.gravity = {0.0, -1.5, 0.0};
+    particles3D.blendMode = "additive";
+    particles3D.seed = 42;
+    particles3D.autoplay = false;
+
+    ObjectData imageObject =
+        makeObjectData(0, World::TwoD, "CardImage", "CardImage");
+    imageObject.props.sprite = sprite;
+    ObjectData svgObject =
+        makeObjectData(0, World::TwoD, "VectorIcon", "VectorIcon");
+    svgObject.props.svg = svg;
+    ObjectData videoObject =
+        makeObjectData(0, World::TwoD, "IntroVideo", "IntroVideo");
+    videoObject.props.video = video;
+    ObjectData particleObject =
+        makeObjectData(0, World::TwoD, "Sparks2D", "Sparks2D");
+    particleObject.props.particleSystem2D = particles2D;
+    ObjectData particle3DObject =
+        makeObjectData(0, World::ThreeD, "Sparks3D", "Sparks3D");
+    particle3DObject.props.particleSystem = particles3D;
+
+    const std::string imageJson = serializeObject(imageObject);
+    ObjectData parsedImage;
+    ValidationResult parseIssues;
+    CHECK(parseObject(imageJson, parsedImage, parseIssues, "Objects/image.json"));
+    CHECK(parsedImage.props.sprite.has_value());
+    if(parsedImage.props.sprite.has_value()){
+        const SpritePropData& loaded = *parsedImage.props.sprite;
+        CHECK(loaded.source == "card.png");
+        CHECK(loaded.filter == "nearest");
+        CHECK(loaded.flipX);
+        CHECK(!loaded.flipY);
+        CHECK(std::fabs(loaded.uv[2] - 0.9) < 1.0e-9);
+        CHECK(std::fabs(loaded.color[3] - 0.8) < 1.0e-9);
+    }
+
+    ObjectData parsedVideo;
+    CHECK(parseObject(
+        serializeObject(videoObject), parsedVideo, parseIssues, "Objects/video.json"
+    ));
+    CHECK(parsedVideo.props.video.has_value());
+    if(parsedVideo.props.video.has_value()){
+        const VideoPropData& loaded = *parsedVideo.props.video;
+        CHECK(loaded.source == "intro.mp4");
+        CHECK(!loaded.loop);
+        CHECK(!loaded.autoplay);
+        CHECK(std::fabs(loaded.speed - 1.5) < 1.0e-9);
+        CHECK(std::fabs(loaded.opacity - 0.75) < 1.0e-9);
+        CHECK(loaded.fit == "cover");
+    }
+
+    ObjectData parsedSvg;
+    CHECK(parseObject(
+        serializeObject(svgObject), parsedSvg, parseIssues, "Objects/svg.json"
+    ));
+    CHECK(parsedSvg.props.svg.has_value());
+    if(parsedSvg.props.svg.has_value()){
+        const SvgPropData& loaded = *parsedSvg.props.svg;
+        CHECK(loaded.source == "icon.svg");
+        CHECK(std::fabs(loaded.color[0] - 0.25) < 1.0e-9);
+        CHECK(std::fabs(loaded.color[3] - 0.9) < 1.0e-9);
+    }
+
+    ObjectData parsedParticles;
+    CHECK(parseObject(
+        serializeObject(particleObject),
+        parsedParticles,
+        parseIssues,
+        "Objects/particles.json"
+    ));
+    CHECK(parsedParticles.props.particleSystem2D.has_value());
+    if(parsedParticles.props.particleSystem2D.has_value()){
+        const ParticleSystem2DPropData& loaded =
+            *parsedParticles.props.particleSystem2D;
+        CHECK(loaded.texture == "spark.png");
+        CHECK(loaded.maxParticles == 128);
+        CHECK(!loaded.loop);
+        CHECK(loaded.burstCount == 8);
+        CHECK(std::fabs(loaded.gravity[1] - 0.2) < 1.0e-9);
+        CHECK(loaded.shape == "circle");
+        CHECK(!loaded.simulateInWorldSpace);
+        CHECK(loaded.blendMode == "additive");
+        CHECK(loaded.seed == -7);
+    }
+
+    ObjectData parsedParticles3D;
+    CHECK(parseObject(
+        serializeObject(particle3DObject),
+        parsedParticles3D,
+        parseIssues,
+        "Objects/particles3d.json"
+    ));
+    CHECK(parsedParticles3D.props.particleSystem.has_value());
+    if(parsedParticles3D.props.particleSystem.has_value()){
+        const ParticleSystemPropData& loaded =
+            *parsedParticles3D.props.particleSystem;
+        CHECK(loaded.shape == "sphere");
+        CHECK(std::fabs(loaded.gravity[1] + 1.5) < 1.0e-9);
+        CHECK(loaded.seed == 42);
+    }
+
+    Project& project = session.project();
+    addChild(project, std::move(imageObject), project.engine.ui2D);
+    addChild(project, std::move(svgObject), project.engine.ui2D);
+    addChild(project, std::move(videoObject), project.engine.ui2D);
+    addChild(project, std::move(particleObject), project.engine.ui2D);
+    addChild(project, std::move(particle3DObject), project.engine.world3D);
+
+    {
+        ObjectData conflicting =
+            makeObjectData(0, World::TwoD, "TwoPrimary", "TwoPrimary");
+        conflicting.props.rect = Rect2DPropData{};
+        conflicting.props.sprite = SpritePropData{"card.png"};
+        addChild(project, std::move(conflicting), project.engine.ui2D);
+
+        ObjectData badVideo =
+            makeObjectData(0, World::TwoD, "BadVideo", "BadVideo");
+        badVideo.props.video = VideoPropData{};
+        badVideo.props.video->source = "missing.mp4";
+        badVideo.props.video->speed = 0.0;
+        badVideo.props.video->opacity = 2.0;
+        badVideo.props.video->fit = "zoom";
+        addChild(project, std::move(badVideo), project.engine.ui2D);
+
+        ObjectData conflictingSvg =
+            makeObjectData(0, World::TwoD, "TwoPrimarySvg", "TwoPrimarySvg");
+        conflictingSvg.props.rect = Rect2DPropData{};
+        conflictingSvg.props.svg = SvgPropData{"icon.svg"};
+        addChild(project, std::move(conflictingSvg), project.engine.ui2D);
+
+        ObjectData brokenSvgObject =
+            makeObjectData(0, World::TwoD, "BrokenSvg", "BrokenSvg");
+        brokenSvgObject.props.svg = SvgPropData{"missing.svg"};
+        addChild(project, std::move(brokenSvgObject), project.engine.ui2D);
+
+        ObjectData wrongWorldSvg =
+            makeObjectData(0, World::ThreeD, "WrongSvg", "WrongSvg");
+        wrongWorldSvg.props.svg = SvgPropData{"icon.svg"};
+        addChild(project, std::move(wrongWorldSvg), project.engine.world3D);
+
+        ObjectData badParticles =
+            makeObjectData(0, World::TwoD, "BadParticles", "BadParticles");
+        badParticles.props.particleSystem2D = ParticleSystem2DPropData{};
+        badParticles.props.particleSystem2D->maxParticles = 0;
+        badParticles.props.particleSystem2D->duration = 0.0;
+        badParticles.props.particleSystem2D->lifetime = {2.0, 1.0};
+        badParticles.props.particleSystem2D->shape = "sphere";
+        badParticles.props.particleSystem2D->blendMode = "multiply";
+        addChild(project, std::move(badParticles), project.engine.ui2D);
+
+        ObjectData wrongWorld =
+            makeObjectData(0, World::ThreeD, "WrongParticles", "WrongParticles");
+        wrongWorld.props.particleSystem2D = ParticleSystem2DPropData{};
+        addChild(project, std::move(wrongWorld), project.engine.world3D);
+
+        const ValidationResult validation = validateProject(project, root);
+        CHECK_ISSUE(validation, Severity::Error, "only one 2D primary-content");
+        CHECK_ISSUE(validation, Severity::Error, "svg.source: SVG file is missing");
+        CHECK_ISSUE(validation, Severity::Error, "svg: only allowed on 2D objects");
+        CHECK_ISSUE(validation, Severity::Error, "video.source");
+        CHECK_ISSUE(validation, Severity::Error, "video.speed");
+        CHECK_ISSUE(validation, Severity::Error, "video.opacity");
+        CHECK_ISSUE(validation, Severity::Error, "video.fit");
+        CHECK_ISSUE(validation, Severity::Error, "particles.maxParticles");
+        CHECK_ISSUE(validation, Severity::Error, "particles.duration");
+        CHECK_ISSUE(validation, Severity::Error, "particles.lifetime");
+        CHECK_ISSUE(validation, Severity::Error, "particles.shape");
+        CHECK_ISSUE(validation, Severity::Error, "particles.blendMode");
+        CHECK_ISSUE(validation, Severity::Error, "particleSystem2D: only allowed on 2D");
+        // Remove the intentionally invalid objects before code generation.
+        for(auto it = project.objects.begin(); it != project.objects.end();){
+            if(it->second.name == "TwoPrimary" || it->second.name == "BadVideo" ||
+               it->second.name == "BadParticles" ||
+               it->second.name == "WrongParticles" ||
+               it->second.name == "TwoPrimarySvg" ||
+               it->second.name == "BrokenSvg" ||
+               it->second.name == "WrongSvg"){
+                it = project.objects.erase(it);
+            }else{
+                ++it;
+            }
+        }
+    }
+
+    for(auto& entry : project.objects){
+        entry.second.children.erase(
+            std::remove_if(
+                entry.second.children.begin(),
+                entry.second.children.end(),
+                [&](int childId){ return project.objects.count(childId) == 0; }
+            ),
+            entry.second.children.end()
+        );
+    }
+
+    const ValidationResult valid = validateProject(project, root);
+    CHECK(!hasIssue(valid, Severity::Error, "sprite"));
+    CHECK(!hasIssue(valid, Severity::Error, "video"));
+    CHECK(!hasIssue(valid, Severity::Error, "particle"));
+
+    error.clear();
+    const bool extendedGenerated = CodeGenerator::generate(project, root, error);
+    if(!extendedGenerated){
+        std::fprintf(stderr, "extended codegen failed: %s\n", error.c_str());
+    }
+    CHECK(extendedGenerated);
+    const std::string imageHeader = readText(
+        root / "Generated" / "Classes" / "CardImage.hpp"
+    );
+    CHECK(imageHeader.find("registerProperty(SpriteProp)") != std::string::npos);
+    CHECK(imageHeader.find("<engine/objects/properties/SpriteProp.hpp>") !=
+          std::string::npos);
+    const std::string imageSource = readText(
+        root / "Generated" / "Classes" / "CardImage.cpp"
+    );
+    CHECK(imageSource.find("SpriteProp::source = \"card.png\";") !=
+          std::string::npos);
+    CHECK(imageSource.find("SpriteProp::filter = SpriteProp::Filter::Nearest;") !=
+          std::string::npos);
+    CHECK(imageSource.find("SpriteProp::flipX = true;") != std::string::npos);
+
+    const std::string svgHeader = readText(
+        root / "Generated" / "Classes" / "VectorIcon.hpp"
+    );
+    CHECK(svgHeader.find("registerProperty(SvgProp)") != std::string::npos);
+    const std::string svgSource = readText(
+        root / "Generated" / "Classes" / "VectorIcon.cpp"
+    );
+    CHECK(svgSource.find("SvgProp::source = \"icon.svg\";") != std::string::npos);
+    CHECK(svgSource.find("SvgProp::color = Vec4{0.25, 0.5, 0.75,") !=
+          std::string::npos);
+
+    const std::string videoSource = readText(
+        root / "Generated" / "Classes" / "IntroVideo.cpp"
+    );
+    CHECK(videoSource.find("registerProperty(VideoProp)") == std::string::npos);
+    CHECK(videoSource.find("VideoProp::source = \"intro.mp4\";") !=
+          std::string::npos);
+    CHECK(videoSource.find("VideoProp::fit = VideoProp::Fit::Cover;") !=
+          std::string::npos);
+    CHECK(videoSource.find("VideoProp::speed = 1.5;") != std::string::npos);
+    const std::string videoHeader = readText(
+        root / "Generated" / "Classes" / "IntroVideo.hpp"
+    );
+    CHECK(videoHeader.find("registerProperty(VideoProp)") != std::string::npos);
+
+    const std::string particleSource = readText(
+        root / "Generated" / "Classes" / "Sparks2D.cpp"
+    );
+    CHECK(particleSource.find(
+        "ParticleSystem2DProp::shape = ParticleSystem2DProp::Shape::Circle;"
+    ) != std::string::npos);
+    CHECK(particleSource.find(
+        "ParticleSystem2DProp::blendMode = ParticleSystem2DProp::BlendMode::Additive;"
+    ) != std::string::npos);
+    CHECK(particleSource.find("ParticleSystem2DProp::seed = -7;") !=
+          std::string::npos);
+    const std::string particle3DSource = readText(
+        root / "Generated" / "Classes" / "Sparks3D.cpp"
+    );
+    CHECK(particle3DSource.find(
+        "ParticleSystemProp::gravity = Vec3{0, -1.5, 0};"
+    ) != std::string::npos);
+
+    session.close();
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
 } // namespace
 
 int main(){
@@ -1779,6 +2110,7 @@ int main(){
     testSkyboxData();
     testAudioProjectData();
     testAudioEqCurveData();
+    testExtendedProperties();
     testGamePackaging();
     testStrings();
 

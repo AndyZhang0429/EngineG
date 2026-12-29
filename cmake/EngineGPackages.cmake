@@ -21,6 +21,10 @@ function(engineg_load_packages)
     # (miniaudio header-only; the runtime defines MINIAUDIO_IMPLEMENTATION).
     load_package(openal 1.24 NONE)
     load_package(miniaudio NONE NONE)
+    # Video decoding (libavformat/libavcodec/libswscale) and SVG rasterization
+    # (librsvg + Cairo) are cross-platform through LibraryLoader packages.
+    load_package(ffmpeg NONE NONE)
+    load_package(librsvg 2.50 NONE)
     # Cross-platform native helpers used by the platform layer.
     load_package(portable-file-dialogs NONE NONE)
     load_package(reproc NONE NONE)

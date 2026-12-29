@@ -60,6 +60,7 @@ The following properties extend renderable content to 2D images, Live2D, Spine, 
 | props key | World | C++ property | Purpose |
 | --- | --- | --- | --- |
 | `sprite` | 2D | `SpriteProp` | 2D image with an optional UV sub-rectangle, tint, and filter mode. |
+| `svg` | 2D | `SvgProp` | Rasterized SVG image stretched into the 2D rectangle, with a color tint. |
 | `live2d` | 2D | `Live2DProp` | Loads Cubism models and runs motions, expressions, automatic blinking/breathing, and physics. |
 | `spine` | 2D | `SpineProp` | Plays Spine skeleton skins, animations, and attachments. |
 | `video` | 2D | `VideoProp` | Plays video frames into a 2D rectangle; the audio track is not handled by this property. |
@@ -70,10 +71,10 @@ The following properties extend renderable content to 2D images, Live2D, Spine, 
 #### 4.1 Common constraints
 
 - Scope principle: high-level components that behavior scripts and public fields can provide directly are not designed as engine properties. Frame animators, billboards, buttons, inventories, dialogue, and similar features belong in behavior scripts or third-party libraries; this section keeps only capabilities that require new engine resource loading, rendering, decoding, physics/navigation, or external runtime support.
-- 2D primary-content exclusivity: `rect`, the planned plain/LaTeX/HTML text and SVG items, and this section's `sprite`, `live2d`, `spine`, and `video` are all 2D primary content. A 2D object may have at most one primary-content property. `canvas` does not occupy the primary-content slot. `particleSystem2D` is an additive effect and may combine with primary content or with an object that has none.
+- 2D primary-content exclusivity: `rect`, `svg`, the planned plain/LaTeX/HTML text items, and this section's `sprite`, `live2d`, `spine`, and `video` are all 2D primary content. A 2D object may have at most one primary-content property. `canvas` does not occupy the primary-content slot. `particleSystem2D` is an additive effect and may combine with primary content or with an object that has none.
 - 2D texture path: `sprite`, `video`, `live2d`, `spine`, and `particleSystem2D` all use the new 2D texture/mesh drawing path, supporting source alpha, clipping, and alpha blending, and sorting by `Transform2D.position.z`; textures are no longer simulated through the solid-color `rect` path.
 - Text foundation: `text3D` shares font loading, Unicode text layout, missing-glyph fallback, and glyph atlases with the planned 2D text. Fonts are ordinary assets under `Assets/Fonts/` and add no required project directory. Font files are TTF/OTF; an empty `font` uses the same built-in default font as 2D text.
-- Optional runtimes: Live2D, Spine, and video decoding depend on external runtimes or decoders, and the default build may omit them. Project data remains readable and writable; when a build lacks the module for a property it contains, validation reports an error and blocks preview/build for that component. It must not degrade to an empty object, a static texture, or a solid rectangle.
+- Optional runtimes: Live2D and Spine depend on external runtimes and the default build may omit them. Video decoding is provided cross-platform by FFmpeg through the LibraryLoader package. Project data remains readable and writable; when a build lacks the module for a property it contains, validation reports an error and blocks preview/build for that component. It must not degrade to an empty object, a static texture, or a solid rectangle.
 - Runtime state and persistence: motion time, current frame, video playback position, and active particle count are not written back to `props`; behavior scripts control them through the methods of each property, while startup playback configuration in the fields only sets the initial state.
 - Resource references: images, fonts, and video files use project-relative paths; Live2D/Spine reference the package entry file. `F2` renaming continues to update known references, and deleting a referenced resource makes validation fail.
 
@@ -144,6 +145,7 @@ The following properties extend renderable content to 2D images, Live2D, Spine, 
 | `fit` | enum, `contain` | How the image fits the target rectangle: `stretch`, `contain`, or `cover`. |
 
 - The decoder converts video frames into a GPU texture and takes frames according to the video's own clock; the display frame rate is not tied to the logic frame rate. If decoding falls behind, the most recent available frame is shown and an error is reported. `fit` controls letterboxing and cropping, and `Transform2D` supplies the target rectangle and 2D sorting.
+- Video decoding uses FFmpeg (`libavformat`, `libavcodec`, `libavutil`, `libswscale`) on Windows, Linux, and macOS through the LibraryLoader `ffmpeg` package. Builds without that package are rejected at configure time.
 - This property handles video only. The video file's audio track is not played by `video` and does not create an implicit audio source; when sound is needed, audio properties or a later video-audio node coordinate with the existing strict audio graph. Audio/video synchronization rules are designed separately.
 - Runtime operations provide `play()`, `pause()`, `stop()`, `seek(seconds)`, and read-only `playing` and `duration`; the playback position is not written back to `props`.
 - Container, encoder, and decoder lists follow the open questions in Audio/Video Export; if the required decoder is not enabled or the file cannot be decoded, validation reports an error and disables the property. A missing `source` reports the same error.
@@ -174,7 +176,7 @@ The following properties extend renderable content to 2D images, Live2D, Spine, 
 
 - The initial version uses CPU simulation with a fixed `1/60`-second internal step. 3D particles face the camera in each view; 2D particles overlay the canvas in the owning object's z order. Once `maxParticles` is reached, no new particles are emitted, while live particles continue to fade.
 - With `autoplay=false`, no particles are emitted. When an emission cycle ends, emission stops and live particles continue until their lifetime expires; only `loop=true` starts the next cycle. Runtime operations provide `play()`, `stop()`, `restart()`, `emit(count)`, and read-only `activeCount`.
-- 3D particles coexist with `mesh` and `text3D` and are projected by the camera during the transparent pass. 2D particles are overlays and may combine with 2D primary content or an empty object. Particles do not collide, write depth, or spawn particle sub-emitters; curve editors and GPU simulation are deferred.
+- The engine draws each 3D particle as a camera-facing textured quad after opaque geometry in the forward render pass. The depth buffer therefore occludes particles behind opaque scene geometry; particles do not write depth. Ray-traced and image-graph outputs have no shared depth buffer and keep the projected overlay path. 2D particles are overlays and may combine with 2D primary content or an empty object. Particles do not collide or spawn particle sub-emitters; curve editors and GPU simulation are deferred.
 
 #### 4.7 `text3D`
 
@@ -195,13 +197,24 @@ The following properties extend renderable content to 2D images, Live2D, Spine, 
 - It may coexist with `mesh`: the mesh is drawn first and text follows as transparent geometry, sharing depth testing and scene cameras. When `billboard=true`, each camera view computes its own orientation without changing object rotation; scale and position still come from the object's Transform.
 - The initial version does not provide extrusion, bevels, outlines, shadows, or rich text; those need separate mesh and material rules.
 
+#### 4.8 `svg`
+
+| Field | Type and default | Meaning |
+| --- | --- | --- |
+| `source` | string, `""` | `.svg` file relative to `Assets/Images/`; required. |
+| `color` | vec4, `[1, 1, 1, 1]` | Color multiplied with the rendered SVG; alpha participates in blending. |
+
+- The SVG is parsed and rasterized to straight-alpha RGBA pixels by librsvg and Cairo; the longer raster side is capped at 1024 pixels, then stretched to the `Transform2D` rectangle and sorted by `position.z` with the other 2D primary content.
+- Static SVG text and filters are rendered by librsvg. Text uses Pango/fontconfig fonts, and filters such as blur, color matrix, and compositing follow librsvg's SVG filter support. SVG animation (SMIL or CSS), interactivity, external images, and script execution are not played; an animated SVG is rendered in its initial state.
+- An empty, non-relative, non-`.svg`, or missing source reports a validation error. A file that librsvg cannot parse or render is rejected at rasterization time and draws no placeholder.
+
 ### 5. Shared runtime foundation for extended properties
 
 The properties above require the following shared capabilities. They do not belong to one property, so they are recorded here:
 
 | Capability | Properties served | Requirements |
 | --- | --- | --- |
-| 2D texture/mesh drawing | `sprite`, `live2d`, `spine`, `video`, `particleSystem2D` | Supports RGBA textures, `linear`/`nearest` filtering, alpha blending, clipping, and z sorting consistent with the existing `rect` 2D order. |
+| 2D texture/mesh drawing | `sprite`, `svg`, `live2d`, `spine`, `video`, `particleSystem2D` | Supports RGBA textures, `linear`/`nearest` filtering, alpha blending, clipping, and z sorting consistent with the existing `rect` 2D order. |
 | Text layout and font resources | `text3D` and the planned 2D text, HTML/LaTeX text | Shared UTF-8 layout, font loading and fallback, glyph atlas, and missing-glyph diagnostics; fonts live under `Assets/Fonts/`. |
 | Particle simulation | `particleSystem`, `particleSystem2D` | Fixed-step, seedable CPU simulation with camera-facing 3D quads and overlay 2D quads. |
 | Optional external runtimes | `live2d`, `spine`, `video` | Cubism SDK, Spine runtime, and video decoder are enabled separately; load failures, version mismatches, and insufficient decoding capabilities are reported as validation errors. |
@@ -237,13 +250,13 @@ These capabilities add runtime and rendering-pipeline requirements only; they ad
 The following items are planned for `0.4.0`.
 
 - [ ] Implement collision box properties.
-- [ ] Support SVG items.
+- [x] Support SVG items.
 - [ ] Implement plain text properties.
 - [ ] Implement LaTeX text properties.
 - [ ] Implement HTML text properties.
-- [ ] Implement the 2D image property `sprite`.
+- [x] Implement the 2D image property `sprite`.
 - [ ] Integrate a Cubism-based Live2D property and its optional adapter.
 - [ ] Integrate a Spine-runtime-based Spine property and its optional adapter.
-- [ ] Implement 2D video playback as a property (video only).
-- [ ] Implement 3D and 2D particle-system properties.
+- [x] Implement 2D video playback as a property (video only).
+- [x] Implement 3D and 2D particle-system properties.
 - [ ] Implement the 3D text property `text3D` on the shared font and text-layout foundation.

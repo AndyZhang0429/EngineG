@@ -1736,6 +1736,134 @@ void validateAudioProject(
     }
 }
 
+template <std::size_t ShapeSize>
+void validateParticleFields(
+    const std::string& texture,
+    int maxParticles,
+    double duration,
+    double emissionRate,
+    int burstCount,
+    const std::array<double, 2>& lifetime,
+    const std::array<double, 2>& startSpeed,
+    const std::array<double, 2>& startSize,
+    const std::array<double, 4>& startColor,
+    const std::array<double, 4>& endColor,
+    const std::string& shape,
+    bool twoDimensional,
+    const std::array<double, ShapeSize>& shapeSize,
+    const std::string& blendMode,
+    const std::string& location,
+    const std::filesystem::path& projectRoot,
+    ValidationResult& result
+){
+    if(!texture.empty()){
+        std::string normalized;
+        if(!normalizeRelativePath(texture, normalized)){
+            result.addError(
+                location,
+                "particles.texture: must be a relative path inside Assets/Images/"
+            );
+        }else if(!projectRoot.empty() &&
+                 !isRegularFile(
+                     projectRoot / "Assets" / "Images" /
+                     std::filesystem::path(texture)
+                 )){
+            result.addError(
+                location,
+                "particles.texture: image file is missing"
+            );
+        }
+    }
+    if(maxParticles < 1 || maxParticles > 16384){
+        result.addError(
+            location,
+            "particles.maxParticles: must be in [1, 16384]"
+        );
+    }
+    if(!std::isfinite(duration) || !(duration > 0.0)){
+        result.addError(
+            location,
+            "particles.duration: must be greater than zero"
+        );
+    }
+    if(!std::isfinite(emissionRate) || emissionRate < 0.0){
+        result.addError(
+            location,
+            "particles.emissionRate: must not be negative"
+        );
+    }
+    if(burstCount < 0){
+        result.addError(
+            location,
+            "particles.burstCount: must not be negative"
+        );
+    }
+    if(!allFinite(lifetime) || !(lifetime[0] > 0.0) ||
+       !(lifetime[1] > 0.0)){
+        result.addError(
+            location,
+            "particles.lifetime: both values must be greater than zero"
+        );
+    }else if(lifetime[1] < lifetime[0]){
+        result.addError(
+            location,
+            "particles.lifetime: maximum must not be less than minimum"
+        );
+    }
+    if(!allFinite(startSpeed) || startSpeed[1] < startSpeed[0]){
+        result.addError(
+            location,
+            "particles.startSpeed: must contain finite values with min <= max"
+        );
+    }
+    if(!allFinite(startSize) || !(startSize[0] > 0.0) ||
+       !(startSize[1] > 0.0) || startSize[1] < startSize[0]){
+        result.addError(
+            location,
+            "particles.startSize: both values must be positive with min <= max"
+        );
+    }
+    if(!allFinite(startColor) || !allFinite(endColor)){
+        result.addError(
+            location,
+            "particles.startColor/endColor: must contain finite numbers"
+        );
+    }
+    const bool validShape = twoDimensional
+        ? (shape == "point" || shape == "circle" || shape == "rect")
+        : (shape == "point" || shape == "sphere" || shape == "box");
+    if(!validShape){
+        result.addError(
+            location,
+            twoDimensional
+                ? "particles.shape: must be \"point\", \"circle\" or \"rect\""
+                : "particles.shape: must be \"point\", \"sphere\" or \"box\""
+        );
+    }
+    if(!allFinite(shapeSize)){
+        result.addError(
+            location,
+            "particles.shapeSize: must contain finite numbers"
+        );
+    }else{
+        for(const double value : shapeSize){
+            if(value < 0.0){
+                result.addError(
+                    location,
+                    "particles.shapeSize: values must not be negative"
+                );
+                break;
+            }
+        }
+    }
+    if(blendMode != "alpha" && blendMode != "additive"){
+        result.addError(
+            location,
+            "particles.blendMode: must be \"alpha\" or \"additive\""
+        );
+    }
+}
+
 } // namespace
 
 ValidationResult validateProject(
@@ -1905,6 +2033,21 @@ ValidationResult validateProject(
                     )
                 );
             }
+            if(object.props.sprite.has_value()){
+                result.addError(location, "sprite: only allowed on 2D objects");
+            }
+            if(object.props.svg.has_value()){
+                result.addError(location, "svg: only allowed on 2D objects");
+            }
+            if(object.props.video.has_value()){
+                result.addError(location, "video: only allowed on 2D objects");
+            }
+            if(object.props.particleSystem2D.has_value()){
+                result.addError(
+                    location,
+                    "particleSystem2D: only allowed on 2D objects"
+                );
+            }
         }else{
             if(!object.transform2D.has_value()){
                 result.addError(
@@ -1998,6 +2141,12 @@ ValidationResult validateProject(
                     )
                 );
             }
+        }
+        if(!is3D && object.props.particleSystem.has_value()){
+            result.addError(
+                location,
+                "particleSystem: only allowed on 3D objects"
+            );
         }
 
         if(is3D && object.props.mesh.has_value()){
@@ -2376,6 +2525,219 @@ ValidationResult validateProject(
             if(object.transform2D.has_value()){
                 rectZ[object.transform2D->position[2]].push_back(id);
             }
+        }
+
+        if(!is3D){
+            int primaryContentCount = 0;
+            if(object.props.rect.has_value()){
+                ++primaryContentCount;
+            }
+            if(object.props.sprite.has_value()){
+                ++primaryContentCount;
+            }
+            if(object.props.svg.has_value()){
+                ++primaryContentCount;
+            }
+            if(object.props.video.has_value()){
+                ++primaryContentCount;
+            }
+            if(primaryContentCount > 1){
+                result.addError(
+                    location,
+                    "props: only one 2D primary-content property is allowed "
+                    "(rect, sprite, svg or video)"
+                );
+            }
+        }
+
+        if(!is3D && object.props.sprite.has_value()){
+            const SpritePropData& sprite = *object.props.sprite;
+            if(sprite.source.empty()){
+                result.addError(location, "sprite.source: must not be empty");
+            }else{
+                std::string normalized;
+                if(!normalizeRelativePath(sprite.source, normalized)){
+                    result.addError(
+                        location,
+                        "sprite.source: must be a relative path inside Assets/Images/"
+                    );
+                }else if(!projectRoot.empty()){
+                    const std::string extension = lowerAscii(
+                        std::filesystem::path(sprite.source).extension().string()
+                    );
+                    if(extension != ".png" && extension != ".jpg" &&
+                       extension != ".jpeg" && extension != ".bmp" &&
+                       extension != ".tga" && extension != ".gif" &&
+                       extension != ".psd" && extension != ".hdr" &&
+                       extension != ".pic" && extension != ".pnm"){
+                        result.addError(
+                            location,
+                            "sprite.source: unsupported image format"
+                        );
+                    }else if(!isRegularFile(
+                        projectRoot / "Assets" / "Images" /
+                        std::filesystem::path(sprite.source)
+                    )){
+                        result.addError(
+                            location,
+                            "sprite.source: image file is missing"
+                        );
+                    }
+                }
+            }
+            if(!allFinite(sprite.color)){
+                result.addError(
+                    location,
+                    "sprite.color: must contain finite numbers"
+                );
+            }
+            if(!allFinite(sprite.uv)){
+                result.addError(
+                    location,
+                    "sprite.uv: must contain finite numbers"
+                );
+            }else if(!(sprite.uv[0] < sprite.uv[2]) ||
+                    !(sprite.uv[1] < sprite.uv[3])){
+                result.addError(
+                    location,
+                    "sprite.uv: requires u0 < u1 and v0 < v1"
+                );
+            }
+            if(sprite.filter != "linear" && sprite.filter != "nearest"){
+                result.addError(
+                    location,
+                    "sprite.filter: must be \"linear\" or \"nearest\""
+                );
+            }
+        }
+
+        if(!is3D && object.props.svg.has_value()){
+            const SvgPropData& svg = *object.props.svg;
+            if(svg.source.empty()){
+                result.addError(location, "svg.source: must not be empty");
+            }else{
+                std::string normalized;
+                const std::string extension = lowerAscii(
+                    std::filesystem::path(svg.source).extension().string()
+                );
+                if(!normalizeRelativePath(svg.source, normalized)){
+                    result.addError(
+                        location,
+                        "svg.source: must be a relative path inside Assets/Images/"
+                    );
+                }else if(extension != ".svg"){
+                    result.addError(
+                        location,
+                        "svg.source: file must have the .svg extension"
+                    );
+                }else if(!projectRoot.empty() &&
+                         !isRegularFile(
+                             projectRoot / "Assets" / "Images" /
+                             std::filesystem::path(svg.source)
+                         )){
+                    result.addError(
+                        location,
+                        "svg.source: SVG file is missing"
+                    );
+                }
+            }
+            if(!allFinite(svg.color)){
+                result.addError(
+                    location,
+                    "svg.color: must contain finite numbers"
+                );
+            }
+        }
+
+        if(!is3D && object.props.video.has_value()){
+            const VideoPropData& video = *object.props.video;
+            if(video.source.empty()){
+                result.addError(location, "video.source: must not be empty");
+            }else{
+                std::string normalized;
+                if(!normalizeRelativePath(video.source, normalized)){
+                    result.addError(
+                        location,
+                        "video.source: must be a relative path inside Assets/Videos/"
+                    );
+                }else if(!projectRoot.empty() &&
+                         !isRegularFile(
+                             projectRoot / "Assets" / "Videos" /
+                             std::filesystem::path(video.source)
+                         )){
+                    result.addError(
+                        location,
+                        "video.source: video file is missing"
+                    );
+                }
+            }
+            if(!std::isfinite(video.speed) || !(video.speed > 0.0)){
+                result.addError(
+                    location,
+                    "video.speed: must be greater than zero"
+                );
+            }
+            if(!(video.opacity >= 0.0 && video.opacity <= 1.0) ||
+               !std::isfinite(video.opacity)){
+                result.addError(
+                    location,
+                    "video.opacity: must be in [0, 1]"
+                );
+            }
+            if(video.fit != "stretch" && video.fit != "contain" &&
+               video.fit != "cover"){
+                result.addError(
+                    location,
+                    "video.fit: must be \"stretch\", \"contain\" or \"cover\""
+                );
+            }
+        }
+
+        if(!is3D && object.props.particleSystem2D.has_value()){
+            const ParticleSystem2DPropData& particles =
+                *object.props.particleSystem2D;
+            validateParticleFields(
+                particles.texture,
+                particles.maxParticles,
+                particles.duration,
+                particles.emissionRate,
+                particles.burstCount,
+                particles.lifetime,
+                particles.startSpeed,
+                particles.startSize,
+                particles.startColor,
+                particles.endColor,
+                particles.shape,
+                true,
+                particles.shapeSize,
+                particles.blendMode,
+                location,
+                projectRoot,
+                result
+            );
+        }
+        if(is3D && object.props.particleSystem.has_value()){
+            const ParticleSystemPropData& particles =
+                *object.props.particleSystem;
+            validateParticleFields(
+                particles.texture,
+                particles.maxParticles,
+                particles.duration,
+                particles.emissionRate,
+                particles.burstCount,
+                particles.lifetime,
+                particles.startSpeed,
+                particles.startSize,
+                particles.startColor,
+                particles.endColor,
+                particles.shape,
+                false,
+                particles.shapeSize,
+                particles.blendMode,
+                location,
+                projectRoot,
+                result
+            );
         }
 
         if(!is3D && object.props.canvas.has_value()){

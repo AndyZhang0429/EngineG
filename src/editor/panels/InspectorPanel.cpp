@@ -615,6 +615,180 @@ void EditorApp::drawInspectorPanel(){
         ImGui::PopID();
     }
 
+    const auto drawParticleFields = [&](
+        auto& particles,
+        int gravityCount,
+        int shapeSizeCount,
+        bool twoDimensional,
+        const char* removeLabel,
+        const char* removeKey
+    ){
+        char texture[1024];
+        std::snprintf(texture, sizeof(texture), "%s", particles.texture.c_str());
+        if(ImGui::InputText(
+               Strings::getString("engineg.inspector.particles.texture").c_str(),
+               texture,
+               sizeof(texture)
+           )){
+            particles.texture = texture;
+            changed = true;
+        }
+        changed |= ImGui::DragInt(
+            Strings::getString("engineg.inspector.particles.max_particles").c_str(),
+            &particles.maxParticles,
+            1.0f,
+            1,
+            16384
+        );
+        changed |= ImGui::DragScalar(
+            Strings::getString("engineg.inspector.particles.duration").c_str(),
+            ImGuiDataType_Double,
+            &particles.duration,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::Checkbox(
+            Strings::getString("engineg.inspector.particles.loop").c_str(),
+            &particles.loop
+        );
+        changed |= ImGui::Checkbox(
+            Strings::getString("engineg.inspector.particles.autoplay").c_str(),
+            &particles.autoplay
+        );
+        changed |= ImGui::DragScalar(
+            Strings::getString("engineg.inspector.particles.emission_rate").c_str(),
+            ImGuiDataType_Double,
+            &particles.emissionRate,
+            0.1f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::DragInt(
+            Strings::getString("engineg.inspector.particles.burst_count").c_str(),
+            &particles.burstCount,
+            1.0f,
+            0,
+            16384
+        );
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.inspector.particles.lifetime").c_str(),
+            ImGuiDataType_Double,
+            particles.lifetime.data(),
+            2,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.inspector.particles.start_speed").c_str(),
+            ImGuiDataType_Double,
+            particles.startSpeed.data(),
+            2,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.inspector.particles.start_size").c_str(),
+            ImGuiDataType_Double,
+            particles.startSize.data(),
+            2,
+            0.005f,
+            nullptr,
+            nullptr,
+            "%.4f"
+        );
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.inspector.particles.start_color").c_str(),
+            ImGuiDataType_Double,
+            particles.startColor.data(),
+            4,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.inspector.particles.end_color").c_str(),
+            ImGuiDataType_Double,
+            particles.endColor.data(),
+            4,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.inspector.particles.gravity").c_str(),
+            ImGuiDataType_Double,
+            particles.gravity.data(),
+            gravityCount,
+            0.05f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        int shapeIndex = 0;
+        if(twoDimensional){
+            shapeIndex = particles.shape == "circle" ? 1
+                : (particles.shape == "rect" ? 2 : 0);
+        }else{
+            shapeIndex = particles.shape == "sphere" ? 1
+                : (particles.shape == "box" ? 2 : 0);
+        }
+        const char* shapeItems =
+            twoDimensional ? "point\0circle\0rect\0" : "point\0sphere\0box\0";
+        if(ImGui::Combo(
+               Strings::getString("engineg.inspector.particles.shape").c_str(),
+               &shapeIndex,
+               shapeItems
+           )){
+            changed = true;
+            if(twoDimensional){
+                particles.shape = shapeIndex == 1 ? "circle"
+                    : (shapeIndex == 2 ? "rect" : "point");
+            }else{
+                particles.shape = shapeIndex == 1 ? "sphere"
+                    : (shapeIndex == 2 ? "box" : "point");
+            }
+        }
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.inspector.particles.shape_size").c_str(),
+            ImGuiDataType_Double,
+            particles.shapeSize.data(),
+            shapeSizeCount,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::Checkbox(
+            Strings::getString("engineg.inspector.particles.simulate_world").c_str(),
+            &particles.simulateInWorldSpace
+        );
+        int blendIndex = particles.blendMode == "additive" ? 1 : 0;
+        if(ImGui::Combo(
+               Strings::getString("engineg.inspector.particles.blend_mode").c_str(),
+               &blendIndex,
+               "alpha\0additive\0"
+           )){
+            changed = true;
+            particles.blendMode = blendIndex == 1 ? "additive" : "alpha";
+        }
+        changed |= ImGui::DragInt(
+            Strings::getString("engineg.inspector.particles.seed").c_str(),
+            &particles.seed
+        );
+        if(ImGui::Button(removeLabel)){
+            removeProperty = removeKey;
+        }
+    };
+
     if(object->props.rect.has_value()){
         ImGui::PushID("rect");
         if(ImGui::CollapsingHeader(
@@ -640,6 +814,216 @@ void EditorApp::drawInspectorPanel(){
                )){
                 removeProperty = "rect";
             }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.sprite.has_value()){
+        ImGui::PushID("sprite");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.sprite").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            SpritePropData& sprite = *object->props.sprite;
+            char source[1024];
+            std::snprintf(source, sizeof(source), "%s", sprite.source.c_str());
+            if(ImGui::InputText(
+                   Strings::getString("engineg.inspector.sprite.source").c_str(),
+                   source,
+                   sizeof(source)
+               )){
+                sprite.source = source;
+                changed = true;
+            }
+            changed |= ImGui::DragScalarN(
+                Strings::getString("engineg.common.color").c_str(),
+                ImGuiDataType_Double,
+                sprite.color.data(),
+                4,
+                0.01f,
+                nullptr,
+                nullptr,
+                "%.3f"
+            );
+            changed |= ImGui::DragScalarN(
+                Strings::getString("engineg.inspector.sprite.uv").c_str(),
+                ImGuiDataType_Double,
+                sprite.uv.data(),
+                4,
+                0.005f,
+                nullptr,
+                nullptr,
+                "%.3f"
+            );
+            int filterIndex = sprite.filter == "nearest" ? 1 : 0;
+            if(ImGui::Combo(
+                   Strings::getString("engineg.inspector.sprite.filter").c_str(),
+                   &filterIndex,
+                   "linear\0nearest\0"
+               )){
+                sprite.filter = filterIndex == 1 ? "nearest" : "linear";
+                changed = true;
+            }
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.sprite.flip_x").c_str(),
+                &sprite.flipX
+            );
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.sprite.flip_y").c_str(),
+                &sprite.flipY
+            );
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.sprite.remove").c_str()
+               )){
+                removeProperty = "sprite";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.svg.has_value()){
+        ImGui::PushID("svg");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.svg").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            SvgPropData& svg = *object->props.svg;
+            char source[1024];
+            std::snprintf(source, sizeof(source), "%s", svg.source.c_str());
+            if(ImGui::InputText(
+                   Strings::getString("engineg.inspector.svg.source").c_str(),
+                   source,
+                   sizeof(source)
+               )){
+                svg.source = source;
+                changed = true;
+            }
+            changed |= ImGui::DragScalarN(
+                Strings::getString("engineg.common.color").c_str(),
+                ImGuiDataType_Double,
+                svg.color.data(),
+                4,
+                0.01f,
+                nullptr,
+                nullptr,
+                "%.3f"
+            );
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.svg.remove").c_str()
+               )){
+                removeProperty = "svg";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.video.has_value()){
+        ImGui::PushID("video");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.video").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            VideoPropData& video = *object->props.video;
+            char source[1024];
+            std::snprintf(source, sizeof(source), "%s", video.source.c_str());
+            if(ImGui::InputText(
+                   Strings::getString("engineg.inspector.video.source").c_str(),
+                   source,
+                   sizeof(source)
+               )){
+                video.source = source;
+                changed = true;
+            }
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.video.loop").c_str(),
+                &video.loop
+            );
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.video.autoplay").c_str(),
+                &video.autoplay
+            );
+            changed |= ImGui::DragScalar(
+                Strings::getString("engineg.inspector.video.speed").c_str(),
+                ImGuiDataType_Double,
+                &video.speed,
+                0.01f,
+                nullptr,
+                nullptr,
+                "%.3f"
+            );
+            changed |= ImGui::DragScalar(
+                Strings::getString("engineg.inspector.video.opacity").c_str(),
+                ImGuiDataType_Double,
+                &video.opacity,
+                0.01f,
+                nullptr,
+                nullptr,
+                "%.3f"
+            );
+            int fitIndex = video.fit == "stretch" ? 0 : (video.fit == "cover" ? 2 : 1);
+            if(ImGui::Combo(
+                   Strings::getString("engineg.inspector.video.fit").c_str(),
+                   &fitIndex,
+                   "stretch\0contain\0cover\0"
+               )){
+                video.fit = fitIndex == 0 ? "stretch" : (fitIndex == 2 ? "cover" : "contain");
+                changed = true;
+            }
+            ImGui::TextDisabled(
+                "%s",
+                Strings::getString("engineg.inspector.video.no_audio").c_str()
+            );
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.video.remove").c_str()
+               )){
+                removeProperty = "video";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.particleSystem.has_value()){
+        ImGui::PushID("particleSystem");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.particle_system").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            drawParticleFields(
+                *object->props.particleSystem,
+                3,
+                3,
+                false,
+                Strings::getString("engineg.inspector.particles.remove").c_str(),
+                "particleSystem"
+            );
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.particleSystem2D.has_value()){
+        ImGui::PushID("particleSystem2D");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.particle_system_2d").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            drawParticleFields(
+                *object->props.particleSystem2D,
+                2,
+                2,
+                true,
+                Strings::getString("engineg.inspector.particles.remove").c_str(),
+                "particleSystem2D"
+            );
             ImGui::Unindent();
         }
         ImGui::PopID();
@@ -941,6 +1325,16 @@ void EditorApp::drawInspectorPanel(){
             object->props.animator.reset();
         }else if(removeProperty == "rect"){
             object->props.rect.reset();
+        }else if(removeProperty == "sprite"){
+            object->props.sprite.reset();
+        }else if(removeProperty == "svg"){
+            object->props.svg.reset();
+        }else if(removeProperty == "video"){
+            object->props.video.reset();
+        }else if(removeProperty == "particleSystem"){
+            object->props.particleSystem.reset();
+        }else if(removeProperty == "particleSystem2D"){
+            object->props.particleSystem2D.reset();
         }else if(removeProperty == "canvas"){
             object->props.canvas.reset();
         }else if(removeProperty == "audioEmitter"){
@@ -1034,6 +1428,14 @@ void EditorApp::drawInspectorPanel(){
                     }
                 );
             }
+            if(!object->props.particleSystem.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.particle_system").c_str(),
+                    [&](){
+                    object->props.particleSystem = ParticleSystemPropData{};
+                    }
+                );
+            }
             if(!object->props.audioEmitter.has_value()){
                 addEntry(
                     Strings::getString("engineg.property.audio_emitter").c_str(),
@@ -1059,11 +1461,55 @@ void EditorApp::drawInspectorPanel(){
                 );
             }
         }else{
-            if(!object->props.rect.has_value()){
+            if(!object->props.rect.has_value() &&
+               !object->props.sprite.has_value() &&
+               !object->props.svg.has_value() &&
+               !object->props.video.has_value()){
                 addEntry(
                     Strings::getString("engineg.property.rect").c_str(),
                     [&](){
                     object->props.rect = Rect2DPropData{};
+                    }
+                );
+            }
+            if(!object->props.sprite.has_value() &&
+               !object->props.rect.has_value() &&
+               !object->props.svg.has_value() &&
+               !object->props.video.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.sprite").c_str(),
+                    [&](){
+                    object->props.sprite = SpritePropData{};
+                    }
+                );
+            }
+            if(!object->props.svg.has_value() &&
+               !object->props.rect.has_value() &&
+               !object->props.sprite.has_value() &&
+               !object->props.video.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.svg").c_str(),
+                    [&](){
+                    object->props.svg = SvgPropData{};
+                    }
+                );
+            }
+            if(!object->props.video.has_value() &&
+               !object->props.rect.has_value() &&
+               !object->props.sprite.has_value() &&
+               !object->props.svg.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.video").c_str(),
+                    [&](){
+                    object->props.video = VideoPropData{};
+                    }
+                );
+            }
+            if(!object->props.particleSystem2D.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.particle_system_2d").c_str(),
+                    [&](){
+                    object->props.particleSystem2D = ParticleSystem2DPropData{};
                     }
                 );
             }

@@ -663,6 +663,131 @@ bool parseRectProp(const ordered_json& object, Rect2DPropData& rect,
     return readNumberArray(object, "color", prefix, true, rect.color, ctx);
 }
 
+bool parseSpriteProp(const ordered_json& object, SpritePropData& sprite,
+                     const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(
+        object,
+        {"source", "color", "uv", "filter", "flipX", "flipY"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "source", prefix, true, sprite.source, ctx) && ok;
+    ok = readNumberArray(object, "color", prefix, false, sprite.color, ctx) && ok;
+    ok = readNumberArray(object, "uv", prefix, false, sprite.uv, ctx) && ok;
+    ok = readString(object, "filter", prefix, false, sprite.filter, ctx) && ok;
+    ok = readBool(object, "flipX", prefix, false, sprite.flipX, ctx) && ok;
+    ok = readBool(object, "flipY", prefix, false, sprite.flipY, ctx) && ok;
+    return ok;
+}
+
+bool parseSvgProp(const ordered_json& object, SvgPropData& svg,
+                  const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(object, {"source", "color"}, prefix, ctx);
+    bool ok = true;
+    ok = readString(object, "source", prefix, true, svg.source, ctx) && ok;
+    ok = readNumberArray(object, "color", prefix, false, svg.color, ctx) && ok;
+    return ok;
+}
+
+bool parseVideoProp(const ordered_json& object, VideoPropData& video,
+                    const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(
+        object,
+        {"source", "loop", "autoplay", "speed", "opacity", "fit"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "source", prefix, true, video.source, ctx) && ok;
+    ok = readBool(object, "loop", prefix, false, video.loop, ctx) && ok;
+    ok = readBool(object, "autoplay", prefix, false, video.autoplay, ctx) && ok;
+    ok = readNumber(object, "speed", prefix, false, video.speed, ctx) && ok;
+    ok = readNumber(object, "opacity", prefix, false, video.opacity, ctx) && ok;
+    ok = readString(object, "fit", prefix, false, video.fit, ctx) && ok;
+    return ok;
+}
+
+bool parseParticleSystemProp(
+    const ordered_json& object,
+    ParticleSystemPropData& particles,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"texture", "maxParticles", "duration", "loop", "autoplay",
+         "emissionRate", "burstCount", "lifetime", "startSpeed", "startSize",
+         "startColor", "endColor", "gravity", "shape", "shapeSize",
+         "simulateInWorldSpace", "blendMode", "seed"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "texture", prefix, false, particles.texture, ctx) && ok;
+    ok = readInt(object, "maxParticles", prefix, false, particles.maxParticles, ctx) && ok;
+    ok = readNumber(object, "duration", prefix, false, particles.duration, ctx) && ok;
+    ok = readBool(object, "loop", prefix, false, particles.loop, ctx) && ok;
+    ok = readBool(object, "autoplay", prefix, false, particles.autoplay, ctx) && ok;
+    ok = readNumber(object, "emissionRate", prefix, false, particles.emissionRate, ctx) && ok;
+    ok = readInt(object, "burstCount", prefix, false, particles.burstCount, ctx) && ok;
+    ok = readNumberArray(object, "lifetime", prefix, false, particles.lifetime, ctx) && ok;
+    ok = readNumberArray(object, "startSpeed", prefix, false, particles.startSpeed, ctx) && ok;
+    ok = readNumberArray(object, "startSize", prefix, false, particles.startSize, ctx) && ok;
+    ok = readNumberArray(object, "startColor", prefix, false, particles.startColor, ctx) && ok;
+    ok = readNumberArray(object, "endColor", prefix, false, particles.endColor, ctx) && ok;
+    ok = readNumberArray(object, "gravity", prefix, false, particles.gravity, ctx) && ok;
+    ok = readString(object, "shape", prefix, false, particles.shape, ctx) && ok;
+    ok = readNumberArray(object, "shapeSize", prefix, false, particles.shapeSize, ctx) && ok;
+    ok = readBool(
+        object, "simulateInWorldSpace", prefix, false,
+        particles.simulateInWorldSpace, ctx
+    ) && ok;
+    ok = readString(object, "blendMode", prefix, false, particles.blendMode, ctx) && ok;
+    ok = readInt(object, "seed", prefix, false, particles.seed, ctx) && ok;
+    return ok;
+}
+
+bool parseParticleSystem2DProp(
+    const ordered_json& object,
+    ParticleSystem2DPropData& particles,
+    const std::string& prefix,
+    ParseContext& ctx
+){
+    rejectUnknownFields(
+        object,
+        {"texture", "maxParticles", "duration", "loop", "autoplay",
+         "emissionRate", "burstCount", "lifetime", "startSpeed", "startSize",
+         "startColor", "endColor", "gravity", "shape", "shapeSize",
+         "simulateInWorldSpace", "blendMode", "seed"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "texture", prefix, false, particles.texture, ctx) && ok;
+    ok = readInt(object, "maxParticles", prefix, false, particles.maxParticles, ctx) && ok;
+    ok = readNumber(object, "duration", prefix, false, particles.duration, ctx) && ok;
+    ok = readBool(object, "loop", prefix, false, particles.loop, ctx) && ok;
+    ok = readBool(object, "autoplay", prefix, false, particles.autoplay, ctx) && ok;
+    ok = readNumber(object, "emissionRate", prefix, false, particles.emissionRate, ctx) && ok;
+    ok = readInt(object, "burstCount", prefix, false, particles.burstCount, ctx) && ok;
+    ok = readNumberArray(object, "lifetime", prefix, false, particles.lifetime, ctx) && ok;
+    ok = readNumberArray(object, "startSpeed", prefix, false, particles.startSpeed, ctx) && ok;
+    ok = readNumberArray(object, "startSize", prefix, false, particles.startSize, ctx) && ok;
+    ok = readNumberArray(object, "startColor", prefix, false, particles.startColor, ctx) && ok;
+    ok = readNumberArray(object, "endColor", prefix, false, particles.endColor, ctx) && ok;
+    ok = readNumberArray(object, "gravity", prefix, false, particles.gravity, ctx) && ok;
+    ok = readString(object, "shape", prefix, false, particles.shape, ctx) && ok;
+    ok = readNumberArray(object, "shapeSize", prefix, false, particles.shapeSize, ctx) && ok;
+    ok = readBool(
+        object, "simulateInWorldSpace", prefix, false,
+        particles.simulateInWorldSpace, ctx
+    ) && ok;
+    ok = readString(object, "blendMode", prefix, false, particles.blendMode, ctx) && ok;
+    ok = readInt(object, "seed", prefix, false, particles.seed, ctx) && ok;
+    return ok;
+}
+
 bool parseCanvasProp(const ordered_json& object, CanvasPropData& canvas,
                      const std::string& prefix, ParseContext& ctx){
     rejectUnknownFields(object, {"pipe"}, prefix, ctx);
@@ -839,6 +964,46 @@ bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx)
             if(requireObject()){
                 ok = parseRectProp(value, parsed, prefix, ctx) && ok;
                 props.rect = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "sprite"){
+            SpritePropData parsed;
+            if(requireObject()){
+                ok = parseSpriteProp(value, parsed, prefix, ctx) && ok;
+                props.sprite = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "svg"){
+            SvgPropData parsed;
+            if(requireObject()){
+                ok = parseSvgProp(value, parsed, prefix, ctx) && ok;
+                props.svg = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "video"){
+            VideoPropData parsed;
+            if(requireObject()){
+                ok = parseVideoProp(value, parsed, prefix, ctx) && ok;
+                props.video = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "particleSystem"){
+            ParticleSystemPropData parsed;
+            if(requireObject()){
+                ok = parseParticleSystemProp(value, parsed, prefix, ctx) && ok;
+                props.particleSystem = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "particleSystem2D"){
+            ParticleSystem2DPropData parsed;
+            if(requireObject()){
+                ok = parseParticleSystem2DProp(value, parsed, prefix, ctx) && ok;
+                props.particleSystem2D = parsed;
             }else{
                 ok = false;
             }
@@ -1180,6 +1345,10 @@ bool parseAudioLink(
         object, "targetPort", prefix, false, link.targetPort, ctx
     ) && ok;
     return ok;
+}
+
+ordered_json numberArray(const std::array<double, 2>& values){
+    return ordered_json::array({values[0], values[1]});
 }
 
 ordered_json numberArray(const std::array<double, 3>& values){
@@ -1545,6 +1714,81 @@ std::string serializeObject(const ObjectData& object){
         ordered_json value;
         value["color"] = numberArray(object.props.rect->color);
         props["rect"] = std::move(value);
+    }
+    if(object.props.sprite.has_value()){
+        const SpritePropData& sprite = *object.props.sprite;
+        ordered_json value;
+        value["source"] = sprite.source;
+        value["color"] = numberArray(sprite.color);
+        value["uv"] = numberArray(sprite.uv);
+        value["filter"] = sprite.filter;
+        value["flipX"] = sprite.flipX;
+        value["flipY"] = sprite.flipY;
+        props["sprite"] = std::move(value);
+    }
+    if(object.props.svg.has_value()){
+        const SvgPropData& svg = *object.props.svg;
+        ordered_json value;
+        value["source"] = svg.source;
+        value["color"] = numberArray(svg.color);
+        props["svg"] = std::move(value);
+    }
+    if(object.props.video.has_value()){
+        const VideoPropData& video = *object.props.video;
+        ordered_json value;
+        value["source"] = video.source;
+        value["loop"] = video.loop;
+        value["autoplay"] = video.autoplay;
+        value["speed"] = video.speed;
+        value["opacity"] = video.opacity;
+        value["fit"] = video.fit;
+        props["video"] = std::move(value);
+    }
+    if(object.props.particleSystem.has_value()){
+        const ParticleSystemPropData& particles = *object.props.particleSystem;
+        ordered_json value;
+        value["texture"] = particles.texture;
+        value["maxParticles"] = particles.maxParticles;
+        value["duration"] = particles.duration;
+        value["loop"] = particles.loop;
+        value["autoplay"] = particles.autoplay;
+        value["emissionRate"] = particles.emissionRate;
+        value["burstCount"] = particles.burstCount;
+        value["lifetime"] = numberArray(particles.lifetime);
+        value["startSpeed"] = numberArray(particles.startSpeed);
+        value["startSize"] = numberArray(particles.startSize);
+        value["startColor"] = numberArray(particles.startColor);
+        value["endColor"] = numberArray(particles.endColor);
+        value["gravity"] = numberArray(particles.gravity);
+        value["shape"] = particles.shape;
+        value["shapeSize"] = numberArray(particles.shapeSize);
+        value["simulateInWorldSpace"] = particles.simulateInWorldSpace;
+        value["blendMode"] = particles.blendMode;
+        value["seed"] = particles.seed;
+        props["particleSystem"] = std::move(value);
+    }
+    if(object.props.particleSystem2D.has_value()){
+        const ParticleSystem2DPropData& particles = *object.props.particleSystem2D;
+        ordered_json value;
+        value["texture"] = particles.texture;
+        value["maxParticles"] = particles.maxParticles;
+        value["duration"] = particles.duration;
+        value["loop"] = particles.loop;
+        value["autoplay"] = particles.autoplay;
+        value["emissionRate"] = particles.emissionRate;
+        value["burstCount"] = particles.burstCount;
+        value["lifetime"] = numberArray(particles.lifetime);
+        value["startSpeed"] = numberArray(particles.startSpeed);
+        value["startSize"] = numberArray(particles.startSize);
+        value["startColor"] = numberArray(particles.startColor);
+        value["endColor"] = numberArray(particles.endColor);
+        value["gravity"] = numberArray(particles.gravity);
+        value["shape"] = particles.shape;
+        value["shapeSize"] = numberArray(particles.shapeSize);
+        value["simulateInWorldSpace"] = particles.simulateInWorldSpace;
+        value["blendMode"] = particles.blendMode;
+        value["seed"] = particles.seed;
+        props["particleSystem2D"] = std::move(value);
     }
     if(object.props.canvas.has_value()){
         ordered_json value;

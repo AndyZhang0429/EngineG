@@ -14,15 +14,22 @@
 #include "objects/properties/AudioSource2DProp.hpp"
 #include "objects/properties/Camera.hpp"
 #include "objects/properties/GraphicPipeInput.hpp"
+#include "objects/properties/ParticleSystemProp.hpp"
+#include "objects/properties/ParticleSystem2DProp.hpp"
 #include "objects/properties/Rect2D.hpp"
 #include "objects/properties/Light.hpp"
 #include "objects/properties/Mesh.hpp"
 #include "objects/properties/RecorderProp.hpp"
 #include "objects/properties/Shader.hpp"
+#include "objects/properties/SpriteProp.hpp"
+#include "objects/properties/SvgProp.hpp"
+#include "objects/properties/SvgRasterizer.hpp"
+#include "objects/properties/VideoProp.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -276,7 +283,27 @@ struct RtPushConstants {
 struct UiPushConstants {
     glm::vec4 rect;
     glm::vec4 color;
+    glm::vec4 uv;
 };
+
+struct Particle3DVertex {
+    glm::vec4 color;
+    glm::vec3 center;
+    glm::vec2 corner;
+    glm::vec2 uv;
+    float size;
+};
+
+struct Particle3DPushConstants {
+    glm::vec4 cameraRight;
+    glm::vec4 cameraUp;
+};
+
+static_assert(sizeof(Particle3DVertex) == 48, "Particle vertex layout must match the shader");
+static_assert(offsetof(Particle3DVertex, center) == 16, "Particle center offset");
+static_assert(offsetof(Particle3DVertex, corner) == 28, "Particle corner offset");
+static_assert(offsetof(Particle3DVertex, uv) == 36, "Particle UV offset");
+static_assert(offsetof(Particle3DVertex, size) == 44, "Particle size offset");
 
 static_assert(sizeof(CameraUniform) == 96, "Camera uniform layout must match the shader");
 static_assert(sizeof(PushConstants) <= 128, "Push constant block exceeds the guaranteed size");
@@ -1319,7 +1346,30 @@ class Engine::Impl {
         struct UiRect {
             glm::vec4 rect = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
             glm::vec4 color = glm::vec4(1.0f);
+            // Texture coordinates at the top-left and bottom-right corners.
+            glm::vec4 uv = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+            VkDescriptorSet textureSet = VK_NULL_HANDLE;
+            bool additive = false;
             double z = 0.0;
+        };
+
+        struct VideoTextureState {
+            GpuTexture texture;
+            VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+        };
+
+        struct Particle3DBatch {
+            uint32_t firstVertex = 0;
+            uint32_t vertexCount = 0;
+            VkDescriptorSet textureSet = VK_NULL_HANDLE;
+            bool additive = false;
+        };
+
+        struct ParticleVertexBuffer {
+            VkBuffer buffer = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            void* mapped = nullptr;
+            VkDeviceSize capacity = 0;
         };
 
         struct LightView {
@@ -1396,6 +1446,22 @@ class Engine::Impl {
             const std::string& key,
             TextureRole role
         );
+        GpuTexture createSampledTextureFromRgba(
+            const uint8_t* pixels,
+            int width,
+            int height
+        );
+        void destroyGpuTexture(GpuTexture& texture);
+        VkDescriptorSet createUiTextureDescriptor(
+            VkImageView view,
+            bool nearest
+        );
+        VkDescriptorSet uiTextureDescriptorForAlbedo(
+            uint32_t textureIndex,
+            bool nearest
+        );
+        uint32_t loadUiImageTexture(const std::string& source);
+        VkDescriptorSet updateVideoTexture(VideoProp* video);
         void transitionImageLayout(
             VkImage image,
             VkFormat format,
@@ -1507,6 +1573,9 @@ class Engine::Impl {
             bool drawUi = true
         );
         void createUiPipeline();
+        void createParticle3DPipeline();
+        void buildParticle3DBatches();
+        void destroyParticle3DBuffers();
         void drawUiRects(VkCommandBuffer commandBuffer, const std::vector<UiRect>& uiRects);
         void createDepthResources();
         void createFramebuffers();
@@ -1570,6 +1639,12 @@ class Engine::Impl {
         );
         void collectUiRects(
             BasicObject2D* object,
+            std::vector<UiRect>& uiRects
+        );
+        void collectParticle3DQuads(
+            BasicObject* object,
+            const glm::mat4& parentMatrix,
+            const std::vector<CameraView>& cameras,
             std::vector<UiRect>& uiRects
         );
         const GpuMesh& ensureMesh(BasicObject* object);
@@ -1700,9 +1775,11 @@ class Engine::Impl {
         std::vector<GpuTexture> normalTextures_;
         std::vector<GpuTexture> ormTextures_;
         std::unordered_map<std::string, uint32_t> albedoTextureIndices_;
+        std::unordered_map<std::string, uint32_t> svgTextureIndices_;
         std::unordered_map<std::string, uint32_t> normalTextureIndices_;
         std::unordered_map<std::string, uint32_t> ormTextureIndices_;
         VkSampler textureSampler_ = VK_NULL_HANDLE;
+        VkSampler nearestTextureSampler_ = VK_NULL_HANDLE;
 
         VkRenderPass oitRenderPass_ = VK_NULL_HANDLE;
         VkRenderPass oitCompositeRenderPass_ = VK_NULL_HANDLE;
@@ -1759,7 +1836,19 @@ class Engine::Impl {
         VkPipelineLayout rtCompositePipelineLayout_ = VK_NULL_HANDLE;
         VkPipeline rtCompositePipeline_ = VK_NULL_HANDLE;
         VkPipeline uiPipeline_ = VK_NULL_HANDLE;
+        VkPipeline uiAdditivePipeline_ = VK_NULL_HANDLE;
         VkPipelineLayout uiPipelineLayout_ = VK_NULL_HANDLE;
+        VkPipeline particle3DPipeline_ = VK_NULL_HANDLE;
+        VkPipeline particle3DAdditivePipeline_ = VK_NULL_HANDLE;
+        VkPipelineLayout particle3DPipelineLayout_ = VK_NULL_HANDLE;
+        VkDescriptorSetLayout uiTextureSetLayout_ = VK_NULL_HANDLE;
+        VkDescriptorPool uiTexturePool_ = VK_NULL_HANDLE;
+        VkDescriptorSet uiWhiteTextureSet_ = VK_NULL_HANDLE;
+        std::unordered_map<std::uint64_t, VkDescriptorSet> uiTextureSets_;
+        std::unordered_map<std::uint64_t, VkImageView> uiTextureViews_;
+        std::unordered_map<VideoProp*, VideoTextureState> videoTextures_;
+        std::vector<Particle3DBatch> particle3DBatches_;
+        ParticleVertexBuffer particleVertexBuffers_[kFramesInFlight]{};
         int rtTriangleCount_ = 0;
         int rtMaterialCount_ = 0;
         uint32_t rtFrameIndex_ = 0;
@@ -1919,6 +2008,17 @@ void updateObjectsRecursive(BasicObject* object, double deltaSeconds, AnimationR
 
     object->onUpdate(deltaSeconds);
     animationRuntime.stepObject(object, deltaSeconds);
+    if(ParticleSystemProp* particles = dynamic_cast<ParticleSystemProp*>(object)){
+        Vec3 position{0.0, 0.0, 0.0};
+        Vec4 rotation{0.0, 0.0, 0.0, 1.0};
+        Vec3 scale{1.0, 1.0, 1.0};
+        if(TransformProp* transform = dynamic_cast<TransformProp*>(object)){
+            position = transform->transform.translate;
+            rotation = transform->transform.rotate;
+            scale = transform->transform.scale;
+        }
+        particles->step(deltaSeconds, position, rotation, scale);
+    }
 
     for(BasicObject* child : object->const_children){
         updateObjectsRecursive(child, deltaSeconds, animationRuntime);
@@ -2029,19 +2129,33 @@ void destroy2DRecursive(BasicObject2D* object){
     }
 }
 
-void update2DRecursive(BasicObject2D* object, double deltaSeconds){
+void update2DRecursive(
+    BasicObject2D* object,
+    double deltaSeconds,
+    const std::string& videoDirectory
+){
     if(object == nullptr){
         return;
     }
 
     object->onUpdate(deltaSeconds);
+    if(VideoProp* video = dynamic_cast<VideoProp*>(object)){
+        video->update(deltaSeconds, videoDirectory);
+    }
+    if(ParticleSystem2DProp* particles = dynamic_cast<ParticleSystem2DProp*>(object)){
+        Vec3 position{0.0, 0.0, 0.0};
+        if(Transform2DProp* transform = dynamic_cast<Transform2DProp*>(object)){
+            position = transform->transform2D.position;
+        }
+        particles->step(deltaSeconds, position);
+    }
 
     for(BasicObject2D* child : object->const_children){
-        update2DRecursive(child, deltaSeconds);
+        update2DRecursive(child, deltaSeconds, videoDirectory);
     }
 
     for(BasicObject2D* child : object->dynamic_children){
-        update2DRecursive(child, deltaSeconds);
+        update2DRecursive(child, deltaSeconds, videoDirectory);
     }
 
     object->onReversedUpdate(deltaSeconds);
@@ -2451,7 +2565,11 @@ void Engine::Impl::update(double deltaSeconds){
     }
 
     updateObjectsRecursive(rootObject_, deltaSeconds, animationRuntime_);
-    update2DRecursive(root2D_, deltaSeconds);
+    update2DRecursive(
+        root2D_,
+        deltaSeconds,
+        (projectAssetRootPath() / "Assets" / "Videos").u8string()
+    );
     collectAudioSnapshot(deltaSeconds);
 }
 
@@ -4030,6 +4148,15 @@ void Engine::Impl::createTextureSampler(){
 
     checkVk(vkCreateSampler(device_, &samplerInfo, nullptr, &textureSampler_), "vkCreateSampler");
 
+    VkSamplerCreateInfo nearestInfo = samplerInfo;
+    nearestInfo.magFilter = VK_FILTER_NEAREST;
+    nearestInfo.minFilter = VK_FILTER_NEAREST;
+    nearestInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    checkVk(
+        vkCreateSampler(device_, &nearestInfo, nullptr, &nearestTextureSampler_),
+        "vkCreateSampler(nearest)"
+    );
+
     stbi_set_flip_vertically_on_load(1);
 }
 
@@ -4480,6 +4607,465 @@ uint32_t Engine::Impl::uploadTexturePixels(
     return textureIndex;
 }
 
+VkDescriptorSet Engine::Impl::createUiTextureDescriptor(
+    VkImageView view,
+    bool nearest
+){
+    if(view == VK_NULL_HANDLE || uiTexturePool_ == VK_NULL_HANDLE ||
+       uiTextureSetLayout_ == VK_NULL_HANDLE){
+        return VK_NULL_HANDLE;
+    }
+    VkDescriptorSetAllocateInfo allocateInfo{};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocateInfo.descriptorPool = uiTexturePool_;
+    allocateInfo.descriptorSetCount = 1;
+    allocateInfo.pSetLayouts = &uiTextureSetLayout_;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if(vkAllocateDescriptorSets(device_, &allocateInfo, &set) != VK_SUCCESS){
+        return VK_NULL_HANDLE;
+    }
+    VkDescriptorImageInfo imageInfo{};
+    imageInfo.sampler = nearest ? nearestTextureSampler_ : textureSampler_;
+    imageInfo.imageView = view;
+    imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &imageInfo;
+    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+    return set;
+}
+
+VkDescriptorSet Engine::Impl::uiTextureDescriptorForAlbedo(
+    uint32_t textureIndex,
+    bool nearest
+){
+    if(textureIndex >= albedoTextures_.size()){
+        return uiWhiteTextureSet_;
+    }
+    const std::uint64_t key =
+        (static_cast<std::uint64_t>(textureIndex) << 1) |
+        (nearest ? 1ULL : 0ULL);
+    const auto found = uiTextureSets_.find(key);
+    if(found != uiTextureSets_.end()){
+        const VkImageView currentView = albedoTextures_[textureIndex].view;
+        const auto viewIt = uiTextureViews_.find(key);
+        if(viewIt != uiTextureViews_.end() && viewIt->second == currentView){
+            return found->second;
+        }
+        VkDescriptorImageInfo imageInfo{};
+        imageInfo.sampler = nearest ? nearestTextureSampler_ : textureSampler_;
+        imageInfo.imageView = currentView;
+        imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = found->second;
+        write.dstBinding = 0;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &imageInfo;
+        vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+        uiTextureViews_[key] = currentView;
+        return found->second;
+    }
+    const VkDescriptorSet set = createUiTextureDescriptor(
+        albedoTextures_[textureIndex].view,
+        nearest
+    );
+    if(set != VK_NULL_HANDLE){
+        uiTextureSets_.emplace(key, set);
+        uiTextureViews_[key] = albedoTextures_[textureIndex].view;
+    }
+    return set != VK_NULL_HANDLE ? set : uiWhiteTextureSet_;
+}
+
+uint32_t Engine::Impl::loadUiImageTexture(const std::string& source){
+    if(source.empty()){
+        return 0;
+    }
+    const std::filesystem::path path =
+        projectAssetRootPath() / "Assets" / "Images" / std::filesystem::u8path(source);
+    std::error_code error;
+    if(!std::filesystem::is_regular_file(path, error)){
+        return 0;
+    }
+    std::string extension = std::filesystem::u8path(source).extension().u8string();
+    std::transform(
+        extension.begin(),
+        extension.end(),
+        extension.begin(),
+        [](unsigned char value){ return static_cast<char>(std::tolower(value)); }
+    );
+    if(extension == ".svg"){
+        const auto existing = svgTextureIndices_.find(source);
+        if(existing != svgTextureIndices_.end()){
+            return existing->second;
+        }
+        std::vector<std::uint8_t> rgba;
+        int width = 0;
+        int height = 0;
+        std::string rasterError;
+        if(!rasterizeSvgFile(
+               path.u8string(),
+               rgba,
+               width,
+               height,
+               1024,
+               &rasterError
+           )){
+            std::fprintf(
+                stderr,
+                "[engine] failed to rasterize SVG %s: %s\n",
+                source.c_str(),
+                rasterError.c_str()
+            );
+            return 0;
+        }
+        // SVG rasterization is top-down; sampled images are stored bottom-up.
+        std::vector<std::uint8_t> bottomUp(rgba.size());
+        const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
+        for(int y = 0; y < height; ++y){
+            std::memcpy(
+                bottomUp.data() + static_cast<std::size_t>(y) * rowBytes,
+                rgba.data() + static_cast<std::size_t>(height - 1 - y) * rowBytes,
+                rowBytes
+            );
+        }
+        const uint32_t index = uploadTexturePixels(
+            bottomUp.data(),
+            width,
+            height,
+            path.u8string(),
+            TextureRole::Albedo
+        );
+        if(index != 0){
+            svgTextureIndices_[source] = index;
+        }
+        return index;
+    }
+    return loadTexture(path.u8string(), TextureRole::Albedo);
+}
+
+Engine::Impl::GpuTexture Engine::Impl::createSampledTextureFromRgba(
+    const uint8_t* pixels,
+    int width,
+    int height
+){
+    GpuTexture texture{};
+    if(pixels == nullptr || width <= 0 || height <= 0){
+        return texture;
+    }
+    const VkDeviceSize imageSize =
+        static_cast<VkDeviceSize>(width) * static_cast<VkDeviceSize>(height) * 4;
+    VkBuffer stagingBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+    createBuffer(
+        imageSize,
+        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        stagingBuffer,
+        stagingMemory
+    );
+    void* mapped = nullptr;
+    checkVk(vkMapMemory(device_, stagingMemory, 0, imageSize, 0, &mapped), "vkMapMemory");
+    std::memcpy(mapped, pixels, static_cast<std::size_t>(imageSize));
+    vkUnmapMemory(device_, stagingMemory);
+
+    const VkFormat format = VK_FORMAT_R8G8B8A8_SRGB;
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = format;
+    imageInfo.extent.width = static_cast<uint32_t>(width);
+    imageInfo.extent.height = static_cast<uint32_t>(height);
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    checkVk(vkCreateImage(device_, &imageInfo, nullptr, &texture.image), "vkCreateImage(video)");
+
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(device_, texture.image, &requirements);
+    VkMemoryAllocateInfo allocateInfo{};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocateInfo.allocationSize = requirements.size;
+    allocateInfo.memoryTypeIndex = findMemoryType(
+        requirements.memoryTypeBits,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+    );
+    checkVk(vkAllocateMemory(device_, &allocateInfo, nullptr, &texture.memory), "vkAllocateMemory(video)");
+    checkVk(vkBindImageMemory(device_, texture.image, texture.memory, 0), "vkBindImageMemory(video)");
+
+    transitionImageLayout(
+        texture.image,
+        format,
+        VK_IMAGE_LAYOUT_UNDEFINED,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+    );
+    VkBufferImageCopy region{};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = {
+        static_cast<uint32_t>(width),
+        static_cast<uint32_t>(height),
+        1
+    };
+    copyBufferToImage(stagingBuffer, texture.image, {region});
+    transitionImageLayout(
+        texture.image,
+        format,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    );
+    vkDestroyBuffer(device_, stagingBuffer, nullptr);
+    vkFreeMemory(device_, stagingMemory, nullptr);
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = texture.image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = format;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.layerCount = 1;
+    checkVk(vkCreateImageView(device_, &viewInfo, nullptr, &texture.view), "vkCreateImageView(video)");
+    return texture;
+}
+
+void Engine::Impl::destroyGpuTexture(GpuTexture& texture){
+    if(texture.view != VK_NULL_HANDLE){
+        vkDestroyImageView(device_, texture.view, nullptr);
+        texture.view = VK_NULL_HANDLE;
+    }
+    if(texture.image != VK_NULL_HANDLE){
+        vkDestroyImage(device_, texture.image, nullptr);
+        texture.image = VK_NULL_HANDLE;
+    }
+    if(texture.memory != VK_NULL_HANDLE){
+        vkFreeMemory(device_, texture.memory, nullptr);
+        texture.memory = VK_NULL_HANDLE;
+    }
+}
+
+VkDescriptorSet Engine::Impl::updateVideoTexture(VideoProp* video){
+    if(video == nullptr){
+        return VK_NULL_HANDLE;
+    }
+    VideoTextureState& state = videoTextures_[video];
+    std::vector<uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+    if(video->consumeFrame(rgba, width, height) &&
+       width > 0 && height > 0 &&
+       rgba.size() >= static_cast<std::size_t>(width) * height * 4){
+        // Convert the decoder's top-down RGBA into the bottom-up row order
+        // used by the other sampled images in the engine.
+        std::vector<uint8_t> bottomUp(rgba.size());
+        const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
+        for(int y = 0; y < height; ++y){
+            std::memcpy(
+                bottomUp.data() + static_cast<std::size_t>(y) * rowBytes,
+                rgba.data() + static_cast<std::size_t>(height - 1 - y) * rowBytes,
+                rowBytes
+            );
+        }
+        GpuTexture texture = createSampledTextureFromRgba(
+            bottomUp.data(), width, height
+        );
+        if(texture.view != VK_NULL_HANDLE){
+            vkQueueWaitIdle(graphicsQueue_);
+            destroyGpuTexture(state.texture);
+            state.texture = texture;
+        }
+    }
+    if(state.texture.view == VK_NULL_HANDLE){
+        return VK_NULL_HANDLE;
+    }
+    if(state.descriptorSet == VK_NULL_HANDLE){
+        state.descriptorSet = createUiTextureDescriptor(
+            state.texture.view, false
+        );
+    }else{
+        VkDescriptorImageInfo imageInfo{};
+        imageInfo.sampler = textureSampler_;
+        imageInfo.imageView = state.texture.view;
+        imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = state.descriptorSet;
+        write.dstBinding = 0;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &imageInfo;
+        vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+    }
+    return state.descriptorSet;
+}
+
+void Engine::Impl::buildParticle3DBatches(){
+    particle3DBatches_.clear();
+    std::vector<Particle3DVertex> vertices;
+
+    const auto appendParticle = [&](
+        const Vec3& worldPosition,
+        double size,
+        const Vec4& color
+    ){
+        const float halfSize = static_cast<float>(size) * 0.5f;
+        const glm::vec3 center(
+            static_cast<float>(worldPosition.x),
+            static_cast<float>(worldPosition.y),
+            static_cast<float>(worldPosition.z)
+        );
+        const glm::vec4 particleColor(
+            static_cast<float>(color.x),
+            static_cast<float>(color.y),
+            static_cast<float>(color.z),
+            static_cast<float>(color.w)
+        );
+        const Particle3DVertex corners[6] = {
+            {particleColor, center, {-halfSize,  halfSize}, {0.0f, 1.0f}, static_cast<float>(size)},
+            {particleColor, center, { halfSize,  halfSize}, {1.0f, 1.0f}, static_cast<float>(size)},
+            {particleColor, center, { halfSize, -halfSize}, {1.0f, 0.0f}, static_cast<float>(size)},
+            {particleColor, center, {-halfSize,  halfSize}, {0.0f, 1.0f}, static_cast<float>(size)},
+            {particleColor, center, { halfSize, -halfSize}, {1.0f, 0.0f}, static_cast<float>(size)},
+            {particleColor, center, {-halfSize, -halfSize}, {0.0f, 0.0f}, static_cast<float>(size)}
+        };
+        for(const Particle3DVertex& vertex : corners){
+            vertices.push_back(vertex);
+        }
+    };
+
+    const auto visit = [&](auto&& self, BasicObject* object, const glm::mat4& parent){
+        if(object == nullptr){
+            return;
+        }
+        const glm::mat4 worldMatrix = parent * toMatrix(object->transform);
+        if(ParticleSystemProp* particles =
+               dynamic_cast<ParticleSystemProp*>(object)){
+            if(!particles->particles().empty()){
+                VkDescriptorSet textureSet = uiWhiteTextureSet_;
+                if(!particles->texture.empty()){
+                    const uint32_t textureIndex =
+                        loadUiImageTexture(particles->texture);
+                    if(textureIndex != 0){
+                        textureSet = uiTextureDescriptorForAlbedo(textureIndex, false);
+                    }
+                }
+                if(textureSet != VK_NULL_HANDLE){
+                    Particle3DBatch batch{};
+                    batch.firstVertex = static_cast<uint32_t>(vertices.size());
+                    batch.textureSet = textureSet;
+                    batch.additive = particles->blendMode ==
+                        ParticleSystemProp::BlendMode::Additive;
+                    for(const Particle3D& particle : particles->particles()){
+                        Vec3 worldPosition = particle.position;
+                        double worldSize = particle.size;
+                        if(!particles->simulateInWorldSpace){
+                            const glm::vec4 local(
+                                static_cast<float>(particle.position.x),
+                                static_cast<float>(particle.position.y),
+                                static_cast<float>(particle.position.z),
+                                1.0f
+                            );
+                            const glm::vec4 transformed = worldMatrix * local;
+                            worldPosition = {
+                                transformed.x,
+                                transformed.y,
+                                transformed.z
+                            };
+                            const float scaleX = glm::length(glm::vec3(worldMatrix[0]));
+                            const float scaleY = glm::length(glm::vec3(worldMatrix[1]));
+                            const float scaleZ = glm::length(glm::vec3(worldMatrix[2]));
+                            worldSize *= static_cast<double>(
+                                std::max(scaleX, std::max(scaleY, scaleZ))
+                            );
+                        }
+                        appendParticle(
+                            worldPosition, worldSize, particle.color
+                        );
+                    }
+                    batch.vertexCount =
+                        static_cast<uint32_t>(vertices.size()) - batch.firstVertex;
+                    if(batch.vertexCount > 0){
+                        particle3DBatches_.push_back(batch);
+                    }
+                }
+            }
+        }
+        for(BasicObject* child : object->const_children){
+            self(self, child, worldMatrix);
+        }
+        for(BasicObject* child : object->dynamic_children){
+            self(self, child, worldMatrix);
+        }
+    };
+    visit(visit, rootObject_, glm::mat4(1.0f));
+
+    if(vertices.empty()){
+        return;
+    }
+    const VkDeviceSize required =
+        static_cast<VkDeviceSize>(vertices.size()) * sizeof(Particle3DVertex);
+    ParticleVertexBuffer& buffer = particleVertexBuffers_[currentFrame_];
+    if(buffer.capacity < required){
+        if(buffer.buffer != VK_NULL_HANDLE){
+            vkDeviceWaitIdle(device_);
+            if(buffer.mapped != nullptr){
+                vkUnmapMemory(device_, buffer.memory);
+                buffer.mapped = nullptr;
+            }
+            vkDestroyBuffer(device_, buffer.buffer, nullptr);
+            vkFreeMemory(device_, buffer.memory, nullptr);
+            buffer = {};
+        }
+        createBuffer(
+            required,
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            buffer.buffer,
+            buffer.memory
+        );
+        checkVk(
+            vkMapMemory(
+                device_, buffer.memory, 0, required, 0, &buffer.mapped
+            ),
+            "vkMapMemory(3D particles)"
+        );
+        buffer.capacity = required;
+    }
+    if(buffer.mapped != nullptr){
+        std::memcpy(buffer.mapped, vertices.data(), static_cast<std::size_t>(required));
+    }
+}
+
+void Engine::Impl::destroyParticle3DBuffers(){
+    for(ParticleVertexBuffer& buffer : particleVertexBuffers_){
+        if(buffer.mapped != nullptr){
+            vkUnmapMemory(device_, buffer.memory);
+            buffer.mapped = nullptr;
+        }
+        if(buffer.buffer != VK_NULL_HANDLE){
+            vkDestroyBuffer(device_, buffer.buffer, nullptr);
+            buffer.buffer = VK_NULL_HANDLE;
+        }
+        if(buffer.memory != VK_NULL_HANDLE){
+            vkFreeMemory(device_, buffer.memory, nullptr);
+            buffer.memory = VK_NULL_HANDLE;
+        }
+        buffer.capacity = 0;
+    }
+    particle3DBatches_.clear();
+}
+
 void Engine::Impl::transitionImageLayout(
     VkImage image,
     VkFormat format,
@@ -4619,12 +5205,16 @@ void Engine::Impl::destroyTextures(bool destroySampler){
     }
 
     albedoTextureIndices_.clear();
+    svgTextureIndices_.clear();
     normalTextureIndices_.clear();
     ormTextureIndices_.clear();
-
     if(destroySampler && textureSampler_ != VK_NULL_HANDLE){
         vkDestroySampler(device_, textureSampler_, nullptr);
         textureSampler_ = VK_NULL_HANDLE;
+    }
+    if(destroySampler && nearestTextureSampler_ != VK_NULL_HANDLE){
+        vkDestroySampler(device_, nearestTextureSampler_, nullptr);
+        nearestTextureSampler_ = VK_NULL_HANDLE;
     }
 }
 
@@ -4736,6 +5326,20 @@ void Engine::Impl::reloadSceneAssets(){
     destroyTextures(false);
     loadTextures(rootObject_);
     updateTextureDescriptors();
+    if(uiWhiteTextureSet_ != VK_NULL_HANDLE && !albedoTextures_.empty()){
+        VkDescriptorImageInfo imageInfo{};
+        imageInfo.sampler = textureSampler_;
+        imageInfo.imageView = albedoTextures_[0].view;
+        imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = uiWhiteTextureSet_;
+        write.dstBinding = 0;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &imageInfo;
+        vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+    }
 }
 
 std::filesystem::path Engine::Impl::projectAssetRootPath() const{
@@ -6770,6 +7374,7 @@ void Engine::Impl::createOitResources(){
     createOitCompositeDescriptors();
     createOitPipelines();
     createUiPipeline();
+    createParticle3DPipeline();
 }
 
 void Engine::Impl::createOitCompositeDescriptors(){
@@ -7122,6 +7727,40 @@ void Engine::Impl::createUiPipeline(){
     const VkShaderModule vertexShader = createShaderModule(vertexCode.data(), vertexCode.size());
     const VkShaderModule fragmentShader = createShaderModule(fragmentCode.data(), fragmentCode.size());
 
+    // Every UI rectangle samples a 2D texture. Solid-color rectangles bind a
+    // 1x1 white texture, so one shader family covers rect, sprite, video and
+    // particle quads.
+    VkDescriptorSetLayoutBinding textureBinding{};
+    textureBinding.binding = 0;
+    textureBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    textureBinding.descriptorCount = 1;
+    textureBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo setLayoutInfo{};
+    setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    setLayoutInfo.bindingCount = 1;
+    setLayoutInfo.pBindings = &textureBinding;
+    checkVk(
+        vkCreateDescriptorSetLayout(
+            device_, &setLayoutInfo, nullptr, &uiTextureSetLayout_
+        ),
+        "vkCreateDescriptorSetLayout(UI textures)"
+    );
+
+    constexpr uint32_t kUiTextureSets = 4096;
+    VkDescriptorPoolSize poolSize{};
+    poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    poolSize.descriptorCount = kUiTextureSets;
+    VkDescriptorPoolCreateInfo poolInfo{};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.maxSets = kUiTextureSets;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes = &poolSize;
+    checkVk(
+        vkCreateDescriptorPool(device_, &poolInfo, nullptr, &uiTexturePool_),
+        "vkCreateDescriptorPool(UI textures)"
+    );
+
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -7172,11 +7811,6 @@ void Engine::Impl::createUiPipeline(){
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 
-    VkPipelineColorBlendStateCreateInfo colorBlending{};
-    colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    colorBlending.attachmentCount = 1;
-    colorBlending.pAttachments = &blendAttachment;
-
     const VkDynamicState dynamicStates[] = {
         VK_DYNAMIC_STATE_VIEWPORT,
         VK_DYNAMIC_STATE_SCISSOR
@@ -7193,6 +7827,8 @@ void Engine::Impl::createUiPipeline(){
 
     VkPipelineLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.setLayoutCount = 1;
+    layoutInfo.pSetLayouts = &uiTextureSetLayout_;
     layoutInfo.pushConstantRangeCount = 1;
     layoutInfo.pPushConstantRanges = &pushRange;
     checkVk(
@@ -7200,32 +7836,233 @@ void Engine::Impl::createUiPipeline(){
         "vkCreatePipelineLayout(UI)"
     );
 
-    VkGraphicsPipelineCreateInfo pipelineInfo{};
-    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    pipelineInfo.stageCount = 2;
-    pipelineInfo.pStages = stages;
-    pipelineInfo.pVertexInputState = &vertexInput;
-    pipelineInfo.pInputAssemblyState = &inputAssembly;
-    pipelineInfo.pViewportState = &viewportState;
-    pipelineInfo.pRasterizationState = &rasterization;
-    pipelineInfo.pMultisampleState = &multisampling;
-    pipelineInfo.pDepthStencilState = &depthStencil;
-    pipelineInfo.pColorBlendState = &colorBlending;
-    pipelineInfo.pDynamicState = &dynamicState;
-    pipelineInfo.layout = uiPipelineLayout_;
-    pipelineInfo.renderPass = oitCompositeRenderPass_;
-    pipelineInfo.subpass = 0;
+    const auto createUiGraphicsPipeline = [&](
+        VkPipelineColorBlendAttachmentState& attachment,
+        VkPipeline& pipeline,
+        const char* label
+    ){
+        VkPipelineColorBlendStateCreateInfo blending{};
+        blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        blending.attachmentCount = 1;
+        blending.pAttachments = &attachment;
 
+        VkGraphicsPipelineCreateInfo pipelineInfo{};
+        pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = stages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &inputAssembly;
+        pipelineInfo.pViewportState = &viewportState;
+        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pMultisampleState = &multisampling;
+        pipelineInfo.pDepthStencilState = &depthStencil;
+        pipelineInfo.pColorBlendState = &blending;
+        pipelineInfo.pDynamicState = &dynamicState;
+        pipelineInfo.layout = uiPipelineLayout_;
+        pipelineInfo.renderPass = oitCompositeRenderPass_;
+        pipelineInfo.subpass = 0;
+        checkVk(
+            vkCreateGraphicsPipelines(
+                device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline
+            ),
+            label
+        );
+    };
+
+    createUiGraphicsPipeline(blendAttachment, uiPipeline_, "vkCreateGraphicsPipelines(UI)");
+
+    VkPipelineColorBlendAttachmentState additiveAttachment = blendAttachment;
+    additiveAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    additiveAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    additiveAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    additiveAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    createUiGraphicsPipeline(
+        additiveAttachment,
+        uiAdditivePipeline_,
+        "vkCreateGraphicsPipelines(UI additive)"
+    );
+
+    uiWhiteTextureSet_ = createUiTextureDescriptor(
+        albedoTextures_.empty() ? VK_NULL_HANDLE : albedoTextures_[0].view,
+        false
+    );
+
+    vkDestroyShaderModule(device_, vertexShader, nullptr);
+    vkDestroyShaderModule(device_, fragmentShader, nullptr);
+}
+
+void Engine::Impl::createParticle3DPipeline(){
+    const std::filesystem::path shaderDirectory = findShaderDirectory();
+    const std::vector<uint32_t> vertexCode =
+        readSpirv(shaderDirectory / "particle.vert.spv");
+    const std::vector<uint32_t> fragmentCode =
+        readSpirv(shaderDirectory / "particle.frag.spv");
+    const VkShaderModule vertexShader =
+        createShaderModule(vertexCode.data(), vertexCode.size());
+    const VkShaderModule fragmentShader =
+        createShaderModule(fragmentCode.data(), fragmentCode.size());
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexShader;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentShader;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription binding{};
+    binding.binding = 0;
+    binding.stride = static_cast<uint32_t>(sizeof(Particle3DVertex));
+    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+    VkVertexInputAttributeDescription attributes[5]{};
+    attributes[0].location = 0;
+    attributes[0].binding = 0;
+    attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[0].offset = offsetof(Particle3DVertex, center);
+    attributes[1].location = 1;
+    attributes[1].binding = 0;
+    attributes[1].format = VK_FORMAT_R32G32_SFLOAT;
+    attributes[1].offset = offsetof(Particle3DVertex, corner);
+    attributes[2].location = 2;
+    attributes[2].binding = 0;
+    attributes[2].format = VK_FORMAT_R32_SFLOAT;
+    attributes[2].offset = offsetof(Particle3DVertex, size);
+    attributes[3].location = 3;
+    attributes[3].binding = 0;
+    attributes[3].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attributes[3].offset = offsetof(Particle3DVertex, color);
+    attributes[4].location = 4;
+    attributes[4].binding = 0;
+    attributes[4].format = VK_FORMAT_R32G32_SFLOAT;
+    attributes[4].offset = offsetof(Particle3DVertex, uv);
+
+    VkPipelineVertexInputStateCreateInfo vertexInput{};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 5;
+    vertexInput.pVertexAttributeDescriptions = attributes;
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo viewportState{};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rasterization{};
+    rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterization.cullMode = VK_CULL_MODE_NONE;
+    rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterization.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo multisampling{};
+    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo depthStencil{};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_TRUE;
+    depthStencil.depthWriteEnable = VK_FALSE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    depthStencil.stencilTestEnable = VK_FALSE;
+
+    const VkPipelineDynamicStateCreateInfo dynamicState = [](){
+        static const VkDynamicState states[] = {
+            VK_DYNAMIC_STATE_VIEWPORT,
+            VK_DYNAMIC_STATE_SCISSOR
+        };
+        VkPipelineDynamicStateCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        info.dynamicStateCount = 2;
+        info.pDynamicStates = states;
+        return info;
+    }();
+
+    VkPushConstantRange pushRange{};
+    pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    pushRange.offset = 0;
+    pushRange.size = sizeof(Particle3DPushConstants);
+
+    const VkDescriptorSetLayout setLayouts[] = {
+        descriptorSetLayout_,
+        uiTextureSetLayout_
+    };
+    VkPipelineLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.setLayoutCount = 2;
+    layoutInfo.pSetLayouts = setLayouts;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &pushRange;
     checkVk(
-        vkCreateGraphicsPipelines(
-            device_,
-            VK_NULL_HANDLE,
-            1,
-            &pipelineInfo,
-            nullptr,
-            &uiPipeline_
+        vkCreatePipelineLayout(
+            device_, &layoutInfo, nullptr, &particle3DPipelineLayout_
         ),
-        "vkCreateGraphicsPipelines(UI)"
+        "vkCreatePipelineLayout(3D particles)"
+    );
+
+    const auto createPipeline = [&](
+        VkPipelineColorBlendAttachmentState& attachment,
+        VkPipeline& pipeline,
+        const char* label
+    ){
+        VkPipelineColorBlendStateCreateInfo blending{};
+        blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        blending.attachmentCount = 1;
+        blending.pAttachments = &attachment;
+
+        VkGraphicsPipelineCreateInfo pipelineInfo{};
+        pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = stages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &inputAssembly;
+        pipelineInfo.pViewportState = &viewportState;
+        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pMultisampleState = &multisampling;
+        pipelineInfo.pDepthStencilState = &depthStencil;
+        pipelineInfo.pColorBlendState = &blending;
+        pipelineInfo.pDynamicState = &dynamicState;
+        pipelineInfo.layout = particle3DPipelineLayout_;
+        pipelineInfo.renderPass = renderPass_;
+        pipelineInfo.subpass = 0;
+        checkVk(
+            vkCreateGraphicsPipelines(
+                device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline
+            ),
+            label
+        );
+    };
+
+    VkPipelineColorBlendAttachmentState alphaBlend{};
+    alphaBlend.blendEnable = VK_TRUE;
+    alphaBlend.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    alphaBlend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    alphaBlend.colorBlendOp = VK_BLEND_OP_ADD;
+    alphaBlend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    alphaBlend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    alphaBlend.alphaBlendOp = VK_BLEND_OP_ADD;
+    alphaBlend.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    createPipeline(
+        alphaBlend, particle3DPipeline_, "vkCreateGraphicsPipelines(3D particles)"
+    );
+
+    VkPipelineColorBlendAttachmentState additiveBlend = alphaBlend;
+    additiveBlend.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    additiveBlend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    additiveBlend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    createPipeline(
+        additiveBlend,
+        particle3DAdditivePipeline_,
+        "vkCreateGraphicsPipelines(3D particles additive)"
     );
 
     vkDestroyShaderModule(device_, vertexShader, nullptr);
@@ -9026,6 +9863,31 @@ void Engine::Impl::recordRayTracingCommandBuffer(
 }
 
 void Engine::Impl::destroyOitResources(){
+    destroyParticle3DBuffers();
+
+    if(particle3DAdditivePipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, particle3DAdditivePipeline_, nullptr);
+        particle3DAdditivePipeline_ = VK_NULL_HANDLE;
+    }
+    if(particle3DPipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, particle3DPipeline_, nullptr);
+        particle3DPipeline_ = VK_NULL_HANDLE;
+    }
+    if(particle3DPipelineLayout_ != VK_NULL_HANDLE){
+        vkDestroyPipelineLayout(device_, particle3DPipelineLayout_, nullptr);
+        particle3DPipelineLayout_ = VK_NULL_HANDLE;
+    }
+
+    for(auto& entry : videoTextures_){
+        destroyGpuTexture(entry.second.texture);
+    }
+    videoTextures_.clear();
+
+    if(uiAdditivePipeline_ != VK_NULL_HANDLE){
+        vkDestroyPipeline(device_, uiAdditivePipeline_, nullptr);
+        uiAdditivePipeline_ = VK_NULL_HANDLE;
+    }
+
     if(uiPipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, uiPipeline_, nullptr);
         uiPipeline_ = VK_NULL_HANDLE;
@@ -9035,6 +9897,20 @@ void Engine::Impl::destroyOitResources(){
         vkDestroyPipelineLayout(device_, uiPipelineLayout_, nullptr);
         uiPipelineLayout_ = VK_NULL_HANDLE;
     }
+
+    if(uiTexturePool_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorPool(device_, uiTexturePool_, nullptr);
+        uiTexturePool_ = VK_NULL_HANDLE;
+    }
+
+    if(uiTextureSetLayout_ != VK_NULL_HANDLE){
+        vkDestroyDescriptorSetLayout(device_, uiTextureSetLayout_, nullptr);
+        uiTextureSetLayout_ = VK_NULL_HANDLE;
+    }
+
+    uiTextureSets_.clear();
+    uiTextureViews_.clear();
+    uiWhiteTextureSet_ = VK_NULL_HANDLE;
 
     if(oitPipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, oitPipeline_, nullptr);
@@ -9354,11 +10230,35 @@ void Engine::Impl::drawUiRects(
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipeline_);
+    bool additiveBound = false;
 
     for(const UiRect& item : uiRects){
+        const bool wantAdditive =
+            item.additive && uiAdditivePipeline_ != VK_NULL_HANDLE;
+        if(wantAdditive != additiveBound){
+            vkCmdBindPipeline(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                wantAdditive ? uiAdditivePipeline_ : uiPipeline_
+            );
+            additiveBound = wantAdditive;
+        }
+        if(item.textureSet != VK_NULL_HANDLE){
+            vkCmdBindDescriptorSets(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                uiPipelineLayout_,
+                0,
+                1,
+                &item.textureSet,
+                0,
+                nullptr
+            );
+        }
         UiPushConstants pushConstants{};
         pushConstants.rect = item.rect;
         pushConstants.color = item.color;
+        pushConstants.uv = item.uv;
 
         vkCmdPushConstants(
             commandBuffer,
@@ -12572,10 +13472,32 @@ void Engine::Impl::render(){
         imageGraphActive = ensureImageGraphResources(cameras, canvases);
     }
 
+    // Rasterized cameras draw depth-tested particles in the forward pass.
+    // Ray-traced and image-graph outputs have no shared depth buffer, so their
+    // billboards keep the projected overlay path.
+    if(imageGraphActive){
+        collectParticle3DQuads(
+            rootObject_, glm::mat4(1.0f), cameras, uiRects
+        );
+    }else if(!rayTracingCameras.empty()){
+        collectParticle3DQuads(
+            rootObject_, glm::mat4(1.0f), rayTracingCameras, uiRects
+        );
+    }
+    std::stable_sort(
+        uiRects.begin(),
+        uiRects.end(),
+        [](const UiRect& left, const UiRect& right){
+            return left.z < right.z;
+        }
+    );
+
     checkVk(
         vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE, std::numeric_limits<uint64_t>::max()),
         "vkWaitForFences"
     );
+
+    buildParticle3DBatches();
 
     uint32_t imageIndex = 0;
     const VkResult acquireResult = vkAcquireNextImageKHR(
@@ -12940,6 +13862,79 @@ void Engine::Impl::recordCommandBuffer(
                 );
             }
         }
+
+    // Depth-tested 3D particles. They are drawn after opaque geometry in the
+    // same render pass, so the depth buffer occludes particles behind meshes.
+    if(!particle3DBatches_.empty() &&
+       particle3DPipeline_ != VK_NULL_HANDLE &&
+       particleVertexBuffers_[currentFrame_].buffer != VK_NULL_HANDLE){
+        const VkBuffer vertexBuffer =
+            particleVertexBuffers_[currentFrame_].buffer;
+        const VkDeviceSize vertexOffset = 0;
+        vkCmdBindVertexBuffers(
+            commandBuffer, 0, 1, &vertexBuffer, &vertexOffset
+        );
+        vkCmdBindPipeline(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            particle3DPipeline_
+        );
+        bool additiveBound = false;
+        for(const Particle3DBatch& batch : particle3DBatches_){
+            if(batch.vertexCount == 0 || batch.textureSet == VK_NULL_HANDLE){
+                continue;
+            }
+            const bool wantAdditive =
+                batch.additive && particle3DAdditivePipeline_ != VK_NULL_HANDLE;
+            if(wantAdditive != additiveBound){
+                vkCmdBindPipeline(
+                    commandBuffer,
+                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    wantAdditive
+                        ? particle3DAdditivePipeline_
+                        : particle3DPipeline_
+                );
+                additiveBound = wantAdditive;
+            }
+            const VkDescriptorSet sets[] = {
+                descriptorSets_[currentFrame_],
+                batch.textureSet
+            };
+            vkCmdBindDescriptorSets(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                particle3DPipelineLayout_,
+                0,
+                2,
+                sets,
+                1,
+                &dynamicOffset
+            );
+            const glm::mat4& world = cameras[cameraIndex].worldMatrix;
+            Particle3DPushConstants push{};
+            push.cameraRight = glm::vec4(
+                glm::normalize(glm::vec3(world[0])), 0.0f
+            );
+            push.cameraUp = glm::vec4(
+                glm::normalize(glm::vec3(world[1])), 0.0f
+            );
+            vkCmdPushConstants(
+                commandBuffer,
+                particle3DPipelineLayout_,
+                VK_SHADER_STAGE_VERTEX_BIT,
+                0,
+                sizeof(push),
+                &push
+            );
+            vkCmdDraw(
+                commandBuffer,
+                batch.vertexCount,
+                1,
+                batch.firstVertex,
+                0
+            );
+        }
+    }
     }
 
     for(const CameraView& backgroundCamera : backgroundCameras){
@@ -13136,23 +14131,173 @@ void Engine::Impl::collectUiRects(
         return;
     }
 
-    if(Rect2DProp* rectProp = dynamic_cast<Rect2DProp*>(object)){
-        if(Transform2DProp* transform = dynamic_cast<Transform2DProp*>(object)){
+    Transform2DProp* transform = dynamic_cast<Transform2DProp*>(object);
+    if(transform != nullptr){
+        const Transform2D& transform2D = transform->transform2D;
+        const glm::vec4 targetRect = glm::vec4(
+            static_cast<float>(transform2D.position.x),
+            static_cast<float>(transform2D.position.y),
+            static_cast<float>(transform2D.width),
+            static_cast<float>(transform2D.height)
+        );
+        const double z = transform2D.position.z;
+
+        if(Rect2DProp* rectProp = dynamic_cast<Rect2DProp*>(object)){
             UiRect item{};
-            item.rect = glm::vec4(
-                static_cast<float>(transform->transform2D.position.x),
-                static_cast<float>(transform->transform2D.position.y),
-                static_cast<float>(transform->transform2D.width),
-                static_cast<float>(transform->transform2D.height)
-            );
+            item.rect = targetRect;
             item.color = glm::vec4(
                 static_cast<float>(rectProp->color.x),
                 static_cast<float>(rectProp->color.y),
                 static_cast<float>(rectProp->color.z),
                 static_cast<float>(rectProp->color.w)
             );
-            item.z = transform->transform2D.position.z;
+            item.uv = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+            item.textureSet = uiWhiteTextureSet_;
+            item.z = z;
             uiRects.push_back(item);
+        }
+
+        if(SpriteProp* sprite = dynamic_cast<SpriteProp*>(object)){
+            const uint32_t textureIndex = loadUiImageTexture(sprite->source);
+            if(textureIndex != 0){
+                UiRect item{};
+                item.rect = targetRect;
+                item.color = glm::vec4(
+                    static_cast<float>(sprite->color.x),
+                    static_cast<float>(sprite->color.y),
+                    static_cast<float>(sprite->color.z),
+                    static_cast<float>(sprite->color.w)
+                );
+                float u0 = static_cast<float>(sprite->uv.x);
+                float v0 = static_cast<float>(sprite->uv.y);
+                float u1 = static_cast<float>(sprite->uv.z);
+                float v1 = static_cast<float>(sprite->uv.w);
+                if(sprite->flipX){
+                    std::swap(u0, u1);
+                }
+                // Source textures are stored bottom-up, so a top-left UV
+                // origin maps to v = 1 at the top of the rectangle.
+                float top = 1.0f - v0;
+                float bottom = 1.0f - v1;
+                if(sprite->flipY){
+                    std::swap(top, bottom);
+                }
+                item.uv = glm::vec4(u0, top, u1, bottom);
+                item.textureSet = uiTextureDescriptorForAlbedo(
+                    textureIndex,
+                    sprite->filter == SpriteProp::Filter::Nearest
+                );
+                item.z = z;
+                uiRects.push_back(item);
+            }
+        }
+
+        if(SvgProp* svg = dynamic_cast<SvgProp*>(object)){
+            const uint32_t textureIndex = loadUiImageTexture(svg->source);
+            if(textureIndex != 0){
+                UiRect item{};
+                item.rect = targetRect;
+                item.color = glm::vec4(
+                    static_cast<float>(svg->color.x),
+                    static_cast<float>(svg->color.y),
+                    static_cast<float>(svg->color.z),
+                    static_cast<float>(svg->color.w)
+                );
+                item.uv = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+                item.textureSet = uiTextureDescriptorForAlbedo(textureIndex, false);
+                item.z = z;
+                uiRects.push_back(item);
+            }
+        }
+
+        if(VideoProp* video = dynamic_cast<VideoProp*>(object)){
+            const VkDescriptorSet videoSet = updateVideoTexture(video);
+            const int frameWidth = video->frameWidth();
+            const int frameHeight = video->frameHeight();
+            if(videoSet != VK_NULL_HANDLE && frameWidth > 0 && frameHeight > 0){
+                UiRect item{};
+                item.rect = targetRect;
+                item.color = glm::vec4(
+                    1.0f, 1.0f, 1.0f,
+                    static_cast<float>(video->opacity)
+                );
+                item.uv = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+                item.textureSet = videoSet;
+                item.z = z;
+
+                const float sourceAspect =
+                    static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
+                const float targetAspect =
+                    targetRect.z > 0.0f && targetRect.w > 0.0f
+                        ? targetRect.z / targetRect.w
+                        : sourceAspect;
+                if(video->fit == VideoProp::Fit::Contain){
+                    float drawWidth = targetRect.z;
+                    float drawHeight = targetRect.w;
+                    if(targetAspect > sourceAspect){
+                        drawWidth = targetRect.w * sourceAspect;
+                    }else if(targetAspect < sourceAspect){
+                        drawHeight = targetRect.z / sourceAspect;
+                    }
+                    item.rect = glm::vec4(
+                        targetRect.x + (targetRect.z - drawWidth) * 0.5f,
+                        targetRect.y + (targetRect.w - drawHeight) * 0.5f,
+                        drawWidth,
+                        drawHeight
+                    );
+                }else if(video->fit == VideoProp::Fit::Cover){
+                    const float cropX = targetAspect > sourceAspect
+                        ? sourceAspect / targetAspect
+                        : 1.0f;
+                    const float cropY = sourceAspect > targetAspect
+                        ? targetAspect / sourceAspect
+                        : 1.0f;
+                    const float u0 = (1.0f - cropX) * 0.5f;
+                    const float u1 = 1.0f - u0;
+                    const float v0 = (1.0f - cropY) * 0.5f;
+                    const float v1 = 1.0f - v0;
+                    item.uv = glm::vec4(u0, 1.0f - v0, u1, 1.0f - v1);
+                }
+                uiRects.push_back(item);
+            }
+        }
+
+        if(ParticleSystem2DProp* particles =
+               dynamic_cast<ParticleSystem2DProp*>(object)){
+            uint32_t textureIndex = 0;
+            if(!particles->texture.empty()){
+                textureIndex = loadUiImageTexture(particles->texture);
+            }
+            const VkDescriptorSet textureSet = textureIndex != 0
+                ? uiTextureDescriptorForAlbedo(textureIndex, false)
+                : uiWhiteTextureSet_;
+            for(const Particle2D& particle : particles->particles()){
+                Vec2 position = particle.position;
+                if(!particles->simulateInWorldSpace){
+                    position.x += transform2D.position.x;
+                    position.y += transform2D.position.y;
+                }
+                const float size = static_cast<float>(particle.size);
+                UiRect item{};
+                item.rect = glm::vec4(
+                    static_cast<float>(position.x) - size * 0.5f,
+                    static_cast<float>(position.y) - size * 0.5f,
+                    size,
+                    size
+                );
+                item.color = glm::vec4(
+                    static_cast<float>(particle.color.x),
+                    static_cast<float>(particle.color.y),
+                    static_cast<float>(particle.color.z),
+                    static_cast<float>(particle.color.w)
+                );
+                item.uv = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+                item.textureSet = textureSet;
+                item.additive =
+                    particles->blendMode == ParticleSystem2DProp::BlendMode::Additive;
+                item.z = z;
+                uiRects.push_back(item);
+            }
         }
     }
 
@@ -13162,6 +14307,103 @@ void Engine::Impl::collectUiRects(
 
     for(BasicObject2D* child : object->dynamic_children){
         collectUiRects(child, uiRects);
+    }
+}
+
+void Engine::Impl::collectParticle3DQuads(
+    BasicObject* object,
+    const glm::mat4& parentMatrix,
+    const std::vector<CameraView>& cameras,
+    std::vector<UiRect>& uiRects
+){
+    if(object == nullptr){
+        return;
+    }
+
+    const glm::mat4 worldMatrix = parentMatrix * toMatrix(object->transform);
+    if(ParticleSystemProp* particles =
+           dynamic_cast<ParticleSystemProp*>(object)){
+        if(!particles->particles().empty() && !cameras.empty()){
+            VkDescriptorSet textureSet = uiWhiteTextureSet_;
+            if(!particles->texture.empty()){
+                const uint32_t textureIndex =
+                    loadUiImageTexture(particles->texture);
+                if(textureIndex != 0){
+                    textureSet = uiTextureDescriptorForAlbedo(textureIndex, false);
+                }
+            }
+            const bool additive =
+                particles->blendMode == ParticleSystemProp::BlendMode::Additive;
+            for(const CameraView& camera : cameras){
+                const glm::mat4& viewProjection = camera.viewProjection;
+                const glm::vec4 viewport = camera.viewport;
+                const glm::vec3 right = glm::normalize(
+                    glm::vec3(camera.worldMatrix[0])
+                );
+                for(const Particle3D& particle : particles->particles()){
+                    const glm::vec4 local(
+                        static_cast<float>(particle.position.x),
+                        static_cast<float>(particle.position.y),
+                        static_cast<float>(particle.position.z),
+                        1.0f
+                    );
+                    const glm::vec4 world = particles->simulateInWorldSpace
+                        ? local
+                        : worldMatrix * local;
+                    const glm::vec4 clip = viewProjection * world;
+                    if(clip.w <= 1.0e-5f){
+                        continue;
+                    }
+                    const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                    if(ndc.z < 0.0f || ndc.z > 1.0f){
+                        continue;
+                    }
+                    const float size = static_cast<float>(particle.size);
+                    const glm::vec4 clipEdge = viewProjection *
+                        (world + glm::vec4(right * size, 0.0f));
+                    if(clipEdge.w <= 1.0e-5f){
+                        continue;
+                    }
+                    const glm::vec3 edgeNdc = glm::vec3(clipEdge) / clipEdge.w;
+                    const float width =
+                        std::fabs(edgeNdc.x - ndc.x) * 0.5f * viewport.z;
+                    if(!(width > 0.0f)){
+                        continue;
+                    }
+                    const float centerX =
+                        viewport.x + (ndc.x * 0.5f + 0.5f) * viewport.z;
+                    const float centerY =
+                        viewport.y + (ndc.y * 0.5f + 0.5f) * viewport.w;
+                    UiRect item{};
+                    item.rect = glm::vec4(
+                        centerX - width * 0.5f,
+                        centerY - width * 0.5f,
+                        width,
+                        width
+                    );
+                    item.color = glm::vec4(
+                        static_cast<float>(particle.color.x),
+                        static_cast<float>(particle.color.y),
+                        static_cast<float>(particle.color.z),
+                        static_cast<float>(particle.color.w)
+                    );
+                    item.uv = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+                    item.textureSet = textureSet;
+                    item.additive = additive;
+                    // Draw 3D particles above the scene and beneath authored
+                    // 2D content. Depth orders particles within the overlay.
+                    item.z = -1.0e9 + static_cast<double>(ndc.z);
+                    uiRects.push_back(item);
+                }
+            }
+        }
+    }
+
+    for(BasicObject* child : object->const_children){
+        collectParticle3DQuads(child, worldMatrix, cameras, uiRects);
+    }
+    for(BasicObject* child : object->dynamic_children){
+        collectParticle3DQuads(child, worldMatrix, cameras, uiRects);
     }
 }
 

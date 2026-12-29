@@ -333,6 +333,79 @@ struct Rect2DPropData {
     std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
 };
 
+struct SpritePropData {
+    std::string source;
+    std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
+    std::array<double, 4> uv = {0.0, 0.0, 1.0, 1.0};
+    // "linear" or "nearest".
+    std::string filter = "linear";
+    bool flipX = false;
+    bool flipY = false;
+};
+
+struct SvgPropData {
+    std::string source;
+    std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
+};
+
+struct VideoPropData {
+    std::string source;
+    bool loop = true;
+    bool autoplay = true;
+    double speed = 1.0;
+    double opacity = 1.0;
+    // "stretch", "contain" or "cover".
+    std::string fit = "contain";
+};
+
+// Shared by the 3D and 2D particle systems; gravity and shapeSize are
+// interpreted in the owning world's units.
+struct ParticleSystemPropData {
+    std::string texture;
+    int maxParticles = 256;
+    double duration = 1.0;
+    bool loop = true;
+    bool autoplay = true;
+    double emissionRate = 20.0;
+    int burstCount = 0;
+    std::array<double, 2> lifetime = {0.5, 1.0};
+    std::array<double, 2> startSpeed = {0.5, 1.5};
+    std::array<double, 2> startSize = {0.05, 0.1};
+    std::array<double, 4> startColor = {1.0, 1.0, 1.0, 1.0};
+    std::array<double, 4> endColor = {1.0, 1.0, 1.0, 0.0};
+    std::array<double, 3> gravity = {0.0, 0.0, 0.0};
+    // 3D: "point", "sphere" or "box".
+    std::string shape = "point";
+    std::array<double, 3> shapeSize = {0.0, 0.0, 0.0};
+    bool simulateInWorldSpace = true;
+    // "alpha" or "additive".
+    std::string blendMode = "alpha";
+    int seed = 0;
+};
+
+struct ParticleSystem2DPropData {
+    std::string texture;
+    int maxParticles = 256;
+    double duration = 1.0;
+    bool loop = true;
+    bool autoplay = true;
+    double emissionRate = 20.0;
+    int burstCount = 0;
+    std::array<double, 2> lifetime = {0.5, 1.0};
+    std::array<double, 2> startSpeed = {0.05, 0.15};
+    std::array<double, 2> startSize = {0.01, 0.02};
+    std::array<double, 4> startColor = {1.0, 1.0, 1.0, 1.0};
+    std::array<double, 4> endColor = {1.0, 1.0, 1.0, 0.0};
+    std::array<double, 2> gravity = {0.0, 0.0};
+    // 2D: "point", "circle" or "rect".
+    std::string shape = "point";
+    std::array<double, 2> shapeSize = {0.0, 0.0};
+    bool simulateInWorldSpace = true;
+    // "alpha" or "additive".
+    std::string blendMode = "alpha";
+    int seed = 0;
+};
+
 struct CanvasPropData {
     int pipe = 0;
 };
@@ -387,6 +460,11 @@ struct PropsData {
     std::optional<GraphicPipeInputPropData> graphicPipeInput;
     std::optional<AnimatorPropData> animator;
     std::optional<Rect2DPropData> rect;
+    std::optional<SpritePropData> sprite;
+    std::optional<SvgPropData> svg;
+    std::optional<VideoPropData> video;
+    std::optional<ParticleSystemPropData> particleSystem;
+    std::optional<ParticleSystem2DPropData> particleSystem2D;
     std::optional<CanvasPropData> canvas;
     std::optional<AudioEmitterPropData> audioEmitter;
     std::optional<AudioSource2DPropData> audioSource2D;

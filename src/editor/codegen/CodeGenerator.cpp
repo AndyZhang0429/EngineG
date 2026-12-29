@@ -152,6 +152,11 @@ std::string propBaseName(const std::string& key){
     if(key == "graphicPipeInput") return "GraphicPipeInputProp";
     if(key == "animator") return "AnimatorProp";
     if(key == "rect") return "Rect2DProp";
+    if(key == "sprite") return "SpriteProp";
+    if(key == "svg") return "SvgProp";
+    if(key == "video") return "VideoProp";
+    if(key == "particleSystem") return "ParticleSystemProp";
+    if(key == "particleSystem2D") return "ParticleSystem2DProp";
     if(key == "canvas") return "CanvasProp";
     if(key == "audioEmitter") return "AudioEmitterProp";
     if(key == "audioSource2D") return "AudioSource2DProp";
@@ -168,6 +173,11 @@ std::string propHeader(const std::string& key){
     if(key == "graphicPipeInput") return "<engine/objects/properties/GraphicPipeInput.hpp>";
     if(key == "animator") return "<engine/objects/properties/AnimatorProp.hpp>";
     if(key == "rect") return "<engine/objects/properties/Rect2D.hpp>";
+    if(key == "sprite") return "<engine/objects/properties/SpriteProp.hpp>";
+    if(key == "svg") return "<engine/objects/properties/SvgProp.hpp>";
+    if(key == "video") return "<engine/objects/properties/VideoProp.hpp>";
+    if(key == "particleSystem") return "<engine/objects/properties/ParticleSystemProp.hpp>";
+    if(key == "particleSystem2D") return "<engine/objects/properties/ParticleSystem2DProp.hpp>";
     if(key == "canvas") return "<engine/objects/Canvas.hpp>";
     if(key == "audioEmitter") return "<engine/objects/properties/AudioEmitterProp.hpp>";
     if(key == "audioSource2D") return "<engine/objects/properties/AudioSource2DProp.hpp>";
@@ -185,6 +195,11 @@ std::vector<std::string> propKeys(const ObjectData& object){
     if(object.props.graphicPipeInput.has_value()) keys.push_back("graphicPipeInput");
     if(object.props.animator.has_value()) keys.push_back("animator");
     if(object.props.rect.has_value()) keys.push_back("rect");
+    if(object.props.sprite.has_value()) keys.push_back("sprite");
+    if(object.props.svg.has_value()) keys.push_back("svg");
+    if(object.props.video.has_value()) keys.push_back("video");
+    if(object.props.particleSystem.has_value()) keys.push_back("particleSystem");
+    if(object.props.particleSystem2D.has_value()) keys.push_back("particleSystem2D");
     if(object.props.canvas.has_value()) keys.push_back("canvas");
     if(object.props.audioEmitter.has_value()) keys.push_back("audioEmitter");
     if(object.props.audioSource2D.has_value()) keys.push_back("audioSource2D");
@@ -487,6 +502,158 @@ std::string generateClassSource(
             << num(rect.color[1]) << ", "
             << num(rect.color[2]) << ", "
             << num(rect.color[3]) << "};\n";
+    }
+
+    if(object.props.sprite.has_value()){
+        const SpritePropData& sprite = *object.props.sprite;
+        out << "\n";
+        out << "    SpriteProp::source = " << cppString(sprite.source) << ";\n";
+        out << "    SpriteProp::color = Vec4{"
+            << num(sprite.color[0]) << ", "
+            << num(sprite.color[1]) << ", "
+            << num(sprite.color[2]) << ", "
+            << num(sprite.color[3]) << "};\n";
+        out << "    SpriteProp::uv = Vec4{"
+            << num(sprite.uv[0]) << ", "
+            << num(sprite.uv[1]) << ", "
+            << num(sprite.uv[2]) << ", "
+            << num(sprite.uv[3]) << "};\n";
+        out << "    SpriteProp::filter = SpriteProp::Filter::"
+            << (sprite.filter == "nearest" ? "Nearest" : "Linear") << ";\n";
+        out << "    SpriteProp::flipX = "
+            << (sprite.flipX ? "true" : "false") << ";\n";
+        out << "    SpriteProp::flipY = "
+            << (sprite.flipY ? "true" : "false") << ";\n";
+    }
+
+    if(object.props.svg.has_value()){
+        const SvgPropData& svg = *object.props.svg;
+        out << "\n";
+        out << "    SvgProp::source = " << cppString(svg.source) << ";\n";
+        out << "    SvgProp::color = Vec4{"
+            << num(svg.color[0]) << ", "
+            << num(svg.color[1]) << ", "
+            << num(svg.color[2]) << ", "
+            << num(svg.color[3]) << "};\n";
+    }
+
+    if(object.props.video.has_value()){
+        const VideoPropData& video = *object.props.video;
+        out << "\n";
+        out << "    VideoProp::source = " << cppString(video.source) << ";\n";
+        out << "    VideoProp::loop = " << (video.loop ? "true" : "false") << ";\n";
+        out << "    VideoProp::autoplay = "
+            << (video.autoplay ? "true" : "false") << ";\n";
+        out << "    VideoProp::speed = " << num(video.speed) << ";\n";
+        out << "    VideoProp::opacity = " << num(video.opacity) << ";\n";
+        out << "    VideoProp::fit = VideoProp::Fit::"
+            << (video.fit == "stretch" ? "Stretch"
+                : (video.fit == "cover" ? "Cover" : "Contain")) << ";\n";
+    }
+
+    if(object.props.particleSystem.has_value()){
+        const ParticleSystemPropData& particles = *object.props.particleSystem;
+        out << "\n";
+        out << "    ParticleSystemProp::texture = "
+            << cppString(particles.texture) << ";\n";
+        out << "    ParticleSystemProp::maxParticles = "
+            << particles.maxParticles << ";\n";
+        out << "    ParticleSystemProp::duration = " << num(particles.duration) << ";\n";
+        out << "    ParticleSystemProp::loop = "
+            << (particles.loop ? "true" : "false") << ";\n";
+        out << "    ParticleSystemProp::autoplay = "
+            << (particles.autoplay ? "true" : "false") << ";\n";
+        out << "    ParticleSystemProp::emissionRate = "
+            << num(particles.emissionRate) << ";\n";
+        out << "    ParticleSystemProp::burstCount = "
+            << particles.burstCount << ";\n";
+        out << "    ParticleSystemProp::lifetime = Vec2{"
+            << num(particles.lifetime[0]) << ", "
+            << num(particles.lifetime[1]) << "};\n";
+        out << "    ParticleSystemProp::startSpeed = Vec2{"
+            << num(particles.startSpeed[0]) << ", "
+            << num(particles.startSpeed[1]) << "};\n";
+        out << "    ParticleSystemProp::startSize = Vec2{"
+            << num(particles.startSize[0]) << ", "
+            << num(particles.startSize[1]) << "};\n";
+        out << "    ParticleSystemProp::startColor = Vec4{"
+            << num(particles.startColor[0]) << ", "
+            << num(particles.startColor[1]) << ", "
+            << num(particles.startColor[2]) << ", "
+            << num(particles.startColor[3]) << "};\n";
+        out << "    ParticleSystemProp::endColor = Vec4{"
+            << num(particles.endColor[0]) << ", "
+            << num(particles.endColor[1]) << ", "
+            << num(particles.endColor[2]) << ", "
+            << num(particles.endColor[3]) << "};\n";
+        out << "    ParticleSystemProp::gravity = Vec3{"
+            << num(particles.gravity[0]) << ", "
+            << num(particles.gravity[1]) << ", "
+            << num(particles.gravity[2]) << "};\n";
+        out << "    ParticleSystemProp::shape = ParticleSystemProp::Shape::"
+            << (particles.shape == "sphere" ? "Sphere"
+                : (particles.shape == "box" ? "Box" : "Point")) << ";\n";
+        out << "    ParticleSystemProp::shapeSize = Vec3{"
+            << num(particles.shapeSize[0]) << ", "
+            << num(particles.shapeSize[1]) << ", "
+            << num(particles.shapeSize[2]) << "};\n";
+        out << "    ParticleSystemProp::simulateInWorldSpace = "
+            << (particles.simulateInWorldSpace ? "true" : "false") << ";\n";
+        out << "    ParticleSystemProp::blendMode = ParticleSystemProp::BlendMode::"
+            << (particles.blendMode == "additive" ? "Additive" : "Alpha") << ";\n";
+        out << "    ParticleSystemProp::seed = " << particles.seed << ";\n";
+    }
+
+    if(object.props.particleSystem2D.has_value()){
+        const ParticleSystem2DPropData& particles =
+            *object.props.particleSystem2D;
+        out << "\n";
+        out << "    ParticleSystem2DProp::texture = "
+            << cppString(particles.texture) << ";\n";
+        out << "    ParticleSystem2DProp::maxParticles = "
+            << particles.maxParticles << ";\n";
+        out << "    ParticleSystem2DProp::duration = " << num(particles.duration) << ";\n";
+        out << "    ParticleSystem2DProp::loop = "
+            << (particles.loop ? "true" : "false") << ";\n";
+        out << "    ParticleSystem2DProp::autoplay = "
+            << (particles.autoplay ? "true" : "false") << ";\n";
+        out << "    ParticleSystem2DProp::emissionRate = "
+            << num(particles.emissionRate) << ";\n";
+        out << "    ParticleSystem2DProp::burstCount = "
+            << particles.burstCount << ";\n";
+        out << "    ParticleSystem2DProp::lifetime = Vec2{"
+            << num(particles.lifetime[0]) << ", "
+            << num(particles.lifetime[1]) << "};\n";
+        out << "    ParticleSystem2DProp::startSpeed = Vec2{"
+            << num(particles.startSpeed[0]) << ", "
+            << num(particles.startSpeed[1]) << "};\n";
+        out << "    ParticleSystem2DProp::startSize = Vec2{"
+            << num(particles.startSize[0]) << ", "
+            << num(particles.startSize[1]) << "};\n";
+        out << "    ParticleSystem2DProp::startColor = Vec4{"
+            << num(particles.startColor[0]) << ", "
+            << num(particles.startColor[1]) << ", "
+            << num(particles.startColor[2]) << ", "
+            << num(particles.startColor[3]) << "};\n";
+        out << "    ParticleSystem2DProp::endColor = Vec4{"
+            << num(particles.endColor[0]) << ", "
+            << num(particles.endColor[1]) << ", "
+            << num(particles.endColor[2]) << ", "
+            << num(particles.endColor[3]) << "};\n";
+        out << "    ParticleSystem2DProp::gravity = Vec2{"
+            << num(particles.gravity[0]) << ", "
+            << num(particles.gravity[1]) << "};\n";
+        out << "    ParticleSystem2DProp::shape = ParticleSystem2DProp::Shape::"
+            << (particles.shape == "circle" ? "Circle"
+                : (particles.shape == "rect" ? "Rect" : "Point")) << ";\n";
+        out << "    ParticleSystem2DProp::shapeSize = Vec2{"
+            << num(particles.shapeSize[0]) << ", "
+            << num(particles.shapeSize[1]) << "};\n";
+        out << "    ParticleSystem2DProp::simulateInWorldSpace = "
+            << (particles.simulateInWorldSpace ? "true" : "false") << ";\n";
+        out << "    ParticleSystem2DProp::blendMode = ParticleSystem2DProp::BlendMode::"
+            << (particles.blendMode == "additive" ? "Additive" : "Alpha") << ";\n";
+        out << "    ParticleSystem2DProp::seed = " << particles.seed << ";\n";
     }
 
     int behaviorIndex = 0;

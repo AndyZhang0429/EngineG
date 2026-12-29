@@ -7,8 +7,13 @@
 #include <engine/objects/properties/GraphicPipeInput.hpp>
 #include <engine/objects/properties/Light.hpp>
 #include <engine/objects/properties/Mesh.hpp>
+#include <engine/objects/properties/ParticleSystem2DProp.hpp>
+#include <engine/objects/properties/ParticleSystemProp.hpp>
 #include <engine/objects/properties/Rect2D.hpp>
 #include <engine/objects/properties/Shader.hpp>
+#include <engine/objects/properties/SpriteProp.hpp>
+#include <engine/objects/properties/SvgProp.hpp>
+#include <engine/objects/properties/VideoProp.hpp>
 
 #include <algorithm>
 #include <stdexcept>
@@ -84,6 +89,49 @@ class GameCameraMeshLight3D final :
     registerProperty(LightProp) {
 };
 
+class GameParticle3D final :
+    public BasicObject,
+    registerProperty(ParticleSystemProp) {
+};
+
+class GameParticleLight3D final :
+    public BasicObject,
+    registerProperty(ParticleSystemProp),
+    registerProperty(LightProp) {
+};
+
+class GameMeshParticle3D final :
+    public BasicObject,
+    registerProperty(MeshProp),
+    registerProperty(ShaderProp),
+    registerProperty(ParticleSystemProp) {
+};
+
+class GameMeshParticleLight3D final :
+    public BasicObject,
+    registerProperty(MeshProp),
+    registerProperty(ShaderProp),
+    registerProperty(ParticleSystemProp),
+    registerProperty(LightProp) {
+};
+
+class GameSkinnedMeshParticle3D final :
+    public BasicObject,
+    registerProperty(MeshProp),
+    registerProperty(ShaderProp),
+    registerProperty(AnimatorProp),
+    registerProperty(ParticleSystemProp) {
+};
+
+class GameSkinnedMeshParticleLight3D final :
+    public BasicObject,
+    registerProperty(MeshProp),
+    registerProperty(ShaderProp),
+    registerProperty(AnimatorProp),
+    registerProperty(ParticleSystemProp),
+    registerProperty(LightProp) {
+};
+
 class GameGroup2D final : public BasicObject2D {
 };
 
@@ -96,6 +144,96 @@ class GameCanvas2D final : public BasicObject2D, registerProperty(CanvasProp) {
 class GameRectCanvas2D final :
     public BasicObject2D,
     registerProperty(Rect2DProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameRectParticle2D final :
+    public BasicObject2D,
+    registerProperty(Rect2DProp),
+    registerProperty(ParticleSystem2DProp) {
+};
+
+class GameRectParticleCanvas2D final :
+    public BasicObject2D,
+    registerProperty(Rect2DProp),
+    registerProperty(ParticleSystem2DProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameSprite2D final : public BasicObject2D, registerProperty(SpriteProp) {
+};
+
+class GameVideo2D final : public BasicObject2D, registerProperty(VideoProp) {
+};
+
+class GameParticle2D final :
+    public BasicObject2D,
+    registerProperty(ParticleSystem2DProp) {
+};
+
+class GameSpriteParticle2D final :
+    public BasicObject2D,
+    registerProperty(SpriteProp),
+    registerProperty(ParticleSystem2DProp) {
+};
+
+class GameVideoParticle2D final :
+    public BasicObject2D,
+    registerProperty(VideoProp),
+    registerProperty(ParticleSystem2DProp) {
+};
+
+class GameSpriteCanvas2D final :
+    public BasicObject2D,
+    registerProperty(SpriteProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameVideoCanvas2D final :
+    public BasicObject2D,
+    registerProperty(VideoProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameSpriteParticleCanvas2D final :
+    public BasicObject2D,
+    registerProperty(SpriteProp),
+    registerProperty(ParticleSystem2DProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameSvg2D final : public BasicObject2D, registerProperty(SvgProp) {
+};
+
+class GameSvgParticle2D final :
+    public BasicObject2D,
+    registerProperty(SvgProp),
+    registerProperty(ParticleSystem2DProp) {
+};
+
+class GameSvgCanvas2D final :
+    public BasicObject2D,
+    registerProperty(SvgProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameSvgParticleCanvas2D final :
+    public BasicObject2D,
+    registerProperty(SvgProp),
+    registerProperty(ParticleSystem2DProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameVideoParticleCanvas2D final :
+    public BasicObject2D,
+    registerProperty(VideoProp),
+    registerProperty(ParticleSystem2DProp),
+    registerProperty(CanvasProp) {
+};
+
+class GameParticleCanvas2D final :
+    public BasicObject2D,
+    registerProperty(ParticleSystem2DProp),
     registerProperty(CanvasProp) {
 };
 
@@ -224,6 +362,7 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
         const bool hasMesh = data->props.mesh.has_value();
         const bool hasLight = data->props.light.has_value();
         const bool hasAnimator = data->props.animator.has_value();
+        const bool hasParticle = data->props.particleSystem.has_value();
 
         std::unique_ptr<BasicObject> preview;
         if(hasCamera){
@@ -236,6 +375,18 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
             }else{
                 preview = std::make_unique<GameCamera3D>();
             }
+        }else if(hasParticle && hasMesh && hasAnimator && hasLight){
+            preview = std::make_unique<GameSkinnedMeshParticleLight3D>();
+        }else if(hasParticle && hasMesh && hasAnimator){
+            preview = std::make_unique<GameSkinnedMeshParticle3D>();
+        }else if(hasParticle && hasMesh && hasLight){
+            preview = std::make_unique<GameMeshParticleLight3D>();
+        }else if(hasParticle && hasMesh){
+            preview = std::make_unique<GameMeshParticle3D>();
+        }else if(hasParticle && hasLight){
+            preview = std::make_unique<GameParticleLight3D>();
+        }else if(hasParticle){
+            preview = std::make_unique<GameParticle3D>();
         }else if(hasMesh && hasAnimator && hasLight){
             preview = std::make_unique<GameSkinnedMeshLight3D>();
         }else if(hasMesh && hasAnimator){
@@ -278,6 +429,45 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
                 copyAnimator(*data->props.animator, *animator);
             }
         }
+        if(data->props.particleSystem.has_value()){
+            if(ParticleSystemProp* particles =
+                   dynamic_cast<ParticleSystemProp*>(raw)){
+                const ParticleSystemPropData& source =
+                    *data->props.particleSystem;
+                particles->texture = source.texture;
+                particles->maxParticles = source.maxParticles;
+                particles->duration = source.duration;
+                particles->loop = source.loop;
+                particles->autoplay = source.autoplay;
+                particles->emissionRate = source.emissionRate;
+                particles->burstCount = source.burstCount;
+                particles->lifetime = {source.lifetime[0], source.lifetime[1]};
+                particles->startSpeed = {source.startSpeed[0], source.startSpeed[1]};
+                particles->startSize = {source.startSize[0], source.startSize[1]};
+                particles->startColor = {
+                    source.startColor[0], source.startColor[1],
+                    source.startColor[2], source.startColor[3]
+                };
+                particles->endColor = {
+                    source.endColor[0], source.endColor[1],
+                    source.endColor[2], source.endColor[3]
+                };
+                particles->gravity = {source.gravity[0], source.gravity[1], source.gravity[2]};
+                particles->shape = source.shape == "sphere"
+                    ? ParticleSystemProp::Shape::Sphere
+                    : (source.shape == "box"
+                        ? ParticleSystemProp::Shape::Box
+                        : ParticleSystemProp::Shape::Point);
+                particles->shapeSize = {
+                    source.shapeSize[0], source.shapeSize[1], source.shapeSize[2]
+                };
+                particles->simulateInWorldSpace = source.simulateInWorldSpace;
+                particles->blendMode = source.blendMode == "additive"
+                    ? ParticleSystemProp::BlendMode::Additive
+                    : ParticleSystemProp::BlendMode::Alpha;
+                particles->seed = source.seed;
+            }
+        }
 
         objects3D_.push_back(std::move(preview));
         byId3D_[id] = raw;
@@ -305,13 +495,49 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
 
         const bool hasRect = data->props.rect.has_value();
         const bool hasCanvas = data->props.canvas.has_value();
+        const bool hasSprite = data->props.sprite.has_value();
+        const bool hasSvg = data->props.svg.has_value();
+        const bool hasVideo = data->props.video.has_value();
+        const bool hasParticle = data->props.particleSystem2D.has_value();
         std::unique_ptr<BasicObject2D> preview;
-        if(hasRect && hasCanvas){
+        if(hasSvg && hasParticle && hasCanvas){
+            preview = std::make_unique<GameSvgParticleCanvas2D>();
+        }else if(hasSvg && hasParticle){
+            preview = std::make_unique<GameSvgParticle2D>();
+        }else if(hasSvg && hasCanvas){
+            preview = std::make_unique<GameSvgCanvas2D>();
+        }else if(hasSvg){
+            preview = std::make_unique<GameSvg2D>();
+        }else if(hasSprite && hasParticle && hasCanvas){
+            preview = std::make_unique<GameSpriteParticleCanvas2D>();
+        }else if(hasSprite && hasParticle){
+            preview = std::make_unique<GameSpriteParticle2D>();
+        }else if(hasSprite && hasCanvas){
+            preview = std::make_unique<GameSpriteCanvas2D>();
+        }else if(hasSprite){
+            preview = std::make_unique<GameSprite2D>();
+        }else if(hasVideo && hasParticle && hasCanvas){
+            preview = std::make_unique<GameVideoParticleCanvas2D>();
+        }else if(hasVideo && hasParticle){
+            preview = std::make_unique<GameVideoParticle2D>();
+        }else if(hasVideo && hasCanvas){
+            preview = std::make_unique<GameVideoCanvas2D>();
+        }else if(hasVideo){
+            preview = std::make_unique<GameVideo2D>();
+        }else if(hasRect && hasParticle && hasCanvas){
+            preview = std::make_unique<GameRectParticleCanvas2D>();
+        }else if(hasRect && hasParticle){
+            preview = std::make_unique<GameRectParticle2D>();
+        }else if(hasRect && hasCanvas){
             preview = std::make_unique<GameRectCanvas2D>();
         }else if(hasRect){
             preview = std::make_unique<GameRect2D>();
+        }else if(hasParticle && hasCanvas){
+            preview = std::make_unique<GameParticleCanvas2D>();
         }else if(hasCanvas){
             preview = std::make_unique<GameCanvas2D>();
+        }else if(hasParticle){
+            preview = std::make_unique<GameParticle2D>();
         }else{
             preview = std::make_unique<GameGroup2D>();
         }
@@ -341,6 +567,84 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
                 if(pipeId > 0 && pipeIt != projectPipes_.end()){
                     canvas->canvas.pipe = pipeIt->second;
                 }
+            }
+        }
+        if(data->props.sprite.has_value()){
+            if(SpriteProp* sprite = dynamic_cast<SpriteProp*>(raw)){
+                const SpritePropData& source = *data->props.sprite;
+                sprite->source = source.source;
+                sprite->color = {
+                    source.color[0], source.color[1], source.color[2], source.color[3]
+                };
+                sprite->uv = {
+                    source.uv[0], source.uv[1], source.uv[2], source.uv[3]
+                };
+                sprite->filter = source.filter == "nearest"
+                    ? SpriteProp::Filter::Nearest
+                    : SpriteProp::Filter::Linear;
+                sprite->flipX = source.flipX;
+                sprite->flipY = source.flipY;
+            }
+        }
+        if(data->props.svg.has_value()){
+            if(SvgProp* svg = dynamic_cast<SvgProp*>(raw)){
+                const SvgPropData& source = *data->props.svg;
+                svg->source = source.source;
+                svg->color = {
+                    source.color[0], source.color[1], source.color[2], source.color[3]
+                };
+            }
+        }
+        if(data->props.video.has_value()){
+            if(VideoProp* video = dynamic_cast<VideoProp*>(raw)){
+                const VideoPropData& source = *data->props.video;
+                video->source = source.source;
+                video->loop = source.loop;
+                video->autoplay = source.autoplay;
+                video->speed = source.speed;
+                video->opacity = source.opacity;
+                video->fit = source.fit == "stretch"
+                    ? VideoProp::Fit::Stretch
+                    : (source.fit == "cover"
+                        ? VideoProp::Fit::Cover
+                        : VideoProp::Fit::Contain);
+            }
+        }
+        if(data->props.particleSystem2D.has_value()){
+            if(ParticleSystem2DProp* particles =
+                   dynamic_cast<ParticleSystem2DProp*>(raw)){
+                const ParticleSystem2DPropData& source =
+                    *data->props.particleSystem2D;
+                particles->texture = source.texture;
+                particles->maxParticles = source.maxParticles;
+                particles->duration = source.duration;
+                particles->loop = source.loop;
+                particles->autoplay = source.autoplay;
+                particles->emissionRate = source.emissionRate;
+                particles->burstCount = source.burstCount;
+                particles->lifetime = {source.lifetime[0], source.lifetime[1]};
+                particles->startSpeed = {source.startSpeed[0], source.startSpeed[1]};
+                particles->startSize = {source.startSize[0], source.startSize[1]};
+                particles->startColor = {
+                    source.startColor[0], source.startColor[1],
+                    source.startColor[2], source.startColor[3]
+                };
+                particles->endColor = {
+                    source.endColor[0], source.endColor[1],
+                    source.endColor[2], source.endColor[3]
+                };
+                particles->gravity = {source.gravity[0], source.gravity[1]};
+                particles->shape = source.shape == "circle"
+                    ? ParticleSystem2DProp::Shape::Circle
+                    : (source.shape == "rect"
+                        ? ParticleSystem2DProp::Shape::Rect
+                        : ParticleSystem2DProp::Shape::Point);
+                particles->shapeSize = {source.shapeSize[0], source.shapeSize[1]};
+                particles->simulateInWorldSpace = source.simulateInWorldSpace;
+                particles->blendMode = source.blendMode == "additive"
+                    ? ParticleSystem2DProp::BlendMode::Additive
+                    : ParticleSystem2DProp::BlendMode::Alpha;
+                particles->seed = source.seed;
             }
         }
 
@@ -510,6 +814,84 @@ void GamePreviewWorld::sync(
                 rect->color = {
                     source.color[0], source.color[1], source.color[2], source.color[3]
                 };
+            }
+        }
+        if(data->props.sprite.has_value()){
+            if(SpriteProp* sprite = dynamic_cast<SpriteProp*>(preview)){
+                const SpritePropData& source = *data->props.sprite;
+                sprite->source = source.source;
+                sprite->color = {
+                    source.color[0], source.color[1], source.color[2], source.color[3]
+                };
+                sprite->uv = {
+                    source.uv[0], source.uv[1], source.uv[2], source.uv[3]
+                };
+                sprite->filter = source.filter == "nearest"
+                    ? SpriteProp::Filter::Nearest
+                    : SpriteProp::Filter::Linear;
+                sprite->flipX = source.flipX;
+                sprite->flipY = source.flipY;
+            }
+        }
+        if(data->props.svg.has_value()){
+            if(SvgProp* svg = dynamic_cast<SvgProp*>(preview)){
+                const SvgPropData& source = *data->props.svg;
+                svg->source = source.source;
+                svg->color = {
+                    source.color[0], source.color[1], source.color[2], source.color[3]
+                };
+            }
+        }
+        if(data->props.video.has_value()){
+            if(VideoProp* video = dynamic_cast<VideoProp*>(preview)){
+                const VideoPropData& source = *data->props.video;
+                video->source = source.source;
+                video->loop = source.loop;
+                video->autoplay = source.autoplay;
+                video->speed = source.speed;
+                video->opacity = source.opacity;
+                video->fit = source.fit == "stretch"
+                    ? VideoProp::Fit::Stretch
+                    : (source.fit == "cover"
+                        ? VideoProp::Fit::Cover
+                        : VideoProp::Fit::Contain);
+            }
+        }
+        if(data->props.particleSystem2D.has_value()){
+            if(ParticleSystem2DProp* particles =
+                   dynamic_cast<ParticleSystem2DProp*>(preview)){
+                const ParticleSystem2DPropData& source =
+                    *data->props.particleSystem2D;
+                particles->texture = source.texture;
+                particles->maxParticles = source.maxParticles;
+                particles->duration = source.duration;
+                particles->loop = source.loop;
+                particles->autoplay = source.autoplay;
+                particles->emissionRate = source.emissionRate;
+                particles->burstCount = source.burstCount;
+                particles->lifetime = {source.lifetime[0], source.lifetime[1]};
+                particles->startSpeed = {source.startSpeed[0], source.startSpeed[1]};
+                particles->startSize = {source.startSize[0], source.startSize[1]};
+                particles->startColor = {
+                    source.startColor[0], source.startColor[1],
+                    source.startColor[2], source.startColor[3]
+                };
+                particles->endColor = {
+                    source.endColor[0], source.endColor[1],
+                    source.endColor[2], source.endColor[3]
+                };
+                particles->gravity = {source.gravity[0], source.gravity[1]};
+                particles->shape = source.shape == "circle"
+                    ? ParticleSystem2DProp::Shape::Circle
+                    : (source.shape == "rect"
+                        ? ParticleSystem2DProp::Shape::Rect
+                        : ParticleSystem2DProp::Shape::Point);
+                particles->shapeSize = {source.shapeSize[0], source.shapeSize[1]};
+                particles->simulateInWorldSpace = source.simulateInWorldSpace;
+                particles->blendMode = source.blendMode == "additive"
+                    ? ParticleSystem2DProp::BlendMode::Additive
+                    : ParticleSystem2DProp::BlendMode::Alpha;
+                particles->seed = source.seed;
             }
         }
     }

@@ -100,6 +100,11 @@ std::string EditorApp::gamePreviewSignature() const{
         signature += object.props.camera.has_value() ? 'c' : '-';
         signature += object.props.graphicPipeInput.has_value() ? 'g' : '-';
         signature += object.props.rect.has_value() ? 'r' : '-';
+        signature += object.props.sprite.has_value() ? 's' : '-';
+        signature += object.props.svg.has_value() ? 'S' : '-';
+        signature += object.props.video.has_value() ? 'V' : '-';
+        signature += object.props.particleSystem.has_value() ? 'p' : '-';
+        signature += object.props.particleSystem2D.has_value() ? 'P' : '-';
         signature += object.props.canvas.has_value() ? 'v' : '-';
         if(object.props.mesh.has_value()){
             signature += '=';
@@ -112,6 +117,30 @@ std::string EditorApp::gamePreviewSignature() const{
         if(object.props.canvas.has_value()){
             signature += '>';
             signature += std::to_string(object.props.canvas->pipe);
+        }
+        if(object.props.sprite.has_value()){
+            signature += '=';
+            signature += object.props.sprite->source;
+        }
+        if(object.props.svg.has_value()){
+            signature += '=';
+            signature += object.props.svg->source;
+        }
+        if(object.props.video.has_value()){
+            signature += '=';
+            signature += object.props.video->source;
+        }
+        if(object.props.particleSystem.has_value()){
+            signature += '=';
+            signature += object.props.particleSystem->texture;
+            signature += ':';
+            signature += std::to_string(object.props.particleSystem->seed);
+        }
+        if(object.props.particleSystem2D.has_value()){
+            signature += '=';
+            signature += object.props.particleSystem2D->texture;
+            signature += ':';
+            signature += std::to_string(object.props.particleSystem2D->seed);
         }
         signature += '@';
         signature += std::to_string(object.parent);

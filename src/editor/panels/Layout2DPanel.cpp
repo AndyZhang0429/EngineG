@@ -204,7 +204,10 @@ void Layout2DPanel::draw(
                     if(object->transform2D.has_value()){
                         Layout2DItem item;
                         item.id = id;
-                        item.hasRect = object->props.rect.has_value();
+                        item.hasRect = object->props.rect.has_value() ||
+                            object->props.sprite.has_value() ||
+                            object->props.svg.has_value() ||
+                            object->props.video.has_value();
                         item.hasCanvas = object->props.canvas.has_value();
                         const Transform2DData& transform =
                             *object->transform2D;
@@ -218,6 +221,16 @@ void Layout2DPanel::draw(
                             item.color = toColor(
                                 object->props.rect->color
                             );
+                        }else if(object->props.sprite.has_value()){
+                            item.color = toColor(
+                                object->props.sprite->color
+                            );
+                        }else if(object->props.svg.has_value()){
+                            item.color = toColor(
+                                object->props.svg->color
+                            );
+                        }else if(object->props.video.has_value()){
+                            item.color = IM_COL32(96, 128, 220, 160);
                         }
                         items.push_back(item);
                     }

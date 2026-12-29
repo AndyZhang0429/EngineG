@@ -282,6 +282,7 @@ bool updateProjectFileReferences(
     const fs::path modelsBase = projectRoot / "Assets" / "Models";
     const fs::path shadersBase = projectRoot / "Assets" / "Shaders";
     const fs::path imagesBase = projectRoot / "Assets" / "Images";
+    const fs::path videosBase = projectRoot / "Assets" / "Videos";
     const fs::path skyboxesBase = projectRoot / "Assets" / "Skyboxes";
     bool changed = false;
 
@@ -301,6 +302,51 @@ bool updateProjectFileReferences(
             changed |= remapStoredPath(
                 object.props.shader->config,
                 shadersBase,
+                oldAbsolute,
+                newAbsolute,
+                oldIsDirectory
+            );
+        }
+        if(object.props.sprite.has_value()){
+            changed |= remapStoredPath(
+                object.props.sprite->source,
+                imagesBase,
+                oldAbsolute,
+                newAbsolute,
+                oldIsDirectory
+            );
+        }
+        if(object.props.svg.has_value()){
+            changed |= remapStoredPath(
+                object.props.svg->source,
+                imagesBase,
+                oldAbsolute,
+                newAbsolute,
+                oldIsDirectory
+            );
+        }
+        if(object.props.video.has_value()){
+            changed |= remapStoredPath(
+                object.props.video->source,
+                videosBase,
+                oldAbsolute,
+                newAbsolute,
+                oldIsDirectory
+            );
+        }
+        if(object.props.particleSystem.has_value()){
+            changed |= remapStoredPath(
+                object.props.particleSystem->texture,
+                imagesBase,
+                oldAbsolute,
+                newAbsolute,
+                oldIsDirectory
+            );
+        }
+        if(object.props.particleSystem2D.has_value()){
+            changed |= remapStoredPath(
+                object.props.particleSystem2D->texture,
+                imagesBase,
                 oldAbsolute,
                 newAbsolute,
                 oldIsDirectory

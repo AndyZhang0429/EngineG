@@ -47,6 +47,10 @@ function(engineg_add_engine)
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/AudioEmitterProp.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/AudioSource2DProp.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/Mesh.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/ParticleSystemProp.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/ParticleSystem2DProp.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/SvgRasterizer.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/VideoProp.cpp"
     )
     set_target_properties(engineg PROPERTIES PREFIX "")
 
@@ -64,6 +68,7 @@ function(engineg_add_engine)
     link_packages(
         engineg PRIVATE
         icu glm glfw vulkan cgltf ufbx assimp stb zlib nlohmann_json openal miniaudio
+        ffmpeg librsvg
     )
     # Engine.hpp exposes EngineRenderContext, whose fields use Vulkan types.
     target_link_libraries(engineg PUBLIC vulkan::vulkan)
@@ -152,6 +157,26 @@ function(engineg_add_test_targets)
     add_test(
         NAME audio_tests
         COMMAND audio_tests
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    )
+
+    engineg_add_executable(particle_tests
+        SOURCES "${PROJECT_SOURCE_DIR}/src/test/particle_tests.cpp"
+        LINK engineg
+    )
+    add_test(
+        NAME particle_tests
+        COMMAND particle_tests
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    )
+
+    engineg_add_executable(svg_tests
+        SOURCES "${PROJECT_SOURCE_DIR}/src/test/svg_tests.cpp"
+        LINK engineg
+    )
+    add_test(
+        NAME svg_tests
+        COMMAND svg_tests
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     )
 
