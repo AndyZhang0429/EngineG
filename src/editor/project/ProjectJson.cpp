@@ -1638,6 +1638,7 @@ std::string serializeObject(const ObjectData& object){
     root["world"] = worldName(object.world);
     root["parent"] = object.parent;
     root["children"] = object.children;
+    root["hidden"] = object.hidden;
 
     if(object.transform.has_value()){
         const TransformData& transform = *object.transform;
@@ -2249,7 +2250,7 @@ bool parseObject(
         root,
         {
             "id", "name", "class", "world", "parent", "children",
-            "transform", "transform2D", "props", "behavior"
+            "hidden", "transform", "transform2D", "props", "behavior"
         },
         "",
         ctx
@@ -2277,6 +2278,7 @@ bool parseObject(
 
     ok = readInt(root, "parent", "", true, parsed.parent, ctx) && ok;
     ok = readIntArray(root, "children", "", true, parsed.children, ctx) && ok;
+    ok = readBool(root, "hidden", "", false, parsed.hidden, ctx) && ok;
 
     const ordered_json* transform = nullptr;
     if(readObjectField(root, "transform", "", false, transform, ctx) && transform != nullptr){

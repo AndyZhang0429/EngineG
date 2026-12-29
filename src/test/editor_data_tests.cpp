@@ -1832,6 +1832,7 @@ void testExtendedProperties(){
     ObjectData imageObject =
         makeObjectData(0, World::TwoD, "CardImage", "CardImage");
     imageObject.props.sprite = sprite;
+    imageObject.hidden = true;
     ObjectData svgObject =
         makeObjectData(0, World::TwoD, "VectorIcon", "VectorIcon");
     svgObject.props.svg = svg;
@@ -1850,6 +1851,7 @@ void testExtendedProperties(){
     ValidationResult parseIssues;
     CHECK(parseObject(imageJson, parsedImage, parseIssues, "Objects/image.json"));
     CHECK(parsedImage.props.sprite.has_value());
+    CHECK(parsedImage.hidden);
     if(parsedImage.props.sprite.has_value()){
         const SpritePropData& loaded = *parsedImage.props.sprite;
         CHECK(loaded.source == "card.png");
@@ -2039,6 +2041,7 @@ void testExtendedProperties(){
     const std::string imageSource = readText(
         root / "Generated" / "Classes" / "CardImage.cpp"
     );
+    CHECK(imageSource.find("hidden = true;") != std::string::npos);
     CHECK(imageSource.find("SpriteProp::source = \"card.png\";") !=
           std::string::npos);
     CHECK(imageSource.find("SpriteProp::filter = SpriteProp::Filter::Nearest;") !=

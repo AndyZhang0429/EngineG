@@ -52,6 +52,10 @@ class BasicObject :
         std::vector<BasicObject*> const_children = {};
         std::vector<BasicObject*> dynamic_children = {};
 
+        // Built-in hidden flag. Hidden objects and their subtrees are skipped
+        // by engine updates and rendering; it cannot be removed like props.
+        bool hidden = false;
+
     protected:
         void registerBehavior(MonoBehavior* behavior);
 

@@ -402,6 +402,7 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
         }
 
         BasicObject* raw = preview.get();
+        raw->hidden = data->hidden;
         if(data->transform.has_value()){
             raw->transform = toTransform(*data->transform);
         }
@@ -543,6 +544,7 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
         }
 
         BasicObject2D* raw = preview.get();
+        raw->hidden = data->hidden;
         if(data->transform2D.has_value()){
             raw->transform2D.position = {
                 data->transform2D->position[0],
@@ -771,6 +773,7 @@ void GamePreviewWorld::sync(
         if(data->transform.has_value()){
             preview->transform = toTransform(*data->transform);
         }
+        preview->hidden = data->hidden;
         if(data->props.mesh.has_value()){
             if(MeshProp* mesh = dynamic_cast<MeshProp*>(preview)){
                 mesh->mesh.color = toVec3(data->props.mesh->color);
@@ -808,6 +811,7 @@ void GamePreviewWorld::sync(
             preview->transform2D.width = data->transform2D->width * width;
             preview->transform2D.height = data->transform2D->height * height;
         }
+        preview->hidden = data->hidden;
         if(data->props.rect.has_value()){
             if(Rect2DProp* rect = dynamic_cast<Rect2DProp*>(preview)){
                 const Rect2DPropData& source = *data->props.rect;

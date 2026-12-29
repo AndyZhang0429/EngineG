@@ -206,6 +206,8 @@
     "engineg.inspector.transform.height": "高度",
     "engineg.inspector.transform.missing": "此世界缺少变换组件。",
     "engineg.inspector.transform.built_in": "变换组件为内置组件，无法移除。",
+    "engineg.inspector.hidden": "隐藏",
+    "engineg.inspector.hidden.built_in": "内置在物体基类上，无法移除；隐藏后跳过更新和渲染。",
     "engineg.inspector.mesh.source": "模型路径",
     "engineg.inspector.mesh.remove": "移除网格",
     "engineg.inspector.shader.config": "配置",

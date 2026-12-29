@@ -21,8 +21,10 @@ Properties and items define intrinsic object fields and optional property compon
 | --- | --- | --- | --- |
 | `transform` | 3D | `TransformProp` | `translate`, `rotate` (quaternion `[x,y,z,w]`), `scale` |
 | `transform2D` | 2D | `Transform2DProp` | `position` (normalized `[x,y,z]`, where z is render order), `width`, `height` (normalized) |
+| `hidden` | 3D / 2D | `BasicObject::hidden` / `BasicObject2D::hidden` | Built-in boolean on the object base; the engine skips updates and rendering for hidden objects and their subtrees. It is not a removable `props` component. |
 
 - `transform`/`transform2D` are not stored as `props` keys.
+- `hidden` is a built-in base-class field stored as a top-level object field, not as a `props` key; it cannot be detached.
 - `behavior` is an ordered script-path array; see [Script Design](script.md) for the rules.
 
 ### 2. Optional property components

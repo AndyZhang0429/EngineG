@@ -206,6 +206,8 @@
     "engineg.inspector.transform.height": "Height",
     "engineg.inspector.transform.missing": "Transform is missing for this world.",
     "engineg.inspector.transform.built_in": "Transform is built in and cannot be removed.",
+    "engineg.inspector.hidden": "Hidden",
+    "engineg.inspector.hidden.built_in": "Built in on the object base and cannot be removed; updates and rendering are skipped.",
     "engineg.inspector.mesh.source": "Source",
     "engineg.inspector.mesh.remove": "Remove Mesh",
     "engineg.inspector.shader.config": "Config",

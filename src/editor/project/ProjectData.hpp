@@ -480,6 +480,8 @@ struct ObjectData {
     World world = World::ThreeD;
     int parent = 0;
     std::vector<int> children;
+    // Built-in flag stored on the object base class. Not a removable prop.
+    bool hidden = false;
     std::optional<TransformData> transform;
     std::optional<Transform2DData> transform2D;
     PropsData props;

@@ -21,8 +21,10 @@
 | --- | --- | --- | --- |
 | `transform` | 3D | `TransformProp` | `translate`、`rotate`（四元数 `[x,y,z,w]`）、`scale` |
 | `transform2D` | 2D | `Transform2DProp` | `position`（归一化 `[x,y,z]`，z 为渲染顺序）、`width`、`height`（归一化） |
+| `hidden` | 3D / 2D | `BasicObject::hidden` / `BasicObject2D::hidden` | 物体基类上的内置 bool；隐藏物体及其子树跳过更新与渲染，不是可移除的 `props` 组件。 |
 
 - `transform`/`transform2D` 不作为 `props` 键保存。
+- `hidden` 是保存在对象顶层字段中的基类内置字段，不写入 `props`，不可解挂。
 - `behavior` 是脚本路径数组，按顺序调用；规则见[脚本设计](script.md)。
 
 ### 2. 可选属性组件

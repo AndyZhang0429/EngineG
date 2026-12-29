@@ -948,7 +948,7 @@ void collectAudio3D(
     const glm::mat4& parentMatrix,
     AudioCollectState& state
 ){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
     const glm::mat4 worldMatrix = parentMatrix * toMatrix(object->transform);
@@ -1006,7 +1006,7 @@ void collectAudio2D(
     BasicObject2D* object,
     AudioSceneSnapshot& snapshot
 ){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
     if(AudioSource2DProp* source = dynamic_cast<AudioSource2DProp*>(object)){
@@ -2002,7 +2002,7 @@ void destroyBehaviorsRecursive(BasicObject* object){
 }
 
 void updateObjectsRecursive(BasicObject* object, double deltaSeconds, AnimationRuntime& animationRuntime){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -2032,7 +2032,7 @@ void updateObjectsRecursive(BasicObject* object, double deltaSeconds, AnimationR
 }
 
 void renderObjectsRecursive(BasicObject* object){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -2134,7 +2134,7 @@ void update2DRecursive(
     double deltaSeconds,
     const std::string& videoDirectory
 ){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -2162,7 +2162,7 @@ void update2DRecursive(
 }
 
 void render2DRecursive(BasicObject2D* object){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -2190,7 +2190,7 @@ void addPipe(std::vector<Pipe*>& pipes, Pipe* pipe){
 }
 
 void collectPipesRecursive(BasicObject* object, std::vector<Pipe*>& pipes){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -2208,7 +2208,7 @@ void collectPipesRecursive(BasicObject* object, std::vector<Pipe*>& pipes){
 }
 
 void collectPipes2DRecursive(BasicObject2D* object, std::vector<Pipe*>& pipes){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -4944,7 +4944,7 @@ void Engine::Impl::buildParticle3DBatches(){
     };
 
     const auto visit = [&](auto&& self, BasicObject* object, const glm::mat4& parent){
-        if(object == nullptr){
+        if(object == nullptr || object->hidden){
             return;
         }
         const glm::mat4 worldMatrix = parent * toMatrix(object->transform);
@@ -14021,7 +14021,7 @@ void Engine::Impl::collectRenderItems(
     std::vector<CameraView>& cameras,
     std::vector<LightView>& lights
 ){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -14085,7 +14085,7 @@ void Engine::Impl::collectCanvases(
     BasicObject2D* object,
     std::vector<CanvasView>& canvases
 ){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -14127,7 +14127,7 @@ void Engine::Impl::collectUiRects(
     BasicObject2D* object,
     std::vector<UiRect>& uiRects
 ){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 
@@ -14316,7 +14316,7 @@ void Engine::Impl::collectParticle3DQuads(
     const std::vector<CameraView>& cameras,
     std::vector<UiRect>& uiRects
 ){
-    if(object == nullptr){
+    if(object == nullptr || object->hidden){
         return;
     }
 

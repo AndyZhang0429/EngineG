@@ -49,6 +49,10 @@ class BasicObject2D :
         std::vector<BasicObject2D*> const_children = {};
         std::vector<BasicObject2D*> dynamic_children = {};
 
+        // Built-in hidden flag. Hidden objects and their subtrees are skipped
+        // by engine updates and rendering; it cannot be removed like props.
+        bool hidden = false;
+
     protected:
         void registerBehavior(MonoBehavior2D* behavior);
 

@@ -328,6 +328,7 @@ std::string generateClassSource(
     out << "#include " << cppString(object.className + ".hpp") << "\n\n";
 
     out << object.className << "::" << object.className << "(){\n";
+    out << "    hidden = " << (object.hidden ? "true" : "false") << ";\n";
 
     if(object.world == World::ThreeD && object.transform.has_value()){
         const TransformData& transform = *object.transform;

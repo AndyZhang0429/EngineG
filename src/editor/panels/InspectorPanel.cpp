@@ -144,6 +144,22 @@ void EditorApp::drawInspectorPanel(){
         ImGui::Unindent();
     }
 
+    if(ImGui::CollapsingHeader(
+           Strings::getString("engineg.inspector.hidden").c_str(),
+           ImGuiTreeNodeFlags_DefaultOpen
+       )){
+        ImGui::Indent();
+        changed |= ImGui::Checkbox(
+            Strings::getString("engineg.inspector.hidden").c_str(),
+            &object->hidden
+        );
+        ImGui::TextDisabled(
+            "%s",
+            Strings::getString("engineg.inspector.hidden.built_in").c_str()
+        );
+        ImGui::Unindent();
+    }
+
     if(object->props.mesh.has_value()){
         ImGui::PushID("mesh");
         if(ImGui::CollapsingHeader(

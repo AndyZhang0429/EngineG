@@ -553,6 +553,7 @@ void PreviewWorld::rebuild(const Project& project, const std::filesystem::path& 
         }
 
         BasicObject* raw = preview.get();
+        raw->hidden = data->hidden;
         if(data->transform.has_value()){
             raw->transform = toTransform(*data->transform);
         }
@@ -673,6 +674,7 @@ void PreviewWorld::sync(const Project& project){
         if(data->transform.has_value()){
             preview->transform = toTransform(*data->transform);
         }
+        preview->hidden = data->hidden;
         if(data->props.mesh.has_value()){
             if(MeshProp* meshProp = dynamic_cast<MeshProp*>(preview)){
                 meshProp->mesh.color = toVec3(data->props.mesh->color);
