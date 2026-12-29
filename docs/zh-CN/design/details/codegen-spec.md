@@ -254,7 +254,6 @@
 | `cubemap`/`shader` 模式下 `skybox` 为空；JSON 不存在、不可读或格式不匹配；cubemap 面路径无效，或路径非空但文件缺失；shader JSON 缺少 `fragment` 或引用的 SPV 缺失 | 警告（渲染器回退） |
 | 相机没有 `graphicPipeInput` / pipe 为空，或画布没有 `canvas.pipe` | 警告 |
 | 2D 同一组（rect / canvas）内 z 重复 | 警告（行为未定义） |
-| 没有 3D 相机 | 警告（引擎默认相机） |
 | 灯光超过 8 个、纹理超过 16 个 | 警告（引擎上限） |
 | 模型/shader 文件不存在 | 警告（构建或运行可能失败） |
 | `Assets/Images` 为空或不存在 | 不出错；生成器只使用 `Scripts/`，不读取 Images |

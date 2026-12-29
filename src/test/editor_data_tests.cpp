@@ -203,7 +203,7 @@ void testCreateOpenAndReopen(){
     CHECK(gitignore.find("*.tmp") != std::string::npos);
 
     CHECK(!session.validation().hasErrors());
-    CHECK(hasIssue(session.validation(), Severity::Warning, "no 3D camera"));
+    CHECK(!hasIssue(session.validation(), Severity::Warning, "no 3D camera"));
 
     const Project& project = session.project();
     CHECK(project.data.name == "Demo");

@@ -2833,13 +2833,6 @@ ValidationResult validateProject(
         }
     }
 
-    if(cameras.empty()){
-        result.addWarning(
-            "Objects/engine.json",
-            Strings::getString("engineg.validation.project.no_camera")
-        );
-    }
-
     if(lightCount > 8){
         result.addWarning(
             "Objects/engine.json",

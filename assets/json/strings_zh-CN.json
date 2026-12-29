@@ -621,7 +621,6 @@
     "engineg.validation.pipe.camera_multiple": "props.graphicPipeInput.pipe：GraphicPipe {0} 被对象 {1} 引用为相机输入",
     "engineg.validation.pipe.no_canvas": "GraphicPipe {0} 没有画布输出（props.canvas.pipe）",
     "engineg.validation.pipe.canvas_multiple": "props.canvas.pipe：GraphicPipe {0} 被对象 {1} 引用为画布输出",
-    "engineg.validation.project.no_camera": "项目没有 3D 相机，引擎将使用默认相机",
     "engineg.validation.project.too_many_lights": "项目有 {0} 个光源，引擎渲染器最多支持 8 个",
     "engineg.validation.project.z_duplicate": "transform2D.position[2]：z={0} 被 {1} 对象 {2} 重复使用（绘制顺序未定义）",
     "engineg.validation.zprop.rect": "矩形",

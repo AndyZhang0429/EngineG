@@ -376,7 +376,6 @@ by `main.cpp` (rebuilt entirely by the generator):
 | In `cubemap`/`shader` modes, `skybox` is empty; the JSON is missing, unreadable, or malformed; a cubemap face path is invalid, or a non-empty path points to a missing file; the shader JSON lacks `fragment` or a referenced SPV is missing | Warning (renderer fallback) |
 | Camera has no `graphicPipeInput` / pipe is empty, or canvas has no `canvas.pipe` | Warning |
 | 2D z is duplicated within the same group (rect / canvas) | Warning (behavior is undefined) |
-| No 3D camera | Warning (engine default camera) |
 | Lights > 8, textures > 16 | Warning (engine limits) |
 | Model/shader file does not exist | Warning (the build or runtime may fail) |
 | `Assets/Images` is empty or missing | No error; the generator uses only `Scripts/` and does not read Images |

@@ -621,7 +621,6 @@
     "engineg.validation.pipe.camera_multiple": "props.graphicPipeInput.pipe: GraphicPipe {0} is referenced as camera input by objects {1}",
     "engineg.validation.pipe.no_canvas": "GraphicPipe {0} has no canvas output (props.canvas.pipe)",
     "engineg.validation.pipe.canvas_multiple": "props.canvas.pipe: GraphicPipe {0} is referenced as canvas output by objects {1}",
-    "engineg.validation.project.no_camera": "project has no 3D camera; the engine will use its default camera",
     "engineg.validation.project.too_many_lights": "project has {0} lights; the engine renderer supports at most 8",
     "engineg.validation.project.z_duplicate": "transform2D.position[2]: z={0} is duplicated by {1} objects {2} (draw order is undefined)",
     "engineg.validation.zprop.rect": "rect",
