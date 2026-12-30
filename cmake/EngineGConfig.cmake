@@ -53,14 +53,43 @@ function(engineg_copy_runtime target)
         file(GLOB _engineg_runtime_libs
             "${_ENGINEG_ROOT}/bin/*${CMAKE_SHARED_LIBRARY_SUFFIX}*")
     endif()
-    foreach(_engineg_lib IN LISTS _engineg_runtime_libs)
-        add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${_engineg_lib}" "$<TARGET_FILE_DIR:${target}>/"
-            COMMENT "Copying ${_engineg_lib} to the project Bin directory"
-            VERBATIM
+    # Use per-DLL output rules so an unchanged DLL is never touched by a
+    # project build. POST_BUILD copy_if_different commands still run for every
+    # DLL whenever the executable or preview runtime is linked, which fails on
+    # locked files such as a DLL held by a running game even when it did not
+    # change.
+    set(_engineg_bin_dir "${CMAKE_CURRENT_SOURCE_DIR}/Bin")
+    string(SHA1 _engineg_copy_hash "${CMAKE_CURRENT_SOURCE_DIR}")
+    set(_engineg_copy_target "engineg_runtime_files_${_engineg_copy_hash}")
+    if(NOT TARGET ${_engineg_copy_target})
+        set(_engineg_runtime_outputs)
+        foreach(_engineg_lib IN LISTS _engineg_runtime_libs)
+            get_filename_component(
+                _engineg_lib_name
+                "${_engineg_lib}"
+                NAME
+            )
+            set(_engineg_runtime_dest
+                "${_engineg_bin_dir}/${_engineg_lib_name}"
+            )
+            add_custom_command(
+                OUTPUT "${_engineg_runtime_dest}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory
+                    "${_engineg_bin_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${_engineg_lib}" "${_engineg_runtime_dest}"
+                DEPENDS "${_engineg_lib}"
+                COMMENT "Copying ${_engineg_lib_name} to the project Bin directory"
+                VERBATIM
+            )
+            list(APPEND _engineg_runtime_outputs "${_engineg_runtime_dest}")
+        endforeach()
+        add_custom_target(
+            ${_engineg_copy_target}
+            DEPENDS ${_engineg_runtime_outputs}
         )
-    endforeach()
+    endif()
+    add_dependencies(${target} ${_engineg_copy_target})
 endfunction()
 
 function(engineg_add_project target)
