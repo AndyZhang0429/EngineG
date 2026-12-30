@@ -1,7 +1,7 @@
 # EngineG 项目结构设计
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/project-structure.md)
-> 状态：v4 草案（2026-12-25 更新）。取代 v3。
+> 状态：v4 草案（2026-12-30 更新）。取代 v3。
 > 代码文档：[ProjectSession](../../help/develop/src/editor/project/ProjectSession.md) · [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md) · [GamePackager](../../help/develop/src/editor/build/GamePackager.hpp.md)
 > 相关文档：[项目属性与引擎组成](project-properties.md) · [属性与物品](properties.md) · [编辑器设计](editor.md)
 
@@ -316,6 +316,7 @@ SDK **不打包 CMake、MinGW(gcc)、glslc**；它们由本机安装并在编辑
 - 编辑器发行版带 SDK（engineg.dll、头文件、CMake config、默认资产；不含导入库）；**CMake、MinGW(gcc)、glslc 不打包**，使用系统安装并在设置中指定路径（自动获取/打包留到发布阶段再定，当前不下载）；
 - 构建命令由编辑器执行：`cmake -S <Project> -B <Project>/Bin/build -G "MinGW Makefiles" -DEngineG_DIR=<sdk>/share/EngineG` → `cmake --build <Project>/Bin/build`；
 - 构建中间文件放 `Bin/build/`，最终 exe 与 DLL 放在 `Bin/`；`Bin/` 整体忽略；
+- `EngineGConfig.cmake` 为每个运行时 DLL 生成独立的 CMake 输出规则，并汇总到按项目目录区分的共享自定义目标，可执行目标与 `<target>Runtime` 都依赖它：只有 `Bin/` 中缺失或源 DLL 比目标 DLL 新的规则才会执行拷贝（`copy_if_different` 进一步跳过内容相同的文件），未改动的 DLL 在增量构建中不会被触碰；不要改回在所有目标上批量添加 `POST_BUILD` 拷贝命令的做法。
 - 若编译器或 CMake 缺失，或与 SDK 工具链不一致，编辑器在构建前报错；**当前版本不自动下载**。
 
 #### 5.4 发布阶段：工具自动获取（以后实现）

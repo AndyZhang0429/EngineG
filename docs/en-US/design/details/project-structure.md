@@ -1,7 +1,7 @@
 # EngineG Project Structure Design
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/project-structure.md)
-> Status: v4 draft (updated 2026-12-25). Supersedes v3.
+> Status: v4 draft (updated 2026-12-30). Supersedes v3.
 > Code documentation: [ProjectSession](../../help/develop/src/editor/project/ProjectSession.md) · [CodeGenerator](../../help/develop/src/editor/codegen/CodeGenerator.md) · [GamePackager](../../help/develop/src/editor/build/GamePackager.hpp.md)
 > Related: [Project Properties and Engine Composition](project-properties.md) · [Properties and Items](properties.md) · [Editor Design](editor.md)
 
@@ -468,6 +468,13 @@ imported; may be committed; not included in export archives):
   → `cmake --build <Project>/Bin/build`;
 - Build intermediates go in `Bin/build/`; the final exe and DLLs go in `Bin/`;
   `Bin/` is ignored as a whole;
+- `EngineGConfig.cmake` creates an independent CMake output rule for each
+  runtime DLL and groups them under a shared custom target keyed by the project
+  directory; both the executable target and `<target>Runtime` depend on it.
+  A rule copies only when its DLL is missing from `Bin/` or the source DLL is
+  newer than the destination (`copy_if_different` further skips files with
+  identical content), so incremental builds do not touch unchanged DLLs. Do not
+  revert to adding bulk `POST_BUILD` copy commands to every target.
 - If the compiler or CMake is missing, or does not match the SDK toolchain, the
   editor reports an error before building; **the current version does not
   download anything automatically**.

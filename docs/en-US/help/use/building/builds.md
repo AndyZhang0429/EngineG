@@ -1,7 +1,7 @@
 # 11. Builds, code generation, and validation
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/building/builds.md)
-> Updated: 2026-12-25
+> Updated: 2026-12-30
 > Manual: [Editor User Manual](../editor-manual.md)
 
 ## 11.1 Project panel
@@ -57,6 +57,11 @@ drop-down with **Build** and **Rebuild (full)**.
   regeneration: stale files are deleted and `EngineState` is rewritten.
 - **Rebuild** additionally removes the `Bin/build` directory, forcing a complete
   recompile of the project.
+- Project builds copy runtime DLLs incrementally per file: a copy rule runs only
+  when the DLL is missing from `Bin/` or its source DLL is newer, so unchanged
+  DLLs are not touched. The executable and `Runtime` targets share the same DLL
+  copy rules, so a running game does not block a build merely because an
+  unchanged DLL is locked.
 - Generated source lives under `Generated/`; build products and the build log
   live under `Bin/`. Do not edit generated files by hand.
 
