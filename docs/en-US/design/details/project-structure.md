@@ -144,6 +144,7 @@ these properties.
 | `propertyPipes` | Optional; integer property pipes. ids are globally unique and record source object/port to target object/port |
 | `pipelineTools` | Optional; image tools / fixed-input nodes (Invert/Blend/Split/Copy/Color/Value/Image) and their parameters |
 | `pipelineLinks` | Optional; typed connections involving tool nodes; node ids may be negative (tools) or positive (objects) |
+| `externalPackages` | Optional; game-project LibraryLoader preference (`useLibraryLoader`) and ordered package recipe names. See [Game Project External Packages](external-packages.md). |
 
 **Binding direction: cameras and Canvases associate with image pipes.**
 A `GraphicPipe` describes only the resource; a camera object points to a pipe id
@@ -494,6 +495,27 @@ flowchart LR
   failures offer a fallback that allows a manual path;
 - The development-time behavior of §5.3 is unchanged: no network access and no
   downloads.
+
+#### 5.5 Game project external packages
+
+Game projects may opt into [LibraryLoader](external-packages.md) for
+third-party libraries. The opt-in setting and package list live in
+`Objects/engine.json.externalPackages`, and the project's `CMakeLists.txt`
+contains the LibraryLoader include, package loads, links, and DLL-copy commands
+only while the setting is enabled.
+
+- LibraryLoader is a Git submodule at `external/libraryloader` in the game
+  project. It is registered when the game enables external packages and
+  detached from the project when they are disabled.
+- Disabling external packages removes LibraryLoader from `CMakeLists.txt` but
+  keeps the `external/libraryloader` working directory and Git metadata so a
+  later enablement can reuse it.
+- Package selection is by recipe name. External headers and libraries are
+  unavailable to a game whose LibraryLoader setting is disabled, regardless of
+  the saved package list.
+- LibraryLoader is used in non-interactive mode for game builds; missing
+  packages are reported in the panel and build log rather than through a
+  directory picker.
 
 ### 6. `.gitignore`
 

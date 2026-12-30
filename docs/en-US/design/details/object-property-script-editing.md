@@ -2,7 +2,7 @@
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/object-property-script-editing.md)
 > Updated: 2026-12-25
-> Related: [Development Plan](../plan.md) · [Properties and Items](properties.md) · [Editor Design](editor.md) · [Script Design](script.md) · [Editor User Manual](../../help/use/editor-manual.md)
+> Related: [Development Plan](../plan.md) · [Properties and Items](properties.md) · [Editor Design](editor.md) · [Script Design](script.md) · [Project Browser Preview and Open](project-browser.md) · [Editor User Manual](../../help/use/editor-manual.md)
 
 ## Overview
 
@@ -17,4 +17,5 @@ Object, property, and script editing covers the object tree, presets, Inspector 
 - [x] Files panel browses `Assets/` and `Scripts/`; files can be dragged onto Mesh Source, Shader Config, Camera Raytracing shader, Image path, or Behaviors.
 - [x] `F2` renames the selected object in Objects, or the selected file/folder in Files. File and folder renames update known project references (Mesh Source, Shader Config, Camera Raytracing shader, Image paths, Behaviors, and matching shader-config SPIR-V paths). Script `.hpp`/`.cpp` renames also rename the paired file, synchronize the class name, and update Behaviors. Required project folders are protected, and target-name collisions are rejected.
 - [x] Component fields are validated and serialized to the project data format.
+- [ ] Single-click Inspector preview and double-click open in the project browser (planned for `0.2.0`; see [Project Browser Preview and Open](project-browser.md)).
 - [x] The same script can be attached to multiple objects; both the Inspector and the Scripts panel can attach an already used script, and each object owns an independent behavior instance.

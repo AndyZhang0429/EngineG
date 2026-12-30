@@ -15,6 +15,8 @@ the same directory layout, file names, and section structure.
 - [Editor UI](design/details/editor-ui.md)
 - [Editor Localization (Strings)](design/details/editor-localization.md)
 - [Git Review Panel](design/details/git-review.md)
+- [Game Project External Packages](design/details/external-packages.md)
+- [Project Browser Preview and Open](design/details/project-browser.md)
 - [Code Generation Specification](design/details/codegen-spec.md)
 - [Script Design](design/details/script.md)
 - [Skeletal Animation System Design (Engine Side)](design/details/skeletal-animation.md)

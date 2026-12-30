@@ -20,6 +20,6 @@ Pipeline and image tools describe camera and canvas nodes, typed ports, image-to
 
 ## Planned: Video Curves
 
-- [ ] The 0.4.0 plan adds a video/image **Curves** processing node: master (RGB) curves at minimum, extensible to separate red, green, and blue channel curves.
+- [ ] The 0.1.4 plan adds a video/image **Curves** processing node: master (RGB) curves at minimum, extensible to separate red, green, and blue channel curves.
 - [ ] Provide a reusable curve editor: add/remove and drag control points, smooth interpolation, reset, and live preview.
 - [ ] Integrate the Curves node with the image graph, code generation, and validation, producing images like the existing image tools.

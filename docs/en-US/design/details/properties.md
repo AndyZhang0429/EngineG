@@ -57,7 +57,7 @@ Properties and items define intrinsic object fields and optional property compon
 
 ### 4. Extended property design
 
-The following properties extend renderable content to 2D images, Live2D, Spine, video, particles, and world-space text. They join collision boxes, SVG, and plain/LaTeX/HTML text in the `0.4.0` "Properties and Items" scope. They keep the rule that objects have no `kind` and capabilities come from the set of `props` keys; persistent fields live in `props`, while runtime state such as playback time and active particle count is not written back to `Objects/`.
+The following properties extend renderable content to 2D images, Live2D, Spine, video, particles, and world-space text. The `sprite`, `svg`, `video`, 3D/2D particle, and built-in `hidden` items are in the current `0.1.0` implementation; plain text and `text3D` are planned for `0.1.1`, collision boxes plus LaTeX and HTML text for `0.1.2`, and Live2D and Spine for `0.1.3`. They keep the rule that objects have no `kind` and capabilities come from the set of `props` keys; persistent fields live in `props`, while runtime state such as playback time and active particle count is not written back to `Objects/`.
 
 | props key | World | C++ property | Purpose |
 | --- | --- | --- | --- |
@@ -240,6 +240,7 @@ These capabilities add runtime and rendering-pipeline requirements only; they ad
 
 - [x] Built-in 3D field `transform`.
 - [x] Built-in 2D field `transform2D`.
+- [x] Built-in `hidden` field on the 3D and 2D object bases.
 - [x] Mesh property `mesh`.
 - [x] Shader property `shader`.
 - [x] Camera property `camera`.
@@ -249,7 +250,7 @@ These capabilities add runtime and rendering-pipeline requirements only; they ad
 - [x] 2D rectangle property `rect`.
 - [x] 2D canvas property `canvas`.
 
-The following items are planned for `0.4.0`.
+The remaining following items are planned across `0.1.1`–`0.1.3`.
 
 - [ ] Implement collision box properties.
 - [x] Support SVG items.

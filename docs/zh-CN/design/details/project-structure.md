@@ -125,6 +125,7 @@
 | `propertyPipes` | 可选；整数属性管线。id 全局唯一，记录源物体/端口到目标物体/端口 |
 | `pipelineTools` | 可选；图像工具/固定输入源节点（反相/混合/分离/复制/颜色/数值/图像）及参数 |
 | `pipelineLinks` | 可选；涉及工具节点的类型化连接，节点 id 可为负（工具）或正（物体） |
+| `externalPackages` | 可选；游戏项目的 LibraryLoader 开关（`useLibraryLoader`）和有序的包配方名列表。见[游戏项目外部包](external-packages.md)。 |
 
 **绑定方向：由相机和画布关联图像管线。** `GraphicPipe` 只描述资源；相机物体用属性 `graphicPipeInput.pipe`、画布物体用属性 `canvas.pipe` 指向管线 id。每个相机/画布最多一个图像管线；每个管线的输入和输出各只有一个，因此每个管线最多被一个相机和一个画布引用。
 
@@ -332,6 +333,15 @@ flowchart LR
 - 下载到编辑器工具缓存（如 `%APPDATA%/EngineG/tools/<component>/<version>/`），校验通过后启用；
 - 版本必须与 SDK `engineg.dll` 的 toolchain 记录一致；获取失败时提供可手动指定路径的回退；
 - 不改变 §5.3 所述的开发期行为：不联网、不下载。
+
+#### 5.5 游戏项目外部包
+
+游戏项目可以选择使用 [LibraryLoader](external-packages.md) 加载第三方库。启用设置和包列表保存在 `Objects/engine.json.externalPackages`；只有启用时，项目的 `CMakeLists.txt` 才包含 LibraryLoader include、包加载、链接和 DLL 复制命令。
+
+- LibraryLoader 是游戏项目中的 Git 子模块，路径为 `external/libraryloader`。游戏启用外部包时登记它，停用时从项目解除登记。
+- 停用外部包会从 `CMakeLists.txt` 中移除 LibraryLoader，但保留 `external/libraryloader` 工作目录和 Git 元数据，便于以后再次启用时复用。
+- 通过配方名选择包。关闭 LibraryLoader 设置的游戏无法使用外部头文件和库，无论保存的包列表是什么。
+- 游戏构建以无交互模式使用 LibraryLoader；缺失的包在面板和构建日志中报告，不弹出目录选择框。
 
 ### 6. `.gitignore`
 
