@@ -248,7 +248,7 @@ the include root.
 | Reversed callbacks | `onReversedUpdate/onReversedRender` run after children; 3D and 2D traverse separately |
 | No behaviors | Empty implementation; no effect on compilation or performance |
 | `getBehavior<T>()` | Hits on the same object; returns null on another object |
-| Input | `isKeyPressed` is true for one frame only; `mouseDelta/scroll` are cleared each frame (see `ToggleRendererBehavior` toggling ray tracing with Enter) |
+| Input | `Engine::Key` mirrors GLFW keyboard key names one-to-one (except `GLFW_KEY_UNKNOWN`); `isKeyPressed` is true for one frame only; `mouseDelta/scroll` are cleared each frame (see `ToggleRendererBehavior` toggling ray tracing with Enter) |
 | dt | 0 on the first frame; maximum 0.1 |
 | Exceptions | update propagates to main; onDestroy during destruction is caught |
 

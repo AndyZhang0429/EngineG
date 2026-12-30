@@ -37,7 +37,7 @@ This manual is organized into the following categories. Select a category to ope
 
 - [Getting Started](getting-started/README.md): quick start, projects, and editor workspace.
 - [Editing](editing/README.md): objects, Inspector, and Files panel.
-- [Scripting](scripting/README.md): Scripts panel and scripting guide.
+- [Scripting](scripting/README.md): Scripts panel, scripting guide, prefabs, and mouse and keyboard input.
 - [Rendering and Views](rendering/README.md): Pipeline, 2D Layout, Scene view, and Game view.
 - [Building](building/README.md): builds, code generation, and validation.
 - [Reference](reference/README.md): shortcuts, input, limitations, and troubleshooting.

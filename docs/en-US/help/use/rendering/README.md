@@ -8,7 +8,7 @@ This category covers the camera/canvas Pipeline, 2D Layout, Scene view, and Game
 
 ## Pages in this category
 
-- [7. Pipeline panel](pipeline.md)
-- [8. 2D Layout panel](layout-2d.md)
-- [9. Scene view](scene-view.md)
-- [10. Game view and runtime](game-view.md)
+- [Pipeline panel](pipeline.md)
+- [2D Layout panel](layout-2d.md)
+- [Scene view](scene-view.md)
+- [Game view and runtime](game-view.md)

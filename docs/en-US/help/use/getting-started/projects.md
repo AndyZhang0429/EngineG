@@ -1,10 +1,10 @@
-# 1. Projects
+# Projects
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/getting-started/projects.md)
 > Updated: 2026-12-25
 > Manual: [Editor User Manual](../editor-manual.md)
 
-## 1.1 Creating a project
+## Creating a project
 
 Use **File → New Project...**, `Ctrl+N`, or **New Project...** on the welcome
 screen. The New Project dialog contains:
@@ -24,7 +24,7 @@ A new project starts with the two root objects `Root3D` and `UiRoot`, copies the
 shader templates into `Assets/Shaders/`, and creates the standard project
 folders and CMake files. It does not start with a camera or canvas.
 
-## 1.2 Opening a project
+## Opening a project
 
 Use **File → Open Project...**, `Ctrl+O`, or **Open Project...** on the welcome
 screen. Choose a project folder containing `data.json` and
@@ -32,7 +32,7 @@ screen. Choose a project folder containing `data.json` and
 
 The welcome screen also lists recently opened projects; click a path to open it.
 
-## 1.3 Saving, closing, and unsaved changes
+## Saving, closing, and unsaved changes
 
 - **File → Save**, `Ctrl+S`, or the **Save** button in the Project panel writes
   the current project data to `Objects/` and `data.json`.
@@ -45,7 +45,7 @@ The welcome screen also lists recently opened projects; click a path to open it.
 - The editor does not auto-save. Builds and runtime starts do not replace the
   separate Save action.
 
-## 1.4 Project folder layout
+## Project folder layout
 
 | Path | Contents |
 | --- | --- |

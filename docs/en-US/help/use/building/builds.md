@@ -1,10 +1,10 @@
-# 11. Builds, code generation, and validation
+# Builds, code generation, and validation
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/building/builds.md)
 > Updated: 2026-12-30
 > Manual: [Editor User Manual](../editor-manual.md)
 
-## 11.1 Project panel
+## Project panel
 
 The Project panel shows the project settings and build controls:
 
@@ -22,7 +22,7 @@ pipeline types, missing behavior scripts, and invalid class names. Typical
 warnings include missing camera or canvas bindings, meshes without a shader, and
 missing or incomplete shader configs.
 
-## 11.2 Build, Rebuild, and Start
+## Build, Rebuild, and Start
 
 | Action | How to invoke | Behavior |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ drop-down with **Build** and **Rebuild (full)**.
    **Start** again. Rebuild also regenerates all generated code and removes
    stale generated classes.
 
-## 11.3 Code generation and stale files
+## Code generation and stale files
 
 - **Build** and **Rebuild** perform full code generation. Changed files are
   written; unchanged generated files are left untouched so CMake can avoid
@@ -65,7 +65,7 @@ drop-down with **Build** and **Rebuild (full)**.
 - Generated source lives under `Generated/`; build products and the build log
   live under `Bin/`. Do not edit generated files by hand.
 
-## 11.4 Build output and errors
+## Build output and errors
 
 Build and Start run on a background thread; the editor remains responsive. A
 modal shows the current stage and the tail of the compiler output. The full build

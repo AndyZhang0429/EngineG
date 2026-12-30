@@ -1,4 +1,4 @@
-# 8. 2D Layout panel
+# 2D Layout panel
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/rendering/layout-2d.md)
 > Updated: 2026-12-25

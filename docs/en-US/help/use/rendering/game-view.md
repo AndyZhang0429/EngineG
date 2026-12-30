@@ -1,4 +1,4 @@
-# 10. Game view and runtime
+# Game view and runtime
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/rendering/game-view.md)
 > Updated: 2026-12-25

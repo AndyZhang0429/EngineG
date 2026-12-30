@@ -8,7 +8,7 @@
 
 ## 本分类页面
 
-- [7. 管线面板](pipeline.md)
-- [8. 2D 布局面板](layout-2d.md)
-- [9. 场景视图](scene-view.md)
-- [10. 游戏视图与运行时](game-view.md)
+- [管线面板](pipeline.md)
+- [2D 布局面板](layout-2d.md)
+- [场景视图](scene-view.md)
+- [游戏视图与运行时](game-view.md)

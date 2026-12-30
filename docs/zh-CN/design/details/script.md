@@ -180,7 +180,7 @@ sequenceDiagram
 | 后序回调 | `onReversedUpdate/onReversedRender` 在子物体之后执行；3D/2D 各自遍历 |
 | 无行为 | 空实现，不影响编译/性能 |
 | `getBehavior<T>()` | 同物体命中，异物体返回 null |
-| 输入 | `isKeyPressed` 只在一帧为真；`mouseDelta/scroll` 每帧清零（见 `ToggleRendererBehavior` 用 Enter 切换光追） |
+| 输入 | `Engine::Key` 与 GLFW 键盘键名一一对应（`GLFW_KEY_UNKNOWN` 除外）；`isKeyPressed` 只在一帧为真；`mouseDelta/scroll` 每帧清零（见 `ToggleRendererBehavior` 用 Enter 切换光追） |
 | dt | 第一帧 0；最大 0.1 |
 | 异常 | update 传播到 main；析构中的 onDestroy 被捕获 |
 

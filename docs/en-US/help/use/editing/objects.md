@@ -1,4 +1,4 @@
-# 3. Objects panel
+# Objects panel
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/editing/objects.md)
 > Updated: 2026-12-25
@@ -12,7 +12,7 @@ The Objects panel shows the hierarchy under the two roots:
 Click an object to select it. The Inspector, Scene viewport, 2D Layout, and
 Pipeline panel use the same selection.
 
-## 3.1 Toolbar actions
+## Toolbar actions
 
 - **Rename** renames the selected object. The same action is available by
   double-clicking an object row, by pressing `F2` while the Objects panel is
@@ -26,7 +26,7 @@ Objects in the root rows cannot be duplicated or deleted. The object **Name** is
 the display name; the class name used for generated C++ code is shown in the
 Inspector.
 
-## 3.2 Adding objects
+## Adding objects
 
 Right-click an object and choose **Add Child**. The available presets depend on
 the target object's world:
@@ -48,7 +48,7 @@ The preset creates an object with these default properties:
 The child is added under the right-clicked object when the worlds match;
 otherwise it is added under the appropriate root.
 
-## 3.3 Reparenting and deleting
+## Reparenting and deleting
 
 - Drag an object onto another object to reparent it. Objects can only be
   reparented within the same world, and an object cannot be moved into its own

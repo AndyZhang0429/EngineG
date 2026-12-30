@@ -7,7 +7,7 @@
 This walkthrough creates a project, adds a camera and a canvas, connects the
 required camera/canvas links, optionally displays a mesh, and runs the result.
 
-## Step 1 — Create the project
+## Create the project
 
 1. Choose **File → New Project...** (`Ctrl+N`).
 2. Enter:
@@ -23,7 +23,7 @@ required camera/canvas links, optionally displays a mesh, and runs the result.
 The project opens with `Root3D` and `UiRoot`; the editor also copies the shader
 templates into `Assets/Shaders/`.
 
-## Step 2 — Add and position the camera
+## Add and position the camera
 
 1. In the Objects panel, right-click `Root3D` and choose **Add Child → Camera**.
 2. Click the new `CameraObject` in the Objects panel, press `F2`, type
@@ -38,16 +38,16 @@ templates into `Assets/Shaders/`.
 With the identity rotation, the camera looks along its local `-Z` axis, toward
 the scene near the origin.
 
-## Step 3 — Add the canvas
+## Add the canvas
 
 1. Right-click `UiRoot` and choose **Add Child → Canvas**.
 2. Select the new `CanvasObject`, press `F2`, rename it `GameCanvas`, and press
    Enter.
 3. For this walkthrough, leave the default 2D transform (position
-   `(0.1, 0.1, 1.0)`, width `0.5`, height `0.5`). Section 8 shows how to move
-   and resize it.
+   `(0.1, 0.1, 1.0)`, width `0.5`, height `0.5`). The
+   [2D Layout panel](../rendering/layout-2d.md) shows how to move and resize it.
 
-## Step 4 — Wire the camera/canvas pipeline
+## Wire the camera/canvas pipeline
 
 1. Focus the Pipeline panel with `Ctrl+4` (or **View → Pipeline**).
 2. If the nodes are off-screen, click **Fit**.
@@ -61,9 +61,9 @@ the scene near the origin.
 
 The first link creates the image pipe and binds it to both objects. The two
 integer links make the camera render at the canvas's current size. This is the
-standard camera-to-canvas setup described in Section 7.1.
+standard camera-to-canvas setup described in the [Pipeline panel](../rendering/pipeline.md).
 
-## Step 5 (optional) — Add a visible mesh
+## Add a visible mesh (optional)
 
 Skip this step if you do not have a model; the camera/canvas project still
 builds and runs. The sample `ninja_head.obj` is self-contained; models with
@@ -87,23 +87,24 @@ receive only the camera skybox ambient term, and ray-traced surfaces are lit by
 secondary bounces into the camera skybox. Add a Light when you need direct
 illumination.
 
-## Step 6 — Save, start, and stop
+## Save, start, and stop
 
 1. Press `Ctrl+S` (or **File → Save**). The Project panel should show **Saved**.
 2. Focus the Game panel (`Ctrl+2`) and click **Start**. The first Start
    validates the project, generates code, builds the project, and loads the
    runtime.
 3. When the build finishes, the Game view runs the generated scene. Without a
-   mesh, the canvas shows the camera's background/clear output; with Step 5,
-   the mesh appears inside the canvas.
+   mesh, the canvas shows the camera's background/clear output; if you added the
+   mesh, it appears inside the canvas.
 4. Click **Stop** to return to the stopped preview.
 
 Expected result: a clean build, a running Game view with the camera image in
 `GameCanvas`, and no validation errors. If Start is disabled or the build fails,
-see Sections 11 and 13.
+see [Builds, code generation, and validation](../building/builds.md) and
+[Limitations and troubleshooting](../reference/limitations.md).
 
 Next, you can:
 
-- add motion with the Bob script example in Section 5.3;
-- try ray tracing on this camera in Section 4.3;
-- rename a referenced file with F2 in Section 6.
+- add motion with the Bob script example in the [Scripts panel](../scripting/scripts-panel.md);
+- try ray tracing on this camera in the [Inspector](../editing/inspector.md);
+- rename a referenced file with F2 in the [Files panel](../editing/files.md).

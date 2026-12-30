@@ -1,4 +1,4 @@
-# 2. Editor workspace
+# Editor workspace
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/getting-started/workspace.md)
 > Updated: 2026-12-25
@@ -39,7 +39,7 @@ The **View** menu focuses panels. The shortcuts shown are the defaults:
 Panel-focus shortcuts require an open project, and keyboard shortcuts are
 suppressed while a popup is open.
 
-## 2.1 Preferences window
+## Preferences window
 
 Use **File → Preferences...** (`Ctrl+,`) to open the Preferences window. The
 **Panel Focus Shortcuts** section maps each `Ctrl+number` slot to a panel,

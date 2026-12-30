@@ -8,4 +8,4 @@ This category covers project builds, code generation, and validation.
 
 ## Pages in this category
 
-- [11. Builds, code generation, and validation](builds.md)
+- [Builds, code generation, and validation](builds.md)

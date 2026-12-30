@@ -9,5 +9,5 @@
 ## 本分类页面
 
 - [快速开始：相机到画布的场景](quick-start.md)
-- [1. 项目](projects.md)
-- [2. 编辑器工作区](workspace.md)
+- [项目](projects.md)
+- [编辑器工作区](workspace.md)

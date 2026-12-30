@@ -1,4 +1,4 @@
-# 7. Pipeline panel
+# Pipeline panel
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/rendering/pipeline.md)
 > Updated: 2026-12-30
@@ -7,7 +7,7 @@
 The Pipeline panel is the graph of camera views, canvases, property pipes, and
 optional image tools.
 
-## 7.1 Nodes and ports
+## Nodes and ports
 
 A node appears for:
 
@@ -44,7 +44,7 @@ not switch to the default camera and does not draw the skybox, background,
 scene, or 3D particles. The Canvas and subsequent image tools still process
 that transparent image.
 
-## 7.2 Connecting and disconnecting
+## Connecting and disconnecting
 
 - Drag an output port to an input port of the same type to connect them.
 - Image ports connect only to image ports; integer ports connect only to
@@ -60,7 +60,7 @@ connections to missing nodes or ports, unconnected required inputs, and cycles
 in the dynamic image graph. These errors appear in the Project panel and block
 Build, Rebuild, and Start.
 
-## 7.3 Tools and fixed inputs
+## Tools and fixed inputs
 
 Right-click empty space in the Pipeline canvas and use **Add tool** or **Add
 fixed input**.
@@ -109,7 +109,7 @@ or OIT transparency. To display only the still image, connect the Image fixed
 input directly to **GameCanvas** `image` instead of using Blend; the camera
 image output may remain unused while its target-size links stay connected.
 
-## 7.4 Working with the graph
+## Working with the graph
 
 - Drag nodes to reposition them.
 - Middle-mouse drag pans the canvas; the mouse wheel zooms.

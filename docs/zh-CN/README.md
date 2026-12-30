@@ -28,6 +28,8 @@
 
 - [编辑器用户手册](help/use/editor-manual.md)
 - [脚本编写指南](help/use/scripting/scripting.md)
+- [预制体与 dynamic_children](help/use/scripting/prefab.md)
+- [鼠标与键盘输入](help/use/scripting/input.md)
 
 ## 开发者文档
 

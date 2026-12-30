@@ -1,4 +1,4 @@
-# 4. Inspector
+# Inspector
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/editing/inspector.md)
 > Updated: 2026-12-25
@@ -15,7 +15,7 @@ Transform is always present and cannot be removed. For 3D objects it exposes
 **Translate**, **Rotate** (a quaternion), and **Scale**. For 2D objects it
 exposes **Position**, **Width**, and **Height**.
 
-## 4.1 Adding and removing properties
+## Adding and removing properties
 
 Use **Add Property...** to add a missing component. The list is filtered by the
 object's world:
@@ -44,13 +44,13 @@ The validation warning about a missing model disappears when the Source file
 exists under `Assets/Models/`. **Remove Mesh** or **Remove Shader** removes only
 the property from the object; it does not delete the model or shader file.
 
-## 4.2 Property reference
+## Property reference
 
 | Component | Fields | Notes |
 | --- | --- | --- |
 | **Mesh** | Source, Color | Source is relative to `Assets/Models/`. Drag a model from Files to the Source field to assign it. Color is an RGB tint. |
 | **Shader** | Config | Config is relative to `Assets/Shaders/`. Drag a JSON config from Files to the Config field. |
-| **Camera** | FOV, Near, Far, Ray tracing, Supersampling, Raytracing shader, Skybox, Clear Color, Skybox JSON, Skybox Time, Skybox Variant | FOV is in radians. Supersampling is an integer from 1 to 16. See [Ray tracing settings](#43-ray-tracing-settings) and [Skybox settings](#45-skybox-settings). |
+| **Camera** | FOV, Near, Far, Ray tracing, Supersampling, Raytracing shader, Skybox, Clear Color, Skybox JSON, Skybox Time, Skybox Variant | FOV is in radians. Supersampling is an integer from 1 to 16. See [Ray tracing settings](#ray-tracing-settings) and [Skybox settings](#skybox-settings). |
 | **Light** | Type, Color, Intensity, Range | Type is `directional` or `point`. |
 | **Graphic Pipe Input** | Pipe | Pipe ID used to bind the camera in the Pipeline panel. |
 | **Animator** | Clip, Speed, Loop, Autoplay | Clip is the animation clip name; an empty clip shows the rest pose. |
@@ -61,7 +61,7 @@ If a camera has a Camera component but no Graphic Pipe Input, the Inspector
 shows a warning and an **Add Graphic Pipe Input** button. Without it, the camera
 does not appear as a Pipeline node.
 
-## 4.3 Ray tracing settings
+## Ray tracing settings
 
 Ray-tracing settings are per camera:
 
@@ -150,7 +150,7 @@ the engine falls back to the built-in ray-tracing shader. To compare renderers,
 create a second camera with another canvas and leave that camera's **Ray
 tracing** off.
 
-## 4.4 Shader assets
+## Shader assets
 
 A mesh shader config is a JSON file under `Assets/Shaders/` with `vertex` and
 `fragment` entries. Skinned meshes can use optional `skinVertex` and
@@ -158,12 +158,12 @@ A mesh shader config is a JSON file under `Assets/Shaders/` with `vertex` and
 config file.
 
 A camera ray-tracing config uses the `shader` entry described in
-[Ray tracing settings](#43-ray-tracing-settings).
+[Ray tracing settings](#ray-tracing-settings).
 
 Skybox shader configs use the separate formats under `Assets/Skyboxes/`
-described in [Skybox settings](#45-skybox-settings).
+described in [Skybox settings](#skybox-settings).
 
-## 4.5 Skybox settings
+## Skybox settings
 
 The **Skybox** group in the **Camera** component controls the camera background:
 
@@ -294,7 +294,7 @@ engine-drawn background layer and should write alpha `0.0` for primary misses if
 that background should remain visible. The engine does not add a default light
 when the scene has no Light object.
 
-## 4.6 Behaviors
+## Behaviors
 
 The **Behaviors** section lists the scripts attached to the selected object.
 

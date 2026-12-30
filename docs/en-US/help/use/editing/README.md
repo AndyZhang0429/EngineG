@@ -8,6 +8,6 @@ This category covers the object hierarchy, property components in the Inspector,
 
 ## Pages in this category
 
-- [3. Objects panel](objects.md)
-- [4. Inspector](inspector.md)
-- [6. Files panel](files.md)
+- [Objects panel](objects.md)
+- [Inspector](inspector.md)
+- [Files panel](files.md)

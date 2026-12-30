@@ -9,5 +9,5 @@ This category covers first-time project setup: the quick-start walkthrough, proj
 ## Pages in this category
 
 - [Quick start: a camera-to-canvas scene](quick-start.md)
-- [1. Projects](projects.md)
-- [2. Editor workspace](workspace.md)
+- [Projects](projects.md)
+- [Editor workspace](workspace.md)

@@ -8,5 +8,5 @@ This category collects shortcuts, input, current limitations, and common fixes.
 
 ## Pages in this category
 
-- [12. Shortcuts and input summary](shortcuts.md)
-- [13. Limitations and troubleshooting](limitations.md)
+- [Shortcuts and input summary](shortcuts.md)
+- [Limitations and troubleshooting](limitations.md)

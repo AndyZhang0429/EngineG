@@ -4,8 +4,11 @@
 > Updated: 2026-12-25
 > Manual: [Editor User Manual](../editor-manual.md)
 
-This category contains the Scripts panel reference and the scripting guide.
+This category contains the Scripts panel reference, the scripting guide, prefab mounting, and input queries.
 
 ## Pages in this category
 
-- [5. Scripts panel](scripts-panel.md)
+- [Scripts panel](scripts-panel.md)
+- [Scripting Guide](scripting.md)
+- [Prefabs and dynamic_children](prefab.md)
+- [Mouse and keyboard input](input.md)

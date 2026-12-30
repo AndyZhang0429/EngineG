@@ -1,4 +1,4 @@
-# 8. 2D 布局面板
+# 2D 布局面板
 
 > 语言：简体中文 · [English (United States)](../../../../en-US/help/use/rendering/layout-2d.md)
 > 更新：2026-12-25

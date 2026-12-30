@@ -27,7 +27,7 @@ EngineG 编辑器是 EngineG 项目的创作工具。你可以用 3D 和 2D 物�
 
 - [入门](getting-started/README.md)：快速开始、项目和编辑器工作区。
 - [编辑](editing/README.md)：对象、检视器和文件面板。
-- [脚本](scripting/README.md)：脚本面板和脚本编写指南。
+- [脚本](scripting/README.md)：脚本面板、脚本编写、预制体和鼠标与键盘输入。
 - [渲染与视图](rendering/README.md)：管线、2D 布局、场景视图和游戏视图。
 - [构建](building/README.md)：构建、代码生成与校验。
 - [参考](reference/README.md)：快捷键、输入、限制和疑难解答。

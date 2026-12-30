@@ -1,4 +1,4 @@
-# 6. Files panel
+# Files panel
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/editing/files.md)
 > Updated: 2026-12-25
@@ -58,7 +58,7 @@ project-relative prefix of every matching Mesh Source is rewritten.
 
 ## Example — Rename a script and its class
 
-This example assumes the `Bob` script from Section 5.3 is attached to `Ninja`.
+This example assumes the `Bob` script from the [Scripts panel](../scripting/scripts-panel.md) walkthrough is attached to `Ninja`.
 
 1. Save, focus Files (`Ctrl+6`), and expand `Scripts/`.
 2. Select `Bob.hpp`, press `F2`, type `Bobbing.hpp`, and press Enter. Selecting

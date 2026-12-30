@@ -1,4 +1,4 @@
-# 9. Scene view
+# Scene view
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/rendering/scene-view.md)
 > Updated: 2026-12-25
@@ -8,7 +8,7 @@ The Scene panel is the 3D editing viewport. It uses the editor camera, not a
 project camera, and shows 3D objects only. Project camera components and 2D
 canvases are configured for the Game view and Pipeline.
 
-## 9.1 Selecting and transforming
+## Selecting and transforming
 
 - Click an object in the viewport to select it.
 - Press `Escape` to deselect.
@@ -26,7 +26,7 @@ canvases are configured for the Game view and Pipeline.
 4. Switch to **Rotate** or **Scale** and drag an axis ring or handle; press
    `Escape` to deselect.
 
-## 9.2 Editor camera controls
+## Editor camera controls
 
 | Input | Action |
 | --- | --- |

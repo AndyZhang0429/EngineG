@@ -1,4 +1,4 @@
-# 10. 游戏视图与运行时
+# 游戏视图与运行时
 
 > 语言：简体中文 · [English (United States)](../../../../en-US/help/use/rendering/game-view.md)
 > 更新：2026-12-25

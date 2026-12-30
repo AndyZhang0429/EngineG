@@ -8,6 +8,6 @@
 
 ## 本分类页面
 
-- [3. 对象面板](objects.md)
-- [4. 检视器](inspector.md)
-- [6. 文件面板](files.md)
+- [对象面板](objects.md)
+- [检视器](inspector.md)
+- [文件面板](files.md)

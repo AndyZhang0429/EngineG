@@ -8,5 +8,5 @@
 
 ## 本分类页面
 
-- [12. 快捷键与输入摘要](shortcuts.md)
-- [13. 限制与疑难解答](limitations.md)
+- [快捷键与输入摘要](shortcuts.md)
+- [限制与疑难解答](limitations.md)

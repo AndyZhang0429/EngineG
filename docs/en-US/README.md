@@ -31,6 +31,8 @@ are reachable from the [Development Plan](design/plan.md).
 
 - [Editor User Manual](help/use/editor-manual.md)
 - [Scripting Guide](help/use/scripting/scripting.md)
+- [Prefabs and dynamic_children](help/use/scripting/prefab.md)
+- [Mouse and keyboard input](help/use/scripting/input.md)
 
 ## Developer documentation
 

@@ -1,10 +1,10 @@
-# 13. Limitations and troubleshooting
+# Limitations and troubleshooting
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/reference/limitations.md)
 > Updated: 2026-12-25
 > Manual: [Editor User Manual](../editor-manual.md)
 
-## 13.1 Current limitations
+## Current limitations
 
 - There is no undo/redo command. Object and script deletion is permanent.
 - F2 renames update known project references and script class names, but they do
@@ -24,7 +24,7 @@
   `Assets/Shaders/` folder, build the project and run the standalone executable
   in `Bin/` (or the equivalent output on non-Windows platforms).
 
-## 13.2 Common fixes
+## Common fixes
 
 - **Build is disabled:** check the Project panel's Validation section and fix
   all errors. Warnings do not block builds.

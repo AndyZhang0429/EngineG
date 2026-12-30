@@ -1,10 +1,10 @@
-# 12. Shortcuts and input summary
+# Shortcuts and input summary
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/reference/shortcuts.md)
 > Updated: 2026-12-25
 > Manual: [Editor User Manual](../editor-manual.md)
 
-## 12.1 Keyboard shortcuts
+## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -29,7 +29,7 @@
 | `Escape` | Deselect in Scene/2D Layout, or cancel an open dialog |
 | `Delete` | Cut the selected pipe in Pipeline |
 
-## 12.2 Mouse gestures
+## Mouse gestures
 
 | Context | Gesture | Action |
 | --- | --- | --- |

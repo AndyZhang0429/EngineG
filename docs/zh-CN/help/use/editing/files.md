@@ -1,4 +1,4 @@
-# 6. 文件面板
+# 文件面板
 
 > 语言：简体中文 · [English (United States)](../../../../en-US/help/use/editing/files.md)
 > 更新：2026-12-25
@@ -41,7 +41,7 @@
 
 ## 示例 — 重命名脚本及其类
 
-此示例假设第 5.3 节创建的 `Bob` 脚本已附加到 `Ninja` 上。
+此示例假设通过[脚本面板](../scripting/scripts-panel.md)创建的 `Bob` 脚本已附加到 `Ninja` 上。
 
 1. 保存，按 `Ctrl+6` 聚焦“文件”面板，展开 `Scripts/`。
 2. 选中 `Bob.hpp`，按 `F2`，输入 `Bobbing.hpp`，然后按 Enter。选中 `Bob.cpp` 执行同样的操作。
