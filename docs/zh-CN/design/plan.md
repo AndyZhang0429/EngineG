@@ -30,15 +30,16 @@
 
 ## 发布计划
 
-下表列出 `0.1.0` 及之后的计划发布。每个版本都包含前一版本的全部能力；范围列只列该版本新增或需要完成的工作。`0.1.0` 及其 `0.1.x` 属性补丁、`0.2.0`、`0.3.0` 为稳定版之前的功能版本，`1.0.0` 为稳定版，`1.1.0` 为稳定版之后的功能版本。`0.1.0` 的范围是当前仓库实现加游戏项目外部包；原 `0.2.0` 的属性范围拆分到 `0.1.1`–`0.1.4`，其后版本重新规划剩余的工具、导出、动画与编辑工作。具体发布日期在版本范围确认后确定。
+下表列出 `0.1.0` 及之后的计划发布。每个版本都包含前一版本的全部能力；范围列只列该版本新增或需要完成的工作。`0.1.0` 及其 `0.1.x` 补丁、`0.2.0`、`0.3.0` 为稳定版之前的功能版本，`1.0.0` 为稳定版，`1.1.0` 为稳定版之后的功能版本。`0.1.0` 的范围是当前仓库实现；原 `0.2.0` 的属性范围拆分到 `0.1.1` 和 `0.1.3`–`0.1.5`，游戏项目外部包位于 `0.1.2`，其后版本重新规划剩余的工具、导出、动画与编辑工作。具体发布日期在版本范围确认后确定。
 
 | 版本 | 优先级 | 范围 | 发布门槛 |
 | --- | --- | --- | --- |
-| 0.1.0 | P1 | **当前实现** 加 [游戏项目外部包](details/external-packages.md)。当前实现包括 [项目属性与引擎组成](details/project-properties.md)、[项目生命周期](details/lifecycle.md)、[首选项与快捷键](details/preferences-shortcuts.md)、[物体、属性与脚本编辑](details/object-property-script-editing.md)（含脚本多物体附着）、[预览与运行时](details/preview-runtime.md)、[管线与图像工具](details/pipeline-image-tools.md)、[图像图功能对等](details/image-graph.md)、[构建、代码生成与运行时模块](details/build-codegen-runtime.md)、[渲染与相机设置](details/rendering-camera.md)、[平台与工具](details/platform-tooling.md)、[项目结构设计](details/project-structure.md)（当前 SDK CMake 包与游戏包）、[音频系统](details/audio.md) v1 以及[文档](details/documentation.md)，并包括[属性与物品](details/properties.md)中已实现的 `sprite`、`svg`（静态文字与滤镜）、`video`、3D/2D 粒子和内置 `hidden` 属性。外部包部分增加 **外部包** 面板、每项目 LibraryLoader 与包设置、受管理的 `CMakeLists.txt` 生成、Git 子模块启用/停用、包名校验、无交互包加载，以及依赖外部包的游戏/运行时构建。 | 当前实现通过自动化测试与验证清单，包括旧项目迁移和已实现属性。外部包面板可往返保存设置；启用项目可添加并复用 LibraryLoader 子模块，生成有效 CMakeLists，把包加载并链接到游戏与运行时目标，部署包 DLL；停用项目移除 LibraryLoader 使用但保留工作目录；包加载不弹出 LibraryLoader 选择框。 |
+| 0.1.0 | P1 | **当前实现** 包括 [项目属性与引擎组成](details/project-properties.md)、[项目生命周期](details/lifecycle.md)、[首选项与快捷键](details/preferences-shortcuts.md)、[物体、属性与脚本编辑](details/object-property-script-editing.md)（含脚本多物体附着）、[预览与运行时](details/preview-runtime.md)、[管线与图像工具](details/pipeline-image-tools.md)、[图像图功能对等](details/image-graph.md)、[构建、代码生成与运行时模块](details/build-codegen-runtime.md)、[渲染与相机设置](details/rendering-camera.md)、[平台与工具](details/platform-tooling.md)、[项目结构设计](details/project-structure.md)（当前 SDK CMake 包与游戏包）、[音频系统](details/audio.md) v1 以及[文档](details/documentation.md)，并包括[属性与物品](details/properties.md)中已实现的 `sprite`、`svg`（静态文字与滤镜）、`video`、3D/2D 粒子和内置 `hidden` 属性。 | 当前实现通过自动化测试与验证清单，包括旧项目迁移和已实现属性。 |
 | 0.1.1 | P4 | [属性与物品](details/properties.md)中的普通文字属性与 `text3D`，使用共享的字体加载、Unicode 文本布局、缺字回退和字形图集基础。这些常用文字功能在首个 `0.1.x` 补丁交付。 | 普通文字与 `text3D` 使用共享布局和字体渲染；换行、自动换行、对齐、字号、行距、缺字回退和 billboard 行为正常；相关测试与验证通过。 |
-| 0.1.2 | P4 | [属性与物品](details/properties.md)中的碰撞箱属性，以及 LaTeX 文字和 HTML 文字属性。 | 碰撞箱与 LaTeX/HTML 文字可用；相关测试与验证通过。 |
-| 0.1.3 | P4 | [属性与物品](details/properties.md)中的 Live2D 和 Spine 属性，包括其可选外部运行时与适配层。 | 启用可选运行时后 Live2D 与 Spine 可用；缺少运行时会报告错误且不降级显示；相关测试与验证通过。 |
-| 0.1.4 | P4 | [管线与图像工具](details/pipeline-image-tools.md)中的视频/图像颜色曲线（Curves）处理节点与可复用曲线编辑器。 | 视频颜色曲线节点与曲线编辑器可用；相关测试与验证通过。 |
+| 0.1.2 | P2 | [游戏项目外部包](details/external-packages.md)：**外部包** 面板、每项目 LibraryLoader 与包设置、受管理的 `CMakeLists.txt` 生成、Git 子模块启用/停用、包名校验、无交互包加载，以及依赖外部包的游戏/运行时构建。 | 面板可往返保存设置；启用项目可添加并复用 LibraryLoader 子模块，生成有效 CMakeLists，把包加载并链接到游戏与运行时目标，部署包 DLL；停用项目移除 LibraryLoader 使用但保留工作目录；包加载不弹出 LibraryLoader 选择框；相关测试与验证通过。 |
+| 0.1.3 | P4 | [属性与物品](details/properties.md)中的碰撞箱属性，以及 LaTeX 文字和 HTML 文字属性。 | 碰撞箱与 LaTeX/HTML 文字可用；相关测试与验证通过。 |
+| 0.1.4 | P4 | [属性与物品](details/properties.md)中的 Live2D 和 Spine 属性，包括其可选外部运行时与适配层。 | 启用可选运行时后 Live2D 与 Spine 可用；缺少运行时会报告错误且不降级显示；相关测试与验证通过。 |
+| 0.1.5 | P4 | [管线与图像工具](details/pipeline-image-tools.md)中的视频/图像颜色曲线（Curves）处理节点与可复用曲线编辑器。 | 视频颜色曲线节点与曲线编辑器可用；相关测试与验证通过。 |
 | 0.2.0 | P2 | [资源工作流](details/asset-workflow.md)的剩余范围（资源选择、编辑器内 GLSL 编译、模型导入、重命名后的引用更新）；[项目浏览器预览与打开](details/project-browser.md)（单击在检视器中预览、双击打开、有预览器的资产显示内容与元信息、GIF 自动播放、带可拖动进度条的可播放音频/视频预览、其他文件只显示元信息、脚本/JSON 优先使用 VS Code）；[项目分发](details/project-distribution.md)与[项目结构](details/project-structure.md)的项目压缩包和 SDK 打包；[图像图功能对等](details/image-graph.md)的工具节点缩略图 | 剩余的资产工作流、项目压缩包与 SDK 打包以及工具节点缩略图完成；单击显示文件详情且不启动应用，双击通过 VS Code/默认路由打开文件，有预览器的资产在检视器中显示内容与元信息而其他文件只显示元信息；GIF 自动播放且没有停止控件，音频/视频预览可播放并可通过拖动进度条跳转；相关测试与验证通过。 |
 | 0.3.0 | P3 | [音视频导出](details/audio-video-export.md)（配置、能力查询与导出任务）；[资源工作流](details/asset-workflow.md)中的骨骼/动画片段元数据与动画编辑界面；[渲染与动画后续工作](details/rendering-animation.md)和[骨骼动画系统设计](details/skeletal-animation.md)中的 `.egm` 骨骼/动画与编辑器动画时间线；[编辑器历史](details/editing-ergonomics.md) | 预览/导出配置与导出任务、骨骼/动画元数据与时间线、`.egm` 骨骼/动画支持、撤销/重做均完成；相关测试与验证通过。 |
 | 1.0.0 | 稳定版 | 完成 `0.1.0`–`0.3.0` 的全部范围 | 所有发布门槛和验证清单通过；文档同步；无阻碍发布的问题。 |
@@ -50,13 +51,13 @@
 - 版本在范围工作与发布门槛全部完成时冻结；本计划不预设发布日期。
 - 发布前运行自动化测试并执行验证清单，为新增范围补充验证项；同步更新用户手册、设计文档、开发者文档和发布说明。
 - 发布时更新 `CMakeLists.txt` 的项目版本、本计划的当前开发版本，并创建版本标签。
-- 按表中顺序执行版本依赖：`0.1.0` 是当前实现加外部包，并作为基线；`0.1.1` 交付普通文字与 `text3D`；`0.1.2` 交付碰撞箱与 LaTeX/HTML 文字；`0.1.3` 交付 Live2D 与 Spine；`0.1.4` 交付视频颜色曲线节点与曲线编辑器；`0.2.0` 完成剩余的资产、项目浏览器、分发与图像图工具；`0.3.0` 在前序版本以及 `0.1.0` 音频系统之上完成导出、动画与编辑体验。
-- `0.1.1`–`0.1.4` 新增的属性使用 `0.1.0` 完成的项目属性、资源与编辑能力。
-- `0.1.3` 的 Live2D 和 Spine 属性依赖用户可提供的外部运行时，默认构建可不启用这些模块；其他属性补丁不依赖它们。
+- 按表中顺序执行版本依赖：`0.1.0` 是当前实现并作为基线；`0.1.1` 交付普通文字与 `text3D`；`0.1.2` 交付游戏项目外部包；`0.1.3` 交付碰撞箱与 LaTeX/HTML 文字；`0.1.4` 交付 Live2D 与 Spine；`0.1.5` 交付视频颜色曲线节点与曲线编辑器；`0.2.0` 完成剩余的资产、项目浏览器、分发与图像图工具；`0.3.0` 在前序版本以及 `0.1.0` 音频系统之上完成导出、动画与编辑体验。
+- `0.1.1` 以及 `0.1.3`–`0.1.5` 新增的属性使用 `0.1.0` 完成的项目属性、资源与编辑能力。
+- `0.1.4` 的 Live2D 和 Spine 属性依赖用户可提供的外部运行时，默认构建可不启用这些模块；其他属性补丁不依赖它们。
 - 属性设计只保留需要引擎、渲染器、解码器或运行时支持的能力；可由行为脚本直接实现的便利组件（帧动画器、billboard、按钮/背包等高层逻辑）不列入属性计划。
 - `1.1.0` 的 Git 检视面板建立在 `1.0.0` 的稳定项目持久化格式与属性 schema 之上；物品级差异按持久化 JSON 做通用比较，后续新增的属性组件和字段沿用该格式即可显示。
-- `0.1.0` 的外部包功能使用游戏项目自己的 LibraryLoader 子模块和包列表；在游戏中启用外部包不改变 EngineG 自身的依赖集合。
-- `0.1.0` 的面板必须无交互运行 LibraryLoader；如果 LibraryLoader 无法关闭选择框或无法自动下载所选包，该限制会阻碍 `0.1.0` 发布门槛，需先修复。
+- `0.1.2` 的外部包功能使用游戏项目自己的 LibraryLoader 子模块和包列表；在游戏中启用外部包不改变 EngineG 自身的依赖集合。
+- `0.1.2` 的面板必须无交互运行 LibraryLoader；如果 LibraryLoader 无法关闭选择框或无法自动下载所选包，该限制会阻碍 `0.1.2` 发布门槛，需先修复。
 
 ## 验证清单
 
