@@ -1,7 +1,7 @@
 # EngineG Script Design
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/script.md)
-> Status: v3 (updated 2026-12-23). Supersedes v2.
+> Status: v3 (updated 2026-12-30). Supersedes v2.
 > Code documentation: [MonoBehavior](../../help/develop/src/engine/objects/MonoBehavior.md) · [MonoBehavior2D](../../help/develop/src/engine/objects/MonoBehavior2D.md) · [ScriptCatalog](../../help/develop/src/editor/scripts/ScriptCatalog.hpp.md)
 > Related: [Editor Design](editor.md) · [Code Generation Specification](codegen-spec.md) · [Skeletal Animation System Design (Engine Side)](skeletal-animation.md)
 
@@ -260,6 +260,16 @@ the include root.
    deliberately kept separate for now to avoid type confusion)?
 3. Should the runtime be selectable per project as single-threaded or
    two-threaded (this affects the script threading contract)?
+
+### 11. Planned for 0.2.1: hiding and locking the cursor
+
+`0.2.1` adds two window cursor state controls for scripts, supporting behaviors such as first-person cameras and mouse-look:
+
+- **Hide cursor**: scripts can hide or show the cursor graphic. The cursor can still move freely, and mouse position, delta, buttons, and wheel remain queryable.
+- **Lock cursor**: scripts can lock or unlock the cursor. While locked, the cursor is hidden and confined to the window, mouse input continues as relative movement, and buttons and wheel remain available; absolute cursor coordinates are not relied on while locked.
+- Unlocking, stopping the Game preview, exiting the standalone runtime, or losing window focus automatically restores a visible, unlocked cursor. The editor's Scene, 2D Layout, and stopped preview are unaffected.
+- Only the hide/show and lock/unlock controls are provided. Screen-to-viewport, world, and ray coordinate conversion, custom cursor images, input rebinding, text input, and an input action system are not provided; scripts perform coordinate conversion themselves.
+- The editor Game preview and the standalone runtime share the same behavior; related tests cover hide/show, lock/unlock, continued input availability, and automatic restoration.
 
 ## Features
 
