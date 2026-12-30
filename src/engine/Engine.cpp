@@ -1287,6 +1287,7 @@ class Engine::Impl {
             glm::mat4 worldMatrix = glm::mat4(1.0f);
             glm::mat4 viewProjection = glm::mat4(1.0f);
             BasicObject* object = nullptr;
+            bool hidden = false;
             glm::vec4 viewport = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
             double renderOrder = 0.0;
             // Integer pipes can feed the camera target size from a canvas
@@ -1586,7 +1587,8 @@ class Engine::Impl {
             uint32_t imageIndex,
             const std::vector<UiRect>& uiRects,
             bool drawOit = true,
-            bool drawUi = true
+            bool drawUi = true,
+            bool clearColor = false
         );
         void createUiPipeline();
         void createParticle3DPipeline();
@@ -8299,7 +8301,10 @@ void Engine::Impl::createRayTracingResources(){
     imageInfo.arrayLayers = 1;
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.usage =
+        VK_IMAGE_USAGE_STORAGE_BIT |
+        VK_IMAGE_USAGE_SAMPLED_BIT |
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     checkVk(vkCreateImage(device_, &imageInfo, nullptr, &rtImage_), "vkCreateImage(RT)");
@@ -9803,11 +9808,15 @@ void Engine::Impl::recordRayTracingCommandBuffer(
         inputBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         inputBarrier.subresourceRange.levelCount = 1;
         inputBarrier.subresourceRange.layerCount = 1;
-        inputBarrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        inputBarrier.dstAccessMask = cameraView.hidden
+            ? VK_ACCESS_TRANSFER_WRITE_BIT
+            : VK_ACCESS_SHADER_WRITE_BIT;
         vkCmdPipelineBarrier(
             commandBuffer,
             VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            cameraView.hidden
+                ? VK_PIPELINE_STAGE_TRANSFER_BIT
+                : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0,
             0,
             nullptr,
@@ -9817,110 +9826,134 @@ void Engine::Impl::recordRayTracingCommandBuffer(
             &inputBarrier
         );
 
-        const GpuSkyboxResource* skyboxResource = findSkyboxResource(
-            cameraView.camera.skyboxMode,
-            cameraView.camera.skybox
-        );
-        int rtSkyboxMode = 0;
-        VkDescriptorSet environmentSet = skyboxFallbackEnvSet_;
         bool shaderEnvironmentBaked = false;
-        if(cameraView.camera.skyboxMode == SkyboxMode::Cubemap &&
-           skyboxResource != nullptr &&
-           skyboxResource->valid &&
-           skyboxResource->descriptorSet != VK_NULL_HANDLE){
-            rtSkyboxMode = 1;
-            environmentSet = skyboxResource->descriptorSet;
-        }else if(cameraView.camera.skyboxMode == SkyboxMode::Shader &&
-                 skyboxResource != nullptr &&
-                 skyboxResource->valid &&
-                 skyboxResource->shaderLayerPipeline != VK_NULL_HANDLE &&
-                 skyboxNoImageLayout_ != VK_NULL_HANDLE &&
-                 imageToolRenderPass_ != VK_NULL_HANDLE &&
-                 skyboxBakedEnvSet_ != VK_NULL_HANDLE &&
-                 skyboxEnvBakeFramebuffers_[0] != VK_NULL_HANDLE){
-            recordSkyboxEnvironmentBake(
+        if(cameraView.hidden){
+            // A hidden ray-traced camera still emits its image, but that image
+            // must be fully transparent instead of tracing the scene.
+            VkClearColorValue transparent{};
+            transparent.float32[0] = 0.0f;
+            transparent.float32[1] = 0.0f;
+            transparent.float32[2] = 0.0f;
+            transparent.float32[3] = 0.0f;
+            VkImageSubresourceRange clearRange{};
+            clearRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            clearRange.baseMipLevel = 0;
+            clearRange.levelCount = 1;
+            clearRange.baseArrayLayer = 0;
+            clearRange.layerCount = 1;
+            vkCmdClearColorImage(
                 commandBuffer,
-                cameraView,
-                *skyboxResource
+                rtImage_,
+                VK_IMAGE_LAYOUT_GENERAL,
+                &transparent,
+                1,
+                &clearRange
             );
-            rtSkyboxMode = 1;
-            environmentSet = skyboxBakedEnvSet_;
-            shaderEnvironmentBaked = true;
+        }else{
+            const GpuSkyboxResource* skyboxResource = findSkyboxResource(
+                cameraView.camera.skyboxMode,
+                cameraView.camera.skybox
+            );
+            int rtSkyboxMode = 0;
+            VkDescriptorSet environmentSet = skyboxFallbackEnvSet_;
+            if(cameraView.camera.skyboxMode == SkyboxMode::Cubemap &&
+               skyboxResource != nullptr &&
+               skyboxResource->valid &&
+               skyboxResource->descriptorSet != VK_NULL_HANDLE){
+                rtSkyboxMode = 1;
+                environmentSet = skyboxResource->descriptorSet;
+            }else if(cameraView.camera.skyboxMode == SkyboxMode::Shader &&
+                     skyboxResource != nullptr &&
+                     skyboxResource->valid &&
+                     skyboxResource->shaderLayerPipeline != VK_NULL_HANDLE &&
+                     skyboxNoImageLayout_ != VK_NULL_HANDLE &&
+                     imageToolRenderPass_ != VK_NULL_HANDLE &&
+                     skyboxBakedEnvSet_ != VK_NULL_HANDLE &&
+                     skyboxEnvBakeFramebuffers_[0] != VK_NULL_HANDLE){
+                recordSkyboxEnvironmentBake(
+                    commandBuffer,
+                    cameraView,
+                    *skyboxResource
+                );
+                rtSkyboxMode = 1;
+                environmentSet = skyboxBakedEnvSet_;
+                shaderEnvironmentBaked = true;
+            }
+
+            const VkPipeline rtPipeline =
+                cameraView.rayTracingPipeline != VK_NULL_HANDLE
+                    ? cameraView.rayTracingPipeline
+                    : rtPipeline_;
+            vkCmdBindPipeline(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_COMPUTE,
+                rtPipeline
+            );
+
+            const VkDescriptorSet sets[] = {
+                descriptorSets_[currentFrame_],
+                rtSceneSet_,
+                environmentSet
+            };
+
+            const uint32_t dynamicOffset = static_cast<uint32_t>(
+                cameraUniformStride_ * cameraView.uniformIndex
+            );
+            vkCmdBindDescriptorSets(
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_COMPUTE,
+                rtPipelineLayout_,
+                0,
+                3,
+                sets,
+                1,
+                &dynamicOffset
+            );
+
+            RtPushConstants pushConstants{};
+            const int supersampling = std::max(
+                cameraView.camera.rayTracingSupersampling,
+                1
+            );
+            pushConstants.counts = glm::ivec4(
+                rtTriangleCount_,
+                rtMaterialCount_,
+                supersampling,
+                static_cast<int>(rtFrameIndex_++)
+            );
+            pushConstants.resolution = glm::vec4(
+                static_cast<float>(rtExtent_.width),
+                static_cast<float>(rtExtent_.height),
+                0.0f,
+                0.0f
+            );
+            pushConstants.skyboxMode = glm::ivec4(
+                rtSkyboxMode,
+                0,
+                0,
+                0
+            );
+            pushConstants.clearColor = glm::vec4(
+                static_cast<float>(cameraView.camera.clearColor.x),
+                static_cast<float>(cameraView.camera.clearColor.y),
+                static_cast<float>(cameraView.camera.clearColor.z),
+                static_cast<float>(cameraView.camera.clearColor.w)
+            );
+            vkCmdPushConstants(
+                commandBuffer,
+                rtPipelineLayout_,
+                VK_SHADER_STAGE_COMPUTE_BIT,
+                0,
+                sizeof(RtPushConstants),
+                &pushConstants
+            );
+            vkCmdDispatch(
+                commandBuffer,
+                (rtExtent_.width + 7) / 8,
+                (rtExtent_.height + 7) / 8,
+                1
+            );
         }
-
-        const VkPipeline rtPipeline =
-            cameraView.rayTracingPipeline != VK_NULL_HANDLE
-                ? cameraView.rayTracingPipeline
-                : rtPipeline_;
-        vkCmdBindPipeline(
-            commandBuffer,
-            VK_PIPELINE_BIND_POINT_COMPUTE,
-            rtPipeline
-        );
-
-        const VkDescriptorSet sets[] = {
-            descriptorSets_[currentFrame_],
-            rtSceneSet_,
-            environmentSet
-        };
-
-        const uint32_t dynamicOffset = static_cast<uint32_t>(
-            cameraUniformStride_ * cameraView.uniformIndex
-        );
-        vkCmdBindDescriptorSets(
-            commandBuffer,
-            VK_PIPELINE_BIND_POINT_COMPUTE,
-            rtPipelineLayout_,
-            0,
-            3,
-            sets,
-            1,
-            &dynamicOffset
-        );
-
-        RtPushConstants pushConstants{};
-        const int supersampling = std::max(
-            cameraView.camera.rayTracingSupersampling,
-            1
-        );
-        pushConstants.counts = glm::ivec4(
-            rtTriangleCount_,
-            rtMaterialCount_,
-            supersampling,
-            static_cast<int>(rtFrameIndex_++)
-        );
-        pushConstants.resolution = glm::vec4(
-            static_cast<float>(rtExtent_.width),
-            static_cast<float>(rtExtent_.height),
-            0.0f,
-            0.0f
-        );
-        pushConstants.skyboxMode = glm::ivec4(
-            rtSkyboxMode,
-            0,
-            0,
-            0
-        );
-        pushConstants.clearColor = glm::vec4(
-            static_cast<float>(cameraView.camera.clearColor.x),
-            static_cast<float>(cameraView.camera.clearColor.y),
-            static_cast<float>(cameraView.camera.clearColor.z),
-            static_cast<float>(cameraView.camera.clearColor.w)
-        );
-        vkCmdPushConstants(
-            commandBuffer,
-            rtPipelineLayout_,
-            VK_SHADER_STAGE_COMPUTE_BIT,
-            0,
-            sizeof(RtPushConstants),
-            &pushConstants
-        );
-        vkCmdDispatch(
-            commandBuffer,
-            (rtExtent_.width + 7) / 8,
-            (rtExtent_.height + 7) / 8,
-            1
-        );
 
         VkImageMemoryBarrier resultBarrier{};
         resultBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -9932,11 +9965,15 @@ void Engine::Impl::recordRayTracingCommandBuffer(
         resultBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         resultBarrier.subresourceRange.levelCount = 1;
         resultBarrier.subresourceRange.layerCount = 1;
-        resultBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        resultBarrier.srcAccessMask = cameraView.hidden
+            ? VK_ACCESS_TRANSFER_WRITE_BIT
+            : VK_ACCESS_SHADER_WRITE_BIT;
         resultBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         vkCmdPipelineBarrier(
             commandBuffer,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            cameraView.hidden
+                ? VK_PIPELINE_STAGE_TRANSFER_BIT
+                : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
             0,
             0,
@@ -10377,7 +10414,8 @@ void Engine::Impl::recordOitComposite(
     uint32_t imageIndex,
     const std::vector<UiRect>& uiRects,
     bool drawOit,
-    bool drawUi
+    bool drawUi,
+    bool clearColor
 ){
     VkClearValue clearValue{};
     clearValue.depthStencil.depth = 1.0f;
@@ -10402,6 +10440,29 @@ void Engine::Impl::recordOitComposite(
     VkRect2D scissor{};
     scissor.extent = swapchainExtent_;
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+    if(clearColor){
+        VkClearAttachment clearAttachment{};
+        clearAttachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        clearAttachment.colorAttachment = 0;
+        clearAttachment.clearValue.color.float32[0] = 0.0f;
+        clearAttachment.clearValue.color.float32[1] = 0.0f;
+        clearAttachment.clearValue.color.float32[2] = 0.0f;
+        clearAttachment.clearValue.color.float32[3] = 0.0f;
+
+        VkClearRect clearRect{};
+        clearRect.rect.offset = {0, 0};
+        clearRect.rect.extent = swapchainExtent_;
+        clearRect.baseArrayLayer = 0;
+        clearRect.layerCount = 1;
+        vkCmdClearAttachments(
+            commandBuffer,
+            1,
+            &clearAttachment,
+            1,
+            &clearRect
+        );
+    }
 
     if(drawOit){
         vkCmdBindPipeline(
@@ -12416,6 +12477,38 @@ void Engine::Impl::recordImageGraphCommandBuffer(
         }
 
         const CameraView& cameraView = cameras[cameraIndex];
+        if(cameraView.hidden){
+            // Keep the camera target alive and send a fully transparent image
+            // into the image graph. Do not render skybox, background, or scene
+            // contents for a hidden camera.
+            VkClearValue hiddenClearValues[2]{};
+            hiddenClearValues[0].color.float32[0] = 0.0f;
+            hiddenClearValues[0].color.float32[1] = 0.0f;
+            hiddenClearValues[0].color.float32[2] = 0.0f;
+            hiddenClearValues[0].color.float32[3] = 0.0f;
+            hiddenClearValues[1] = clearValues[1];
+
+            VkRenderPassBeginInfo hiddenPassInfo{};
+            hiddenPassInfo.sType =
+                VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            hiddenPassInfo.renderPass = renderPass_;
+            hiddenPassInfo.framebuffer = target.framebuffer;
+            hiddenPassInfo.renderArea.offset = {0, 0};
+            hiddenPassInfo.renderArea.extent = {
+                target.width,
+                target.height
+            };
+            hiddenPassInfo.clearValueCount = 2;
+            hiddenPassInfo.pClearValues = hiddenClearValues;
+            vkCmdBeginRenderPass(
+                commandBuffer,
+                &hiddenPassInfo,
+                VK_SUBPASS_CONTENTS_INLINE
+            );
+            vkCmdEndRenderPass(commandBuffer);
+            transitionColorToShaderRead(target.image);
+            continue;
+        }
         const GpuSkyboxResource* skyboxResource = findSkyboxResource(
             cameraView.camera.skyboxMode,
             cameraView.camera.skybox
@@ -13234,9 +13327,10 @@ void Engine::Impl::render(){
 
         if(CameraProp* cameraProp = dynamic_cast<CameraProp*>(previewCamera_)){
             CameraView previewView{};
-        previewView.camera = cameraProp->camera;
+            previewView.camera = cameraProp->camera;
             previewView.worldMatrix = toMatrix(previewCamera_->transform);
             previewView.object = previewCamera_;
+            previewView.hidden = previewCamera_->hidden;
             previewView.rayTracingPipeline = resolveRayTracingPipeline(
                 previewView.camera.raytracingShader
             );
@@ -13945,6 +14039,37 @@ void Engine::Impl::recordCommandBuffer(
         };
         vkCmdSetScissor(commandBuffer, 0, 1, &cameraScissor);
 
+        if(cameras[cameraIndex].hidden){
+            // A hidden camera publishes a fully transparent image instead of
+            // falling through to the default camera or rendering the scene.
+            VkClearAttachment clearAttachments[2]{};
+            clearAttachments[0].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            clearAttachments[0].clearValue.color.float32[0] = 0.0f;
+            clearAttachments[0].clearValue.color.float32[1] = 0.0f;
+            clearAttachments[0].clearValue.color.float32[2] = 0.0f;
+            clearAttachments[0].clearValue.color.float32[3] = 0.0f;
+            clearAttachments[1].aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            clearAttachments[1].clearValue.depthStencil.depth = 1.0f;
+            clearAttachments[1].clearValue.depthStencil.stencil = 0;
+
+            VkClearRect clearRect{};
+            clearRect.rect.offset = {rectX, rectY};
+            clearRect.rect.extent = {
+                static_cast<uint32_t>(rectWidth),
+                static_cast<uint32_t>(rectHeight)
+            };
+            clearRect.baseArrayLayer = 0;
+            clearRect.layerCount = 1;
+            vkCmdClearAttachments(
+                commandBuffer,
+                2,
+                clearAttachments,
+                1,
+                &clearRect
+            );
+            continue;
+        }
+
         if(cameraIndex > 0){
             VkClearAttachment clearAttachment{};
             clearAttachment.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -14157,6 +14282,9 @@ void Engine::Impl::recordCommandBuffer(
     }
 
     for(const CameraView& backgroundCamera : backgroundCameras){
+        if(backgroundCamera.hidden){
+            continue;
+        }
         // The built-in ray-tracing shader samples the skybox and composes
         // clearColor itself, including alpha. Custom ray-tracing shaders keep
         // the engine-drawn background layer so they can write coverage alpha.
@@ -14220,14 +14348,25 @@ void Engine::Impl::recordCommandBuffer(
 
     vkCmdEndRenderPass(commandBuffer);
 
-    if(!cameras.empty()){
+    const bool drawOit =
+        !cameras.empty() && !cameras.back().hidden;
+    if(drawOit){
         recordOitPass(
             commandBuffer,
             items,
             cameras.back().uniformIndex,
             cameras.back().viewport
         );
-        recordOitComposite(commandBuffer, imageIndex, uiRects, true, drawUi);
+    }
+    if(!cameras.empty()){
+        recordOitComposite(
+            commandBuffer,
+            imageIndex,
+            uiRects,
+            drawOit,
+            drawUi,
+            !drawOit
+        );
     }
 
     checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
@@ -14240,17 +14379,23 @@ void Engine::Impl::collectRenderItems(
     std::vector<CameraView>& cameras,
     std::vector<LightView>& lights
 ){
-    if(object == nullptr || object->hidden){
+    if(object == nullptr){
+        return;
+    }
+
+    CameraProp* cameraProp = dynamic_cast<CameraProp*>(object);
+    if(object->hidden && cameraProp == nullptr){
         return;
     }
 
     const glm::mat4 worldMatrix = parentMatrix * toMatrix(object->transform);
 
-    if(CameraProp* cameraProp = dynamic_cast<CameraProp*>(object)){
+    if(cameraProp != nullptr){
         CameraView cameraView{};
         cameraView.camera = cameraProp->camera;
         cameraView.worldMatrix = worldMatrix;
         cameraView.object = object;
+        cameraView.hidden = object->hidden;
         cameraView.rayTracingPipeline = resolveRayTracingPipeline(
             cameraView.camera.raytracingShader
         );
@@ -14261,6 +14406,12 @@ void Engine::Impl::collectRenderItems(
                 pipeProp->pipe->bindInput(object);
             }
         }
+    }
+
+    // A hidden camera still emits a camera view (so its image-graph output
+    // exists), but none of its children should be drawn or collected.
+    if(object->hidden){
+        return;
     }
 
     if(LightProp* lightProp = dynamic_cast<LightProp*>(object)){
@@ -14645,6 +14796,9 @@ void Engine::Impl::collectParticle3DQuads(
             const bool additive =
                 particles->blendMode == ParticleSystemProp::BlendMode::Additive;
             for(const CameraView& camera : cameras){
+                if(camera.hidden){
+                    continue;
+                }
                 const glm::mat4& viewProjection = camera.viewProjection;
                 const glm::vec4 viewport = camera.viewport;
                 const glm::vec3 right = glm::normalize(
