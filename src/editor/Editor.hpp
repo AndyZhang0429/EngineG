@@ -266,6 +266,7 @@ void syncPipelineMappingGraph();
         bool gameRunning_ = false;
         bool runtimeActive_ = false;
         bool gameStopRequested_ = false;
+        double logicAccumulator_ = 0.0;
 
         // In-process runtime module.
         engineg::platform::RuntimeLibrary runtimeLibrary_;
@@ -372,6 +373,7 @@ void syncPipelineMappingGraph();
         bool projectWindowResizable_ = true;
         float projectAudioMasterVolume_ = 0.85f;
         bool projectAudioMuted_ = false;
+    double projectLogicFrameRate_ = kEngineLogicFrameRateDefault;
         char openProjectPath_[1024] = {};
         int newObjectPreset_ = 0;
         std::vector<std::string> recentProjects_;

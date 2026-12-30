@@ -147,12 +147,14 @@ void EditorApp::drawInspectorPanel(){
     if(ImGui::CollapsingHeader(
            Strings::getString("engineg.inspector.hidden").c_str(),
            ImGuiTreeNodeFlags_DefaultOpen
-       )){
+        )){
         ImGui::Indent();
+        ImGui::PushID("hidden-value");
         changed |= ImGui::Checkbox(
             Strings::getString("engineg.inspector.hidden").c_str(),
             &object->hidden
         );
+        ImGui::PopID();
         ImGui::TextDisabled(
             "%s",
             Strings::getString("engineg.inspector.hidden.built_in").c_str()

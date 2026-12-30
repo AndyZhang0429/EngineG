@@ -2254,6 +2254,97 @@ void testTextProperties(){
     fs::remove_all(root, removeError);
 }
 
+void testLogicFrameRateData(){
+    // Missing logic data defaults to 60 Hz.
+    {
+        ValidationResult issues;
+        ProjectData data;
+        CHECK(parseProjectData(
+            R"({
+  "format": "engineg.data",
+  "version": 2,
+  "name": "Logic",
+  "target": "Logic",
+  "engine": { "audio": { "masterVolume": 0.5, "muted": false } }
+})",
+            data,
+            issues,
+            "data.json"
+        ));
+        CHECK(issues.issues.empty());
+        CHECK(data.engine.logic.frameRate == 60.0);
+    }
+
+    // Unknown fields inside engine.logic are rejected.
+    {
+        ValidationResult issues;
+        ProjectData data;
+        CHECK(!parseProjectData(
+            R"({
+  "format": "engineg.data",
+  "version": 2,
+  "name": "Logic",
+  "target": "Logic",
+  "engine": { "logic": { "frameRate": 30, "bogus": 1 } }
+})",
+            data,
+            issues,
+            "data.json"
+        ));
+        CHECK_ISSUE(issues, Severity::Error, "engine.logic.bogus: unknown field");
+    }
+
+    const fs::path root = makeTempRoot("logic_fps");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+    CHECK(session.project().data.engine.logic.frameRate == 60.0);
+    session.project().data.engine.logic.frameRate = 30.5;
+    CHECK(session.save(error));
+
+    ProjectSession reopened;
+    CHECK(reopened.open(root, error));
+    CHECK(reopened.project().data.engine.logic.frameRate == 30.5);
+    CHECK(!hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+
+    CHECK(CodeGenerator::generate(reopened.project(), root, error));
+    const std::string propertiesHeader =
+        readText(root / "Generated" / "EngineProperties.hpp");
+    CHECK(propertiesHeader.find("properties.logic.frameRate = 30.5;") !=
+          std::string::npos);
+    const std::string mainSource = readText(root / "Generated" / "main.cpp");
+    CHECK(mainSource.find(
+        "logicFrameLoop(engine, projectEngineProperties().logic.frameRate);") !=
+        std::string::npos);
+    CHECK(mainSource.find("engine.advance(fixedDelta);") != std::string::npos);
+    CHECK(mainSource.find("engine.pollEvents();") != std::string::npos);
+
+    reopened.project().data.engine.logic.frameRate = 0.0;
+    CHECK(hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    reopened.project().data.engine.logic.frameRate = -0.5;
+    CHECK(hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    reopened.project().data.engine.logic.frameRate = 0.5;
+    CHECK(!hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    reopened.project().data.engine.logic.frameRate = 1001.25;
+    CHECK(!hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    reopened.project().data.engine.logic.frameRate = 1.0e9;
+    CHECK(!hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    reopened.project().data.engine.logic.frameRate = std::numeric_limits<double>::quiet_NaN();
+    CHECK(hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    reopened.project().data.engine.logic.frameRate = 1.0;
+    CHECK(!hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    reopened.project().data.engine.logic.frameRate = 1000.0;
+    CHECK(!hasIssue(validateProject(reopened.project(), root), Severity::Error, "engine.logic"));
+    CHECK(sanitizeEngineLogicFrameRate(0.0) == 60.0);
+    CHECK(sanitizeEngineLogicFrameRate(-1.0) == 60.0);
+    CHECK(sanitizeEngineLogicFrameRate(std::numeric_limits<double>::infinity()) == 60.0);
+    CHECK(sanitizeEngineLogicFrameRate(std::numeric_limits<double>::quiet_NaN()) == 60.0);
+    CHECK(sanitizeEngineLogicFrameRate(0.5) == 0.5);
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
 } // namespace
 
 int main(){
@@ -2270,6 +2361,7 @@ int main(){
     testCodeGeneratorBasics();
     testSkyboxData();
     testAudioProjectData();
+    testLogicFrameRateData();
     testAudioEqCurveData();
     testExtendedProperties();
     testTextProperties();

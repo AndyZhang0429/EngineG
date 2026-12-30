@@ -10,7 +10,7 @@
 
 ## 设计细节
 
-- 项目标识与引擎默认配置属于项目属性；默认窗口与音频设置保存在其中。
+- 项目标识与引擎默认配置属于项目属性；默认窗口、音频与逻辑帧率设置保存在其中。
 - 旧版项目数据在读取时迁移到新的引擎属性分组；版本或字段不合法时拒绝加载。
 - 引擎在构造时接收并持有只读项目属性，据此创建窗口和音频系统；运行期修改不写回项目。
 - 运行期的引擎分为图形与音频两个部分，共享生命周期和线程边界。
@@ -46,6 +46,9 @@
     "audio": {
       "masterVolume": 0.85,
       "muted": false
+    },
+    "logic": {
+      "frameRate": 60
     }
   }
 }
@@ -82,14 +85,22 @@
 
 `engine.graphics` 与 `engine.audio` 是开放分组：后续增加引擎级属性（如显示/质量选项或更多音频默认）时，直接放入对应分组；任何不属于引擎的编辑器本地设置都不写入 `data.json`。
 
-#### 2.3 版本与迁移
+#### 2.3 `engine.logic`（逻辑帧率）
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `frameRate` | number（double），> 0 | `60` | 游戏运行逻辑帧率（Hz），可为小数，无上限；输入不符合（非正数或非有限值）时回退为 60。每个逻辑步固定推进 `1 / frameRate` 秒 |
+
+生成程序与编辑器内嵌的游戏运行时都按该帧率固定步进逻辑；渲染仍按显示帧率刷新，不随逻辑帧率变化。逻辑帧率越高，行为更新越频繁；越低，单步推进的时间越长。
+
+#### 2.4 版本与迁移
 
 - `format` 仍为 `engineg.data`，`version` 升为 `2`；更高版本拒绝打开。
 - 读取 v1 时自动迁移到 v2：
   - 顶层 `window { width, height, title }` → `engine.graphics.window`，补 `x: null`、`y: null`、`resizable: true`；
-  - `engine.audio` 使用上表默认值；
+  - `engine.audio` 与 `engine.logic` 使用上表默认值；
   - 内存中升级为 v2，保存或导出时写 v2；导入包同时接受 v1 与 v2。
-- v2 拒绝顶层 `window` 与 `engine.graphics` / `engine.audio` 内的未知字段（与现有严格 schema 风格一致）。
+- v2 拒绝顶层 `window` 与 `engine.graphics` / `engine.audio` / `engine.logic` 内的未知字段（与现有严格 schema 风格一致）。
 - 打开、导入、校验和生成器都以 v2 的规范化结构为准；v1 数据只出现在读取边界。
 
 ### 3. EngineProperties 与生成代码
@@ -114,6 +125,7 @@
 
 - `engine.properties()` 返回构造时的只读 `EngineProperties`；
 - 运行期可变的只有由显式 API 管理的状态：窗口大小/位置由窗口系统改变，音频输出由 `engine.audio().setMasterVolume()` / `setMuted()` 改变；这些运行态变化不会写回项目属性；
+- `engine.logic.frameRate` 由生成程序与编辑器游戏运行时读取，分别驱动各自的固定步长逻辑循环；
 - 编辑器内嵌的 Scene/静态 Game 预览 `Engine` 使用编辑器自身的预览属性（嵌入编辑器窗口），不播放音频，不套用项目的默认窗口位置/大小；只有通过“开始”运行游戏测试或生成程序（构建后运行，或外部启动）时才使用项目的音频配置；
 - 脚本可通过 `engine().properties()` 读取项目属性，并通过 `engine().audio()` / `engine().graphics()` 访问两部分。
 
@@ -161,12 +173,13 @@ flowchart TB
 
 ### 5. 编辑器与校验影响
 
-- **新建项目对话框**：新增 `Window default X`、`Window default Y`（可选，留空表示居中）和 `Resizable`；窗口默认标题、窗口默认宽度与窗口默认高度沿用现有字段；音频的全局管线使用 `engine.json` 中的 `audioPipeline` 默认值、`masterVolume=0.85`、`muted=false`。
-- **“项目”面板与项目属性编辑**：显示并可编辑 `data.json.engine.graphics.window` 的全部字段与 `engine.audio`（masterVolume、muted）；提交走 `SetProjectCommand`，保存时写 v2。
+- **新建项目对话框**：新增 `Window default X`、`Window default Y`（可选，留空表示居中）、`Resizable` 和逻辑帧率；窗口默认标题、窗口默认宽度与窗口默认高度沿用现有字段；音频的全局管线使用 `engine.json` 中的 `audioPipeline` 默认值、`masterVolume=0.85`、`muted=false`。
+- **“项目”面板与项目属性编辑**：显示并可编辑 `data.json.engine.graphics.window` 的全部字段、`engine.audio`（masterVolume、muted）与 `engine.logic.frameRate`；提交走 `SetProjectCommand`，保存时写 v2。
 - **校验**：
   - `window.width/height > 0`，`x`/`y` 为 null 或整数，`title` 为字符串，`resizable` 为布尔；
   - `audioPipeline` 与音频节点图按音频设计校验；旧版 `data.json.engine.audio.pipeline` 路径字段不再使用；
   - `masterVolume ∈ [0,1]`，`muted` 为布尔；
+  - `logic.frameRate` 为大于 0 的有限浮点数（double），可为小数，无上限；
   - v1 自动迁移，v2 拒绝顶层 `window` 和 `engine` 内的未知字段。
 - **生成器**：读取并规范化 v2，生成 `Generated/EngineProperties.hpp`；`main.cpp` 用它构造 `Engine`；`--check` 比较该文件。
 - **测试**（后续实现时）：`data.json` v1→v2 迁移、默认值、非法窗口/音频属性校验、生成头文件内容、`Engine` 按属性创建窗口和音频默认、`engine.properties()` 只读性、编辑器面板往返。

@@ -176,7 +176,7 @@ An export job is a runtime task independent of preview configuration and the cam
 | Parameter | Type/unit | Semantics |
 | --- | --- | --- |
 | `sampleRate` | positive integer, Hz | Sample rate of the exported audio; affects only the export result and does not change the real-time preview audio device sample rate. |
-| `logicFrameRate` | positive integer, Hz | Logic simulation frame rate; each logic step advances exactly `1 / logicFrameRate` seconds, independent of the render frame rate. |
+| `logicFrameRate` | positive number (double), Hz | Logic simulation frame rate, fractional values allowed; each logic step advances exactly `1 / logicFrameRate` seconds, independent of the render frame rate. |
 | `renderFrameRate` | positive integer, fps | Render frame rate of the output video; logic frames and render frames need not be 1:1. |
 | `simulationFrames` (equivalent `simulationTime`) | positive integer frames / seconds | Simulation length. The canonical value is the simulation frame count; `simulationTime = simulationFrames / logicFrameRate` seconds. The export UI may accept simulation frames or time and convert to an integer simulation frame count using the logic frame rate. |
 

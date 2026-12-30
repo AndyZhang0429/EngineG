@@ -65,6 +65,9 @@ Not generated: `CMakeLists.txt`, `.gitignore`, scripts, or assets.
     "audio": {
       "masterVolume": 0.85,
       "muted": false
+    },
+    "logic": {
+      "frameRate": 60
     }
   }
 }
@@ -72,12 +75,14 @@ Not generated: `CMakeLists.txt`, `.gitignore`, scripts, or assets.
 
 - `version` is currently 2. When reading v1, the top-level `window` is migrated
   to `engine.graphics.window` (`x`/`y` null, `resizable` true) and
-  `engine.audio` takes its defaults; saves and generation always write v2.
+  `engine.audio` and `engine.logic` take their defaults; saves and generation always write v2.
 - `engine.graphics.window`: `x`/`y` are null or integers (null centers the
   window in the primary display's work area), `width`/`height` > 0, `title` is a
   string, and `resizable` is a boolean.
 - `engine.audio`: `masterVolume` is in `[0,1]` and `muted` is a boolean; global
-audio pipeline settings live in `audioPipeline` inside `Objects/engine.json`.
+ audio pipeline settings live in `audioPipeline` inside `Objects/engine.json`.
+- `engine.logic`: `frameRate` is a finite floating-point number (double) > 0, fractional values allowed, with no upper limit (default 60) giving the
+  logic step frequency in Hz.
 - The generator does not scatter project properties into constructor arguments
   in `main.cpp`; it generates `EngineProperties.hpp` instead. See
   [Project Properties and Engine Composition](project-properties.md) for
@@ -312,8 +317,10 @@ Canvas:
   before constructing `EngineState` (the model's `loadModel` needs it).
 - `EngineState` must be declared before `Engine` (so that `Engine` is destroyed
   first, triggering the behaviors' `onDestroy`).
-- The logic thread runs at a fixed 1/60 step, and the render thread calls
-  `render()`. Exception handling follows `src/test/main.cpp`.
+- The logic thread runs at a fixed step of `1 / frameRate` seconds from
+  `engine.logic.frameRate`, and the render thread calls `render()`. The logic
+  loop pumps window events every pass, keeping the window and input responsive
+  even at low logic frame rates. Exception handling follows `src/test/main.cpp`.
 - `Threads::Threads` is required, and the SDK's `engineg.dll` must be linked
   (MinGW can link the DLL directly; the SDK provides no import library).
 

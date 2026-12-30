@@ -10,7 +10,7 @@ Project properties and engine composition define the project's engine defaults a
 
 ## Design Details
 
-- Project identity and engine defaults belong to project properties; default window and audio settings are stored there.
+- Project identity and engine defaults belong to project properties; default window, audio, and logic frame-rate settings are stored there.
 - Legacy project data is migrated to the new engine-property group when read; invalid versions or fields are rejected.
 - The engine receives and owns read-only project properties at construction and creates the window and audio system from them; runtime changes are not written back to the project.
 - At runtime, the engine is split into graphics and audio parts that share lifecycle and thread boundaries.
@@ -56,6 +56,9 @@ Project properties and engine composition define the project's engine defaults a
     "audio": {
       "masterVolume": 0.85,
       "muted": false
+    },
+    "logic": {
+      "frameRate": 60
     }
   }
 }
@@ -104,18 +107,26 @@ properties (such as display/quality options or more audio defaults) go directly
 into the corresponding group; editor-local settings that do not belong to the
 engine are never written to `data.json`.
 
-#### 2.3 Version and migration
+#### 2.3 `engine.logic` (logic frame rate)
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `frameRate` | number (double), > 0 | `60` | Runtime logic frame rate (Hz), fractional values allowed, with no upper limit; invalid input (non-positive or non-finite) falls back to 60. Each logic step advances exactly `1 / frameRate` seconds |
+
+Generated programs and the editor's in-process game runtime step logic at this fixed rate; rendering continues at the display refresh rate. Higher rates update behaviors more often, while lower rates advance more time per step.
+
+#### 2.4 Version and migration
 
 - `format` remains `engineg.data` and `version` rises to `2`; newer versions
   are rejected.
 - When v1 is read, it migrates automatically to v2:
   - top-level `window { width, height, title }` → `engine.graphics.window`, with
     `x: null`, `y: null`, and `resizable: true` added;
-  - `engine.audio` uses the defaults in the table above;
+  - `engine.audio` and `engine.logic` use the defaults in the tables above;
   - the in-memory data is upgraded to v2, and saving or exporting writes v2;
     import accepts both v1 and v2.
 - v2 rejects a top-level `window` field and unknown fields in
-  `engine.graphics` / `engine.audio` (matching the existing strict schema
+  `engine.graphics` / `engine.audio` / `engine.logic` (matching the existing strict schema
   style).
 - Opening, importing, validation, and the generator all use the normalized v2
   structure; v1 data appears only at the read boundary.
@@ -152,6 +163,8 @@ Generated `main.cpp`:
   position are changed by the window system, and audio output is changed by
   `engine.audio().setMasterVolume()` / `setMuted()`; these runtime changes are
   never written back to project properties;
+- `engine.logic.frameRate` is read by generated programs and by the editor's
+  game runtime to drive their fixed-timestep logic loops;
 - The embedded Scene/static Game preview `Engine` in the editor uses the editor's own
   preview properties (an embedded editor window) and does not play audio; it
   does not use the project's default window position/size. A game test or
@@ -233,12 +246,12 @@ test uses the project audio configuration in `Generated/EngineProperties.hpp`.
 ### 5. Editor and validation impact
 
 - **New Project dialog**: add `Window default X` and `Window default Y`
-  (optional; blank centers the window) and `Resizable`; the window default
+  (optional; blank centers the window), `Resizable`, and the logic frame rate; the window default
   title, width, and height fields are unchanged; global audio uses the default
   `audioPipeline` in `engine.json`, with `masterVolume=0.85` and `muted=false`.
 - **Project panel and project property editing**: shows and edits all
-  `data.json.engine.graphics.window` fields and `engine.audio` (masterVolume,
-  muted); commits go through `SetProjectCommand`, and saving
+  `data.json.engine.graphics.window` fields, `engine.audio` (masterVolume,
+  muted), and `engine.logic.frameRate`; commits go through `SetProjectCommand`, and saving
   writes v2.
 - **Validation**:
   - `window.width/height > 0`; `x`/`y` are null or integers; `title` is a
@@ -246,6 +259,7 @@ test uses the project audio configuration in `Generated/EngineProperties.hpp`.
   - validate `audioPipeline` and the audio node graph per the audio design;
     the legacy `data.json.engine.audio.pipeline` path is no longer used;
   - `masterVolume ∈ [0,1]`; `muted` is a boolean;
+  - `logic.frameRate` is a finite floating-point number (double) > 0, fractional values allowed, with no upper limit;
   - v1 migrates automatically; v2 rejects a top-level `window` field and
     unknown fields inside `engine`.
 - **Generator**: reads and normalizes v2, generates

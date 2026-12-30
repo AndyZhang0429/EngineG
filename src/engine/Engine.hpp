@@ -112,6 +112,12 @@ class Engine {
         // Advances one logic step with an explicit delta. Use this from a
         // fixed-timestep logic loop.
         void update(double deltaSeconds);
+        // Pumps window events without advancing logic. Pair with advance() to
+        // drive fixed-timestep logic while keeping the host UI responsive.
+        void pollEvents();
+        // Advances one logic step with an explicit delta without pumping
+        // events. Transient input is cleared after the step.
+        void advance(double deltaSeconds);
         // Freezes object and 2D updates while window events and rendering keep
         // running. Used by the editor's Game preview Start/Stop controls.
         void setPaused(bool paused);

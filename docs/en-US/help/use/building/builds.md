@@ -8,7 +8,7 @@
 
 The Project panel shows the project settings and build controls:
 
-- Project folder, name, target, default window settings, object count, and pipe count.
+- Project folder, name, target, default window settings, logic frame rate, object count, and pipe count.
 - **Saved** / **Unsaved changes**.
 - **Save** and **Close Project** buttons.
 - The **Build** split button with its drop-down arrow.

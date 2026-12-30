@@ -1477,7 +1477,7 @@ bool parseEngineData(
     EngineData& engine,
     ParseContext& ctx
 ){
-    rejectUnknownFields(object, {"graphics", "audio"}, "engine", ctx);
+    rejectUnknownFields(object, {"graphics", "audio", "logic"}, "engine", ctx);
     bool ok = true;
 
     const ordered_json* graphics = nullptr;
@@ -1534,6 +1534,22 @@ bool parseEngineData(
     }else if(audio == nullptr && object.contains("audio")){
         ok = false;
     }
+
+    const ordered_json* logic = nullptr;
+    if(readObjectField(object, "logic", "engine", false, logic, ctx) &&
+       logic != nullptr){
+        rejectUnknownFields(*logic, {"frameRate"}, "engine.logic", ctx);
+        ok = readNumber(
+            *logic,
+            "frameRate",
+            "engine.logic",
+            false,
+            engine.logic.frameRate,
+            ctx
+        ) && ok;
+    }else if(logic == nullptr && object.contains("logic")){
+        ok = false;
+    }
     return ok;
 }
 
@@ -1569,9 +1585,13 @@ std::string serializeProjectData(const ProjectData& data){
     audio["masterVolume"] = data.engine.audio.masterVolume;
     audio["muted"] = data.engine.audio.muted;
 
+    ordered_json logic;
+    logic["frameRate"] = data.engine.logic.frameRate;
+
     ordered_json engine;
     engine["graphics"] = std::move(graphics);
     engine["audio"] = std::move(audio);
+    engine["logic"] = std::move(logic);
     root["engine"] = std::move(engine);
 
     return dumpJson(root);

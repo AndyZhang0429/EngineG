@@ -105,6 +105,18 @@ std::string floatLiteral(float value){
     return stream.str();
 }
 
+std::string doubleLiteral(double value){
+    std::ostringstream stream;
+    stream << std::setprecision(17) << value;
+    std::string result = stream.str();
+    if(result.find('.') == std::string::npos &&
+       result.find('e') == std::string::npos &&
+       result.find('E') == std::string::npos){
+        result += ".0";
+    }
+    return result;
+}
+
 const char* mappingNodeKindName(PipelineToolKind kind){
     switch(kind){
         case PipelineToolKind::Invert: return "PipelineMappingNodeKind::Invert";
@@ -1063,6 +1075,8 @@ std::string generateEnginePropertiesHeader(const Project& project){
         << floatLiteral(static_cast<float>(project.data.engine.audio.masterVolume)) << ";\n";
     out << "    properties.audio.muted = "
         << (project.data.engine.audio.muted ? "true" : "false") << ";\n";
+    out << "    properties.logic.frameRate = "
+        << doubleLiteral(project.data.engine.logic.frameRate) << ";\n";
     out << "    return properties;\n";
     out << "}\n";
     return out.str();
@@ -1098,8 +1112,9 @@ std::string generateMainSource(const Project& project){
     out << "std::atomic<bool> stopRequested{false};\n";
     out << "std::atomic<bool> renderFailed{false};\n";
     out << "std::exception_ptr renderError;\n\n";
-    out << "void logicFrameLoop(Engine& engine){\n";
-    out << "    constexpr double fixedDelta = 1.0 / 60.0;\n";
+    out << "void logicFrameLoop(Engine& engine, double logicFrameRate){\n";
+    out << "    const double fixedDelta =\n";
+    out << "        1.0 / (logicFrameRate > 0.0 ? logicFrameRate : 60.0);\n";
     out << "    constexpr int maxCatchUpSteps = 8;\n\n";
     out << "    auto previous = std::chrono::steady_clock::now();\n";
     out << "    double accumulator = 0.0;\n\n";
@@ -1107,6 +1122,7 @@ std::string generateMainSource(const Project& project){
     out << "        if(renderFailed.load(std::memory_order_acquire)){\n";
     out << "            break;\n";
     out << "        }\n\n";
+    out << "        engine.pollEvents();\n\n";
     out << "        const auto now = std::chrono::steady_clock::now();\n";
     out << "        const double frameSeconds = std::min(\n";
     out << "            std::chrono::duration<double>(now - previous).count(), 0.25);\n";
@@ -1114,16 +1130,29 @@ std::string generateMainSource(const Project& project){
     out << "        accumulator += frameSeconds;\n\n";
     out << "        int steps = 0;\n";
     out << "        while(accumulator >= fixedDelta && steps < maxCatchUpSteps){\n";
-    out << "            engine.update(fixedDelta);\n";
+    out << "            engine.advance(fixedDelta);\n";
     out << "            accumulator -= fixedDelta;\n";
     out << "            ++steps;\n";
     out << "        }\n";
     out << "        if(steps == maxCatchUpSteps){\n";
     out << "            accumulator = 0.0;\n";
     out << "        }\n\n";
-    out << "        std::this_thread::sleep_for(\n";
+    out << "        const auto sleepUntil = now + std::chrono::duration_cast<\n";
+    out << "            std::chrono::steady_clock::duration>(\n";
     out << "            std::chrono::duration<double>(\n";
     out << "                std::max(0.0, fixedDelta - accumulator)));\n";
+    out << "        while(!engine.shouldClose() &&\n";
+    out << "              !renderFailed.load(std::memory_order_acquire)){\n";
+    out << "            engine.pollEvents();\n";
+    out << "            const auto remaining = std::chrono::duration<double>(\n";
+    out << "                sleepUntil - std::chrono::steady_clock::now()).count();\n";
+    out << "            if(remaining <= 0.0){\n";
+    out << "                break;\n";
+    out << "            }\n";
+    out << "            std::this_thread::sleep_for(\n";
+    out << "                std::chrono::duration<double>(\n";
+    out << "                    std::min(remaining, 0.004)));\n";
+    out << "        }\n";
     out << "    }\n";
     out << "}\n\n";
     out << "void renderFrameLoop(Engine& engine){\n";
@@ -1164,7 +1193,7 @@ std::string generateMainSource(const Project& project){
     out << "        std::thread renderThread(renderFrameLoop, std::ref(engine));\n\n";
     out << "        std::exception_ptr logicError;\n";
     out << "        try{\n";
-    out << "            logicFrameLoop(engine);\n";
+    out << "            logicFrameLoop(engine, projectEngineProperties().logic.frameRate);\n";
     out << "        }catch(...){\n";
     out << "            logicError = std::current_exception();\n";
     out << "        }\n\n";

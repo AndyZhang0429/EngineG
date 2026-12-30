@@ -550,6 +550,15 @@ void validateProjectHeader(const ProjectData& data, ValidationResult& result){
             "engine.audio.masterVolume: must be in [0, 1]"
         );
     }
+    const double logicFrameRate = data.engine.logic.frameRate;
+    if(!isValidEngineLogicFrameRate(logicFrameRate)){
+        result.addError(
+            "data.json",
+            Strings::getString(
+                "engineg.validation.project.logic_frame_rate_min"
+            )
+        );
+    }
 }
 
 void validateEngineHeader(const EngineStateData& engine, ValidationResult& result){

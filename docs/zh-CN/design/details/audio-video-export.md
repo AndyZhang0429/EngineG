@@ -176,7 +176,7 @@ DLSS 指 NVIDIA DLSS 超分辨率；本稿只定义模式字段与目标行为�
 | 参数 | 类型/单位 | 语义 |
 | --- | --- | --- |
 | `sampleRate` | 正整数，Hz | 导出音频的采样率；只影响导出结果，不改变实时预览的音频设备采样率。 |
-| `logicFrameRate` | 正整数，Hz | 逻辑模拟帧运行频率；每个逻辑步固定推进 `1 / logicFrameRate` 秒，与渲染帧率无关。 |
+| `logicFrameRate` | 正数（double），Hz | 逻辑模拟帧运行频率，可为小数；每个逻辑步固定推进 `1 / logicFrameRate` 秒，与渲染帧率无关。 |
 | `renderFrameRate` | 正整数，fps | 输出视频的渲染帧频率；逻辑帧与渲染帧可以不是 1:1。 |
 | `simulationFrames`（等价的 `simulationTime`） | 正整数帧 / 秒 | 模拟长度。规范值为模拟帧数；`simulationTime = simulationFrames / logicFrameRate` 秒。导出界面可以输入模拟帧数或时间，按逻辑帧率换算为整数模拟帧。 |
 

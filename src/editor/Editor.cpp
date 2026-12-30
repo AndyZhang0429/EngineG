@@ -552,6 +552,7 @@ void EditorApp::shutdownImGui(){
 
 int EditorApp::run(){
     auto previous = std::chrono::steady_clock::now();
+    bool fixedLogicActive = false;
 
     while(!quitRequested_){
         if(engine_.shouldClose()){
@@ -576,7 +577,32 @@ int EditorApp::run(){
             displayedPreviewMode_ == PreviewMode::Game &&
             !gameRunning_;
         engine_.setPaused(pauseGamePreview);
-        engine_.update(deltaSeconds);
+        const bool gameLogicActive =
+            session_.isOpen() && runtimeActive_ && gameRunning_;
+        if(gameLogicActive != fixedLogicActive){
+            fixedLogicActive = gameLogicActive;
+            logicAccumulator_ = 0.0;
+        }
+        if(gameLogicActive){
+            engine_.pollEvents();
+            const double frameRate = sanitizeEngineLogicFrameRate(
+                session_.project().data.engine.logic.frameRate
+            );
+            const double fixedDelta = 1.0 / frameRate;
+            logicAccumulator_ += std::clamp(deltaSeconds, 0.0, 0.25);
+            constexpr int maxCatchUpSteps = 8;
+            int steps = 0;
+            while(logicAccumulator_ >= fixedDelta && steps < maxCatchUpSteps){
+                engine_.advance(fixedDelta);
+                logicAccumulator_ -= fixedDelta;
+                ++steps;
+            }
+            if(steps == maxCatchUpSteps && logicAccumulator_ >= fixedDelta){
+                logicAccumulator_ = 0.0;
+            }
+        }else{
+            engine_.update(deltaSeconds);
+        }
 
         if(imguiReady_){
             ImGui_ImplVulkan_NewFrame();
@@ -1249,6 +1275,7 @@ void EditorApp::createProjectFromForm(){
     options.data.engine.audio.masterVolume =
         static_cast<double>(projectAudioMasterVolume_);
     options.data.engine.audio.muted = projectAudioMuted_;
+    options.data.engine.logic.frameRate = projectLogicFrameRate_;
     normalizeProjectData(options.data);
     options.shaderTemplateDir = editorShaderTemplateDir();
 

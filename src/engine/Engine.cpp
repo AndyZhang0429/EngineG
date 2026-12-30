@@ -1143,6 +1143,8 @@ class Engine::Impl {
 
         void update();
         void update(double deltaSeconds);
+        void pollEvents();
+        void advance(double deltaSeconds);
         void setPaused(bool paused);
         bool isPaused() const;
         void setContentViewport(
@@ -2365,6 +2367,16 @@ void Engine::update(double deltaSeconds){
     impl->update(deltaSeconds);
 }
 
+void Engine::pollEvents(){
+    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+    impl->pollEvents();
+}
+
+void Engine::advance(double deltaSeconds){
+    std::lock_guard<std::recursive_mutex> lock(sceneMutex_);
+    impl->advance(deltaSeconds);
+}
+
 void Engine::setPaused(bool paused){
     if(impl != nullptr){
         impl->setPaused(paused);
@@ -2570,10 +2582,17 @@ void Engine::Impl::update(){
 }
 
 void Engine::Impl::update(double deltaSeconds){
-    deltaSeconds = std::clamp(deltaSeconds, 0.0, 0.1);
-
     clearTransientInput();
     glfwPollEvents();
+    advance(deltaSeconds);
+}
+
+void Engine::Impl::pollEvents(){
+    glfwPollEvents();
+}
+
+void Engine::Impl::advance(double deltaSeconds){
+    deltaSeconds = std::clamp(deltaSeconds, 0.0, 1.0);
 
     if(paused_){
         return;
@@ -2586,6 +2605,7 @@ void Engine::Impl::update(double deltaSeconds){
         (projectAssetRootPath() / "Assets" / "Videos").u8string()
     );
     collectAudioSnapshot(deltaSeconds);
+    clearTransientInput();
 }
 
 void Engine::Impl::setPaused(bool paused){

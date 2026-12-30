@@ -5,6 +5,7 @@
     "world": "2d",
     "parent": 2,
     "children": [],
+    "hidden": false,
     "transform2D": {
         "position": [
             0.0,

@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -161,6 +162,18 @@ void EditorApp::drawNewProjectModal(){
         Strings::getString("engineg.project.audio_muted").c_str(),
         &projectAudioMuted_
     );
+    ImGui::SeparatorText(
+        Strings::getString("engineg.project.logic").c_str()
+    );
+    ImGui::InputDouble(
+        Strings::getString("engineg.project.logic_frame_rate").c_str(),
+        &projectLogicFrameRate_,
+        0.0,
+        0.0,
+        "%.15g"
+    );
+    projectLogicFrameRate_ =
+        sanitizeEngineLogicFrameRate(projectLogicFrameRate_);
     ImGui::Separator();
     ImGui::InputText(
         Strings::getString("engineg.common.parent_folder").c_str(),

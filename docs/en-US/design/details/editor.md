@@ -25,7 +25,7 @@ parts:
 ```mermaid
 flowchart TB
     objects["Objects/<br/>engine.json (engine state) + &lt;id&gt;.json (objects)"]
-    data["data.json<br/>project properties: name / target; engine.graphics.window window defaults, engine.audio audio defaults"]
+    data["data.json<br/>project properties: name / target; engine.graphics.window window defaults, engine.audio audio defaults, engine.logic logic frame rate"]
     scripts["Scripts/<br/>behavior script sources (compile time only; not copied to the runtime)"]
     assets["Assets/<br/>runtime assets: Images / Models / Shaders / …"]
     edit(["Editor editing"])
@@ -40,7 +40,7 @@ flowchart TB
 
 - There is no Scene class, no scene file, and no `Scene_Main`. All objects and
   engine state (roots, pipes) live in `Objects/`; project properties
-  (name/target) and engine properties (`engine.graphics.window`, `engine.audio`)
+  (name/target) and engine properties (`engine.graphics.window`, `engine.audio`, `engine.logic`)
   live in the root `data.json`. Engine properties belong to `Engine`; see
   [Project Properties and Engine Composition](project-properties.md).
 - Each object generates one class (3D `BasicObject`, 2D `BasicObject2D`), and
@@ -180,8 +180,9 @@ The repository's `src/` tree is the source of truth for the full source layout.
   lifecycle and root switch, so the render thread never concurrently accesses
   the object tree used by the runtime.
 - **Generated projects: two threads by default** (aligned with
-  `src/test/main.cpp`): the logic thread calls `update(fixedDelta)` at a fixed
-  1/60 s step, and the render thread calls `render()`; `Engine` protects
+  `src/test/main.cpp`): the logic thread steps at a fixed `1 / frameRate`
+  interval from `engine.logic.frameRate` and pumps window events on every pass,
+  and the render thread calls `render()`; `Engine` protects
   internal state with `sceneMutex_`.
 - The editor no longer issues `updateScene`: the engine exposes no public
   locking entry; scripts may modify objects and properties only on engine
@@ -229,7 +230,7 @@ The repository's `src/` tree is the source of truth for the full source layout.
 | `FileBrowserPanel` | Browses the project's `Assets/` and `Scripts/` file trees; drag files onto Mesh/Shader/Image path fields, or onto the Inspector's Behaviors section to attach a `.hpp` script; single-click to select, `F2` renames a file or folder (project references are updated, script `.hpp`/`.cpp` class names and behaviors stay in sync, required directories are protected, and duplicate names are rejected); **View → Files** / `Ctrl+6`. |
 | `AssetsPanel` | Browses `Assets/`: Images, Models, Shaders, and so on (runtime assets); imports non-egm models (copies the model and its dependencies to `Assets/Models/` and reads the skeleton/animation list); image import copies into Images. |
 | `ScriptsPanel` | Recursively lists `Scripts/**/*.hpp` (3D, 2D, and unknown classification; missing-.cpp hints; reference count); creates 3D/2D script templates, deletes scripts (removing object references), and attaches scripts to the current selection; not stored under `Assets/`. |
-| `ProjectPanel` | `data.json` name/target and engine properties (`engine.graphics.window` default window position, size, title, and resizability; `engine.audio` `masterVolume/muted`), plus a summary of `engine.json` roots/pipes; validation and status; the **Build** entry point; Build and code generation run in asynchronous modals, with no Build log panel. |
+| `ProjectPanel` | `data.json` name/target and engine properties (`engine.graphics.window` default window position, size, title, and resizability; `engine.audio` `masterVolume/muted`; `engine.logic.frameRate`), plus a summary of `engine.json` roots/pipes; validation and status; the **Build** entry point; Build and code generation run in asynchronous modals, with no Build log panel. |
 | `ConsolePanel` | Code generator, CMake, and runtime output. |
 | `CodePanel` | Read-only preview of the selected object's `Generated/Classes/<Class>.cpp` or `EngineState`. |
 | `WelcomePanel` | New Project, Open Project, Import archive, Recent Projects. |
@@ -259,7 +260,7 @@ Commands are snapshot-based, write `Objects/`, and update the preview:
 | Attach, remove, or reorder scripts (behavior path array) | `AttachBehaviorCommand` / `DetachBehaviorCommand` / `ReorderBehaviorsCommand` |
 | Create, delete, or edit pipe definitions | `CreatePipeCommand` / `DeletePipeCommand` / `SetPipeCommand` |
 | Bind a camera or canvas to a pipe (writes `props.graphicPipeInput.pipe` / `props.canvas.pipe`) | `SetObjectPipeCommand` |
-| Change project and engine properties (`data.json` `name/target/engine.graphics.window/engine.audio`) | `SetProjectCommand` |
+| Change project and engine properties (`data.json` `name/target/engine.graphics.window/engine.audio/engine.logic`) | `SetProjectCommand` |
 | Change engine state (pipes and so on outside roots) | `SetEngineStateCommand` |
 
 - Root objects cannot be deleted, and their parent cannot be changed; before

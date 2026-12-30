@@ -65,14 +65,18 @@
     "audio": {
       "masterVolume": 0.85,
       "muted": false
+    },
+    "logic": {
+      "frameRate": 60
     }
   }
 }
 ```
 
-- `version` 当前为 2。读取 v1 时，顶层的 `window` 会迁移到 `engine.graphics.window`（`x`/`y` 为 null，`resizable` 为 true），`engine.audio` 取默认值；保存与生成统一写为 v2。
+- `version` 当前为 2。读取 v1 时，顶层的 `window` 会迁移到 `engine.graphics.window`（`x`/`y` 为 null，`resizable` 为 true），`engine.audio` 与 `engine.logic` 取默认值；保存与生成统一写为 v2。
 - `engine.graphics.window`：`x`/`y` 为 null 或整数（null 表示在主显示器的工作区中居中），`width`/`height` 大于 0，`title` 为字符串，`resizable` 为布尔值。
 - `engine.audio`：`masterVolume` 的取值范围为 [0,1]，`muted` 为布尔值；全局音频管线设置位于 `Objects/engine.json` 的 `audioPipeline` 字段。
+- `engine.logic`：`frameRate` 为大于 0 的有限浮点数（double），可为小数，无上限，默认 60，表示逻辑步进频率（Hz）。
 - 生成器不会把项目属性拆散成 `main.cpp` 的构造实参，而是生成 `EngineProperties.hpp`；细节见[项目属性与引擎组成](project-properties.md)。
 
 #### 2.2 `Objects/engine.json`（引擎状态）
@@ -203,7 +207,7 @@
 - `x`/`y` 为 null 时，由图像部分在主显示器的工作区内居中；`masterVolume`/`muted` 是启动默认值，运行期可通过 `engine.audio()` 修改，但不会回写项目。
 - 资产根为 `<exe 所在 Bin 目录的父目录>/Assets`；应在构造 `EngineState` 之前设置（模型的 `loadModel` 需要它）。
 - `EngineState` 必须先于 `Engine` 声明（`Engine` 先析构，从而触发 behavior 的 `onDestroy`）。
-- 逻辑线程固定以 1/60 步长运行，渲染线程调用 `render()`；异常处理与 `src/test/main.cpp` 一致。
+- 逻辑线程按 `engine.logic.frameRate` 以固定步长运行（每步 `1 / frameRate` 秒），渲染线程调用 `render()`；逻辑循环每轮都会泵送窗口事件，即使逻辑帧率很低也能保持窗口与输入响应；异常处理与 `src/test/main.cpp` 一致。
 - 需要 `Threads::Threads`，并链接 SDK 的 `engineg.dll`（MinGW 可以直接将 DLL 作为链接输入；SDK 不提供导入库）。
 
 #### 4.5 `EngineProperties.hpp`

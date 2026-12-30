@@ -24,7 +24,7 @@
 ```mermaid
 flowchart TB
     objects["Objects/<br/>engine.json（引擎状态）+ &lt;id&gt;.json（物体）"]
-    data["data.json<br/>项目属性：name / target；engine.graphics.window 窗口默认值，engine.audio 音频默认值"]
+    data["data.json<br/>项目属性：name / target；engine.graphics.window 窗口默认值，engine.audio 音频默认值，engine.logic 逻辑帧率"]
     scripts["Scripts/<br/>行为脚本源码（仅在编译期使用，不拷贝到运行期）"]
     assets["Assets/<br/>运行期资产：Images / Models / Shaders / …"]
     edit(["编辑器编辑"])
@@ -37,7 +37,7 @@ flowchart TB
     assets -.->|"运行期使用"| bin
 ```
 
-- 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，项目属性（name/target）与引擎属性（`engine.graphics.window`、`engine.audio`）在根 `data.json`；引擎属性归 `Engine` 所有，详见[项目属性与引擎组成](project-properties.md)。
+- 没有 Scene、没有 scene 文件、没有 `Scene_Main`；所有物体与引擎状态（roots、pipes）都在 `Objects/`，项目属性（name/target）与引擎属性（`engine.graphics.window`、`engine.audio`、`engine.logic`）在根 `data.json`；引擎属性归 `Engine` 所有，详见[项目属性与引擎组成](project-properties.md)。
 - 每个物体生成一个类（3D `BasicObject`、2D `BasicObject2D`），`EngineState` 持有全部物体实例与 `GraphicPipe`。
 - 脚本位于根目录 `Scripts/`（不在 `Assets/` 内，运行期不拷贝）；3D 脚本继承 `MonoBehavior`，2D 脚本继承 `MonoBehavior2D`。
 - 模型支持 `.egm` 与**非 egm** 导入（glTF/FBX/OBJ/PMX 等）；引擎侧已实现 Assimp 路径的骨骼、蒙皮与动画、`AnimatorProp` 与蒙皮渲染，编辑器的导入与预览接入将在后续完成。
@@ -123,14 +123,14 @@ flowchart TB
   UI 对预览物体的修改发生在 `update` 与 `render` 之间，没有并发。
 - **后台构建线程**：**构建**与**开始**把代码生成（基于项目快照）和 CMake 放到后台线程，通过原子阶段标志与完成标志同主线程同步；主线程只轮询结果、显示构建弹窗并完成引擎根切换。
 - **运行时模块加载**：编辑器在主线程加载生成的运行时模块、创建 `EngineState`，并完成行为生命周期与根切换，避免渲染线程与运行时用到的物体树发生并发访问。
-- **生成的项目：默认双线程**（对齐 `src/test/main.cpp`）：逻辑线程固定以 1/60 秒调用 `update(fixedDelta)`，渲染线程调用 `render()`；`Engine` 内部用 `sceneMutex_` 保护。
+- **生成的项目：默认双线程**（对齐 `src/test/main.cpp`）：逻辑线程按 `engine.logic.frameRate` 固定步进（每步 `1 / frameRate` 秒），每轮泵送窗口事件以保持窗口与输入响应，渲染线程调用 `render()`；`Engine` 内部用 `sceneMutex_` 保护。
 - 编辑器不再发送 `updateScene`：引擎没有公开的加锁入口；脚本只能在引擎回调线程修改物体与属性；若需要后台线程计算，结果应排队到 `onUpdate` 中应用。
 - 脚本的 `onInit` 在 `Engine` 构造早期、窗口与 Vulkan 创建之前调用（可准备网格/clip，不要调用依赖 `Impl` 的 `Engine` 方法）；`onStart` 与 `onDestroy` 分别在 `Engine` 构造与析构线程中调用；`onUpdate`/`onReversedUpdate` 在逻辑线程调用；`onRender`/`onReversedRender` 在渲染线程调用。
 
 #### 4.4 引擎组成与项目属性
 
 - `Engine` 由**图像部分**（窗口、Vulkan、渲染与图形资源）与**音频部分**（OpenAL Soft、解码、声源、声学与 EFX）组成，两部分共享 `EngineState` 物体树与行为生命周期。
-- 引擎属性 `EngineProperties` 由 `Engine` 在构造时持有（`engine.properties()` 只读），分为 `graphics`（默认窗口位置、尺寸、标题与可调整大小）与 `audio`（启动主音量与静音）；全局音频设置与节点图保存在 `Objects/engine.json` 的 `audioPipeline` / `audioTools` / `audioLinks` 中。
+- 引擎属性 `EngineProperties` 由 `Engine` 在构造时持有（`engine.properties()` 只读），分为 `graphics`（默认窗口位置、尺寸、标题与可调整大小）、`audio`（启动主音量与静音）与 `logic`（逻辑帧率）；全局音频设置与节点图保存在 `Objects/engine.json` 的 `audioPipeline` / `audioTools` / `audioLinks` 中。
 - 生成器从 `data.json.engine` 生成 `Generated/EngineProperties.hpp`，生成的 `main.cpp` 将其传给 `Engine`；运行期不读取 `data.json`。
 - 编辑器内嵌的 Scene/静态 Game 预览 `Engine` 不套用项目的默认窗口位置与大小，而使用编辑器预览属性；预览不播放音频，只有“开始”运行游戏测试时才输出声音。构建后的生成程序才使用项目属性。
 - 数据 schema、v1→v2 迁移、`Engine` 两部分的接口与生命周期详见[项目属性与引擎组成](project-properties.md)。
@@ -149,7 +149,7 @@ flowchart TB
 | `FileBrowserPanel` | 浏览项目的 `Assets/` 与 `Scripts/` 文件树；可将文件拖到网格、着色器或图像路径字段，或拖到检视器的行为脚本区域以附加 `.hpp` 脚本；单击选择，`F2` 重命名文件或文件夹（同步项目引用；脚本 `.hpp`/`.cpp` 同步类名与行为脚本；保护必需目录并拒绝重名）；**视图 → 文件** / `Ctrl+6`。 |
 | `AssetsPanel` | 浏览 `Assets/`：Images、Models、Shaders 等（运行期资产）；导入非 egm 模型（复制模型及其依赖到 `Assets/Models/`，并读取骨骼/动画列表）；导入图片时复制到 Images。 |
 | `ScriptsPanel` | 递归列出 `Scripts/**/*.hpp`（3D、2D 与未知分类，缺少 .cpp 的提示，被引用次数）；新建 3D/2D 脚本模板，删除脚本（同时解除物体上的引用），附加到当前选中的物体；不放在 `Assets/` 下。 |
-| `ProjectPanel` | `data.json` 的 name/target 与引擎属性（`engine.graphics.window` 默认窗口位置、尺寸、标题与可调整大小；`engine.audio` 的 `masterVolume/muted`）、`engine.json` 的 roots/pipes 摘要；校验与状态；**构建**入口；构建与代码生成通过异步弹窗进行，不显示构建日志面板。 |
+| `ProjectPanel` | `data.json` 的 name/target 与引擎属性（`engine.graphics.window` 默认窗口位置、尺寸、标题与可调整大小；`engine.audio` 的 `masterVolume/muted`；`engine.logic.frameRate`）、`engine.json` 的 roots/pipes 摘要；校验与状态；**构建**入口；构建与代码生成通过异步弹窗进行，不显示构建日志面板。 |
 | `ConsolePanel` | 生成器、CMake 与运行输出。 |
 | `CodePanel` | 只读预览选中物体的 `Generated/Classes/<Class>.cpp` 或 `EngineState`。 |
 | `WelcomePanel` | 新建项目、打开项目、导入压缩包、最近的项目。 |
@@ -174,7 +174,7 @@ flowchart TB
 | 附加、移除或重排脚本（行为脚本路径数组） | `AttachBehaviorCommand` / `DetachBehaviorCommand` / `ReorderBehaviorsCommand` |
 | 新建、删除或修改 pipe 定义 | `CreatePipeCommand` / `DeletePipeCommand` / `SetPipeCommand` |
 | 相机或画布绑定 pipe（写 `props.graphicPipeInput.pipe` / `props.canvas.pipe`） | `SetObjectPipeCommand` |
-| 修改项目属性与引擎属性（`data.json` 的 `name/target/engine.graphics.window/engine.audio`） | `SetProjectCommand` |
+| 修改项目属性与引擎属性（`data.json` 的 `name/target/engine.graphics.window/engine.audio/engine.logic`） | `SetProjectCommand` |
 | 修改引擎状态（roots 之外的 pipes 等） | `SetEngineStateCommand` |
 
 - 根物体不可删除，也不能修改 parent；删除 pipe 前，先清空引用它的相机/画布上的 `props.graphicPipeInput.pipe` / `props.canvas.pipe`。

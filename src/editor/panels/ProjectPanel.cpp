@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -162,6 +163,22 @@ void EditorApp::drawProjectPanel(){
         Strings::getString("engineg.project.audio_muted").c_str(),
         &engineAudio.muted
     );
+
+    ImGui::SeparatorText(
+        Strings::getString("engineg.project.logic").c_str()
+    );
+    double logicFrameRate = project.data.engine.logic.frameRate;
+    if(ImGui::InputDouble(
+        Strings::getString("engineg.project.logic_frame_rate").c_str(),
+        &logicFrameRate,
+        0.0,
+        0.0,
+        "%.15g"
+    )){
+        project.data.engine.logic.frameRate =
+            sanitizeEngineLogicFrameRate(logicFrameRate);
+        projectDataChanged = true;
+    }
     if(projectDataChanged){
         normalizeProjectData(project.data);
         markModified();

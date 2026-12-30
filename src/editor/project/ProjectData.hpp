@@ -2,6 +2,7 @@
 #define EDITOR_PROJECT_PROJECTDATA_HPP
 
 #include <engine/audio/AudioGraph.hpp>
+#include <engine/EngineProperties.hpp>
 
 #include <array>
 #include <cstdint>
@@ -43,9 +44,14 @@ struct EngineAudioData {
     bool muted = false;
 };
 
+struct EngineLogicData {
+    double frameRate = kEngineLogicFrameRateDefault;
+};
+
 struct EngineData {
     EngineGraphicsData graphics;
     EngineAudioData audio;
+    EngineLogicData logic;
 };
 
 // Contents of <Project>/data.json.

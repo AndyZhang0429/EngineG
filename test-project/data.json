@@ -17,6 +17,9 @@
         "audio": {
             "masterVolume": 0.85,
             "muted": false
+        },
+        "logic": {
+            "frameRate": 60.0
         }
     }
 }
