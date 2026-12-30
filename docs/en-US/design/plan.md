@@ -76,7 +76,7 @@ The checks below cover the current baseline; each later release adds checks for 
 - Save, close, and reopen a project with unsaved-change prompts.
 - Add, rename, duplicate, reparent, and delete objects; confirm root restrictions.
 - Add/remove every property component and verify the Inspector round trip.
-- Toggle the built-in `hidden` field on 3D and 2D objects; verify it cannot be removed, persists in project data, and the engine skips updates and rendering for the hidden object and its subtree.
+- Toggle the built-in `hidden` field on 3D and 2D objects; verify it cannot be removed, persists in project data, and the engine skips updates and rendering for ordinary hidden objects and their subtrees; a hidden camera no longer falls back to the default camera and outputs a fully transparent image to the image/post-processing pipeline.
 - Create, attach, reorder, and delete scripts; verify object references are
   cleaned up.
 - Attach the same script to multiple objects through both the Inspector and
@@ -189,6 +189,7 @@ The checks below cover the current baseline; each later release adds checks for 
 - Added the 2D plain text property `text` and the 3D text property `text3D`, sharing font loading, Unicode layout, missing-glyph fallback, and the glyph atlas.
 - Editor Inspector, project JSON, validation, code generation, and 2D/3D previews now support text properties.
 - Added the `text_tests` text unit tests and extended editor data and code-generation tests; documentation is updated.
+- A hidden camera no longer falls back to the default camera and outputs a fully transparent image to the image/post-processing pipeline; raster, ray-tracing, and image-graph paths behave consistently.
 
 ## Working notes
 

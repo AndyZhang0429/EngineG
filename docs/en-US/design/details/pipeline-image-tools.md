@@ -1,7 +1,7 @@
 # EngineG Pipeline and Image Tools
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/pipeline-image-tools.md)
-> Updated: 2026-12-23
+> Updated: 2026-12-30
 > Related: [Development Plan](../plan.md) · [Editor Design](editor.md) · [Code Generation Specification](codegen-spec.md)
 
 ## Overview
@@ -17,6 +17,7 @@ Pipeline and image tools describe camera and canvas nodes, typed ports, image-to
 - [x] Image tools: Invert, Blend, Split, Copy, Color, Value, and Image.
 - [x] Offscreen image graph with topological execution, validation messages, and Canvas output.
 - [x] Image-pipe resolution follows the camera's integer inputs; Canvas stretches the received image when sizes differ.
+- [x] A hidden camera's `image` output is a fully transparent image; the image graph and subsequent image tools continue to process that output instead of falling back to the default camera.
 
 ## Planned: Video Curves
 

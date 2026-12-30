@@ -1,7 +1,7 @@
 # EngineG Properties and Items
 
 > Language: English (United States) · [简体中文](../../../zh-CN/design/details/properties.md)
-> Updated: 2026-12-28
+> Updated: 2026-12-30
 > Related: [Development Plan](../plan.md) · [Project Structure Design](project-structure.md) · [Project Properties and Engine Composition](project-properties.md) · [Code Generation Specification](codegen-spec.md) · [Object, Property, and Script Editing](object-property-script-editing.md) · [Editor Design](editor.md)
 
 ## Overview
@@ -21,10 +21,10 @@ Properties and items define intrinsic object fields and optional property compon
 | --- | --- | --- | --- |
 | `transform` | 3D | `TransformProp` | `translate`, `rotate` (quaternion `[x,y,z,w]`), `scale` |
 | `transform2D` | 2D | `Transform2DProp` | `position` (normalized `[x,y,z]`, where z is render order), `width`, `height` (normalized) |
-| `hidden` | 3D / 2D | `BasicObject::hidden` / `BasicObject2D::hidden` | Built-in boolean on the object base; the engine skips updates and rendering for hidden objects and their subtrees. It is not a removable `props` component. |
+| `hidden` | 3D / 2D | `BasicObject::hidden` / `BasicObject2D::hidden` | Built-in boolean on the object base; ordinary hidden objects and their subtrees skip updates and rendering. A hidden camera is the exception: it still outputs a fully transparent camera image (see [Rendering and Camera Settings](rendering-camera.md)). It is not a removable `props` component. |
 
 - `transform`/`transform2D` are not stored as `props` keys.
-- `hidden` is a built-in base-class field stored as a top-level object field, not as a `props` key; it cannot be detached.
+- `hidden` is a built-in base-class field stored as a top-level object field, not as a `props` key; it cannot be detached. Ordinary objects skip updates and rendering when hidden; a hidden camera draws no scene, but its camera view is still output as a fully transparent image to the post-processing pipeline.
 - `behavior` is an ordered script-path array; see [Script Design](script.md) for the rules.
 
 ### 2. Optional property components

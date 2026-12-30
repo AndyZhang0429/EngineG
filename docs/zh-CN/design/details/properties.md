@@ -1,7 +1,7 @@
 # EngineG 属性与物品
 
 > 语言：简体中文 · [English (United States)](../../../en-US/design/details/properties.md)
-> 更新：2026-12-28
+> 更新：2026-12-30
 > 相关文档：[开发计划](../plan.md) · [项目结构设计](project-structure.md) · [项目属性与引擎组成](project-properties.md) · [代码生成规范](codegen-spec.md) · [物体、属性与脚本编辑](object-property-script-editing.md) · [编辑器设计](editor.md)
 
 ## 概述
@@ -21,10 +21,10 @@
 | --- | --- | --- | --- |
 | `transform` | 3D | `TransformProp` | `translate`、`rotate`（四元数 `[x,y,z,w]`）、`scale` |
 | `transform2D` | 2D | `Transform2DProp` | `position`（归一化 `[x,y,z]`，z 为渲染顺序）、`width`、`height`（归一化） |
-| `hidden` | 3D / 2D | `BasicObject::hidden` / `BasicObject2D::hidden` | 物体基类上的内置 bool；隐藏物体及其子树跳过更新与渲染，不是可移除的 `props` 组件。 |
+| `hidden` | 3D / 2D | `BasicObject::hidden` / `BasicObject2D::hidden` | 物体基类上的内置 bool；普通隐藏物体及其子树跳过更新与渲染；隐藏相机是例外，仍输出全透明相机图像（见[渲染与相机设置](rendering-camera.md)）。不是可移除的 `props` 组件。 |
 
 - `transform`/`transform2D` 不作为 `props` 键保存。
-- `hidden` 是保存在对象顶层字段中的基类内置字段，不写入 `props`，不可解挂。
+- `hidden` 是保存在对象顶层字段中的基类内置字段，不写入 `props`，不可解挂。普通对象隐藏后跳过更新与渲染；相机对象隐藏后不渲染场景，但其相机视图仍以全透明图像输出到后处理管线。
 - `behavior` 是脚本路径数组，按顺序调用；规则见[脚本设计](script.md)。
 
 ### 2. 可选属性组件

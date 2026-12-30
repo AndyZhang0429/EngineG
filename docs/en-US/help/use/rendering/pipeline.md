@@ -1,7 +1,7 @@
 # 7. Pipeline panel
 
 > Language: English (United States) · [简体中文](../../../../zh-CN/help/use/rendering/pipeline.md)
-> Updated: 2026-12-25
+> Updated: 2026-12-30
 > Manual: [Editor User Manual](../editor-manual.md)
 
 The Pipeline panel is the graph of camera views, canvases, property pipes, and
@@ -37,6 +37,12 @@ The camera target size inputs can instead be driven by **Value** fixed-input
 nodes. Creating a direct camera-to-canvas image connection assigns the pipe
 binding to both objects automatically; property connections create integer
 property pipes.
+
+When a camera object has `hidden` enabled, its camera node and `image` output
+remain, but the output is a fully transparent image (RGBA 0). The camera does
+not switch to the default camera and does not draw the skybox, background,
+scene, or 3D particles. The Canvas and subsequent image tools still process
+that transparent image.
 
 ## 7.2 Connecting and disconnecting
 
