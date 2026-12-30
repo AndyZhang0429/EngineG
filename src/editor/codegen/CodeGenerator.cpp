@@ -152,6 +152,8 @@ std::string propBaseName(const std::string& key){
     if(key == "graphicPipeInput") return "GraphicPipeInputProp";
     if(key == "animator") return "AnimatorProp";
     if(key == "rect") return "Rect2DProp";
+    if(key == "text") return "TextProp";
+    if(key == "text3D") return "Text3DProp";
     if(key == "sprite") return "SpriteProp";
     if(key == "svg") return "SvgProp";
     if(key == "video") return "VideoProp";
@@ -173,6 +175,8 @@ std::string propHeader(const std::string& key){
     if(key == "graphicPipeInput") return "<engine/objects/properties/GraphicPipeInput.hpp>";
     if(key == "animator") return "<engine/objects/properties/AnimatorProp.hpp>";
     if(key == "rect") return "<engine/objects/properties/Rect2D.hpp>";
+    if(key == "text") return "<engine/objects/properties/TextProp.hpp>";
+    if(key == "text3D") return "<engine/objects/properties/Text3DProp.hpp>";
     if(key == "sprite") return "<engine/objects/properties/SpriteProp.hpp>";
     if(key == "svg") return "<engine/objects/properties/SvgProp.hpp>";
     if(key == "video") return "<engine/objects/properties/VideoProp.hpp>";
@@ -195,6 +199,8 @@ std::vector<std::string> propKeys(const ObjectData& object){
     if(object.props.graphicPipeInput.has_value()) keys.push_back("graphicPipeInput");
     if(object.props.animator.has_value()) keys.push_back("animator");
     if(object.props.rect.has_value()) keys.push_back("rect");
+    if(object.props.text.has_value()) keys.push_back("text");
+    if(object.props.text3D.has_value()) keys.push_back("text3D");
     if(object.props.sprite.has_value()) keys.push_back("sprite");
     if(object.props.svg.has_value()) keys.push_back("svg");
     if(object.props.video.has_value()) keys.push_back("video");
@@ -503,6 +509,50 @@ std::string generateClassSource(
             << num(rect.color[1]) << ", "
             << num(rect.color[2]) << ", "
             << num(rect.color[3]) << "};\n";
+    }
+
+    if(object.props.text.has_value()){
+        const TextPropData& text = *object.props.text;
+        out << "\n";
+        out << "    TextProp::text = " << cppString(text.text) << ";\n";
+        out << "    TextProp::font = " << cppString(text.font) << ";\n";
+        out << "    TextProp::fontSize = " << num(text.fontSize) << ";\n";
+        out << "    TextProp::color = Vec4{"
+            << num(text.color[0]) << ", "
+            << num(text.color[1]) << ", "
+            << num(text.color[2]) << ", "
+            << num(text.color[3]) << "};\n";
+        out << "    TextProp::hAlign = TextProp::HAlign::"
+            << (text.hAlign == "center" ? "Center"
+                : (text.hAlign == "right" ? "Right" : "Left")) << ";\n";
+        out << "    TextProp::vAlign = TextProp::VAlign::"
+            << (text.vAlign == "middle" ? "Middle"
+                : (text.vAlign == "bottom" ? "Bottom" : "Top")) << ";\n";
+        out << "    TextProp::lineSpacing = " << num(text.lineSpacing) << ";\n";
+        out << "    TextProp::maxWidth = " << num(text.maxWidth) << ";\n";
+    }
+
+    if(object.props.text3D.has_value()){
+        const Text3DPropData& text = *object.props.text3D;
+        out << "\n";
+        out << "    Text3DProp::text = " << cppString(text.text) << ";\n";
+        out << "    Text3DProp::font = " << cppString(text.font) << ";\n";
+        out << "    Text3DProp::fontSize = " << num(text.fontSize) << ";\n";
+        out << "    Text3DProp::color = Vec4{"
+            << num(text.color[0]) << ", "
+            << num(text.color[1]) << ", "
+            << num(text.color[2]) << ", "
+            << num(text.color[3]) << "};\n";
+        out << "    Text3DProp::hAlign = Text3DProp::HAlign::"
+            << (text.hAlign == "center" ? "Center"
+                : (text.hAlign == "right" ? "Right" : "Left")) << ";\n";
+        out << "    Text3DProp::vAlign = Text3DProp::VAlign::"
+            << (text.vAlign == "middle" ? "Middle"
+                : (text.vAlign == "bottom" ? "Bottom" : "Top")) << ";\n";
+        out << "    Text3DProp::lineSpacing = " << num(text.lineSpacing) << ";\n";
+        out << "    Text3DProp::maxWidth = " << num(text.maxWidth) << ";\n";
+        out << "    Text3DProp::billboard = "
+            << (text.billboard ? "true" : "false") << ";\n";
     }
 
     if(object.props.sprite.has_value()){

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(EngineG VERSION 0.0.1 LANGUAGES C CXX)
+project(EngineG VERSION 0.1.1 LANGUAGES C CXX)
 
 # Project settings, package loading and target helpers live in cmake/.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/EngineG.cmake")

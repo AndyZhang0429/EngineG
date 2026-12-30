@@ -5,6 +5,7 @@
 #include "editor/pipeline/PipelineModel.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -2042,6 +2043,9 @@ ValidationResult validateProject(
             if(object.props.video.has_value()){
                 result.addError(location, "video: only allowed on 2D objects");
             }
+            if(object.props.text.has_value()){
+                result.addError(location, "text: only allowed on 2D objects");
+            }
             if(object.props.particleSystem2D.has_value()){
                 result.addError(
                     location,
@@ -2146,6 +2150,12 @@ ValidationResult validateProject(
             result.addError(
                 location,
                 "particleSystem: only allowed on 3D objects"
+            );
+        }
+        if(!is3D && object.props.text3D.has_value()){
+            result.addError(
+                location,
+                "text3D: only allowed on 3D objects"
             );
         }
 
@@ -2541,13 +2551,74 @@ ValidationResult validateProject(
             if(object.props.video.has_value()){
                 ++primaryContentCount;
             }
+            if(object.props.text.has_value()){
+                ++primaryContentCount;
+            }
             if(primaryContentCount > 1){
                 result.addError(
                     location,
                     "props: only one 2D primary-content property is allowed "
-                    "(rect, sprite, svg or video)"
+                    "(rect, text, sprite, svg or video)"
                 );
             }
+        }
+
+        const auto validateText = [&](const auto& text, const std::string& prefix){
+            std::string normalizedFont;
+            std::string fontExtension =
+                std::filesystem::path(text.font).extension().string();
+            std::transform(
+                fontExtension.begin(), fontExtension.end(), fontExtension.begin(),
+                [](unsigned char c){ return static_cast<char>(std::tolower(c)); }
+            );
+            const bool fontOk = text.font.empty() ||
+                (normalizeRelativePath(text.font, normalizedFont) &&
+                 normalizedFont.rfind("Assets/Fonts/", 0) == 0 &&
+                 (fontExtension == ".ttf" || fontExtension == ".otf"));
+            if(!text.font.empty() && !fontOk){
+                result.addError(
+                    location,
+                    prefix + ".font: must be a project-relative TTF/OTF path under Assets/Fonts/"
+                );
+            }else if(!text.font.empty() && !projectRoot.empty() &&
+                     !isRegularFile(
+                         projectRoot / std::filesystem::u8path(normalizedFont)
+                     )){
+                result.addError(
+                    location,
+                    prefix + ".font: font file is missing"
+                );
+            }
+            if(!std::isfinite(text.fontSize) || !(text.fontSize > 0.0)){
+                result.addError(location, prefix + ".fontSize: must be greater than zero");
+            }
+            if(!allFinite(text.color)){
+                result.addError(location, prefix + ".color: must contain finite numbers");
+            }
+            if(!std::isfinite(text.lineSpacing) || !(text.lineSpacing > 0.0)){
+                result.addError(location, prefix + ".lineSpacing: must be greater than zero");
+            }
+            if(!std::isfinite(text.maxWidth) || text.maxWidth < 0.0){
+                result.addError(location, prefix + ".maxWidth: must not be negative");
+            }
+            if(text.hAlign != "left" && text.hAlign != "center" && text.hAlign != "right"){
+                result.addError(
+                    location,
+                    prefix + ".hAlign: must be \"left\", \"center\" or \"right\""
+                );
+            }
+            if(text.vAlign != "top" && text.vAlign != "middle" && text.vAlign != "bottom"){
+                result.addError(
+                    location,
+                    prefix + ".vAlign: must be \"top\", \"middle\" or \"bottom\""
+                );
+            }
+        };
+        if(!is3D && object.props.text.has_value()){
+            validateText(*object.props.text, "text");
+        }
+        if(is3D && object.props.text3D.has_value()){
+            validateText(*object.props.text3D, "text3D");
         }
 
         if(!is3D && object.props.sprite.has_value()){

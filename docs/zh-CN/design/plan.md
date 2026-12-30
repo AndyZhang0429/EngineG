@@ -2,7 +2,7 @@
 
 > 语言：简体中文 · [English (United States)](../../en-US/design/plan.md)
 > 更新：2026-12-30
-> 当前开发版本：0.0.1
+> 当前开发版本：0.1.1
 > 相关文档：[编辑器用户手册](../help/use/editor-manual.md) · [编辑器设计](details/editor.md) · [项目结构设计](details/project-structure.md) · [代码生成规范](details/codegen-spec.md) · [脚本设计](details/script.md) · [骨骼动画系统设计（引擎侧）](details/skeletal-animation.md) · [音频系统设计](details/audio.md) · [项目属性与引擎组成](details/project-properties.md) · [音视频导出设计](details/audio-video-export.md) · [Git 检视面板](details/git-review.md) · [游戏项目外部包](details/external-packages.md)
 
 ## 当前阶段
@@ -30,12 +30,12 @@
 
 ## 发布计划
 
-下表列出 `0.1.0` 及之后的计划发布。每个版本都包含前一版本的全部能力；范围列只列该版本新增或需要完成的工作。`0.1.0` 及其 `0.1.x` 补丁、`0.2.0`、`0.3.0` 为稳定版之前的功能版本，`1.0.0` 为稳定版，`1.1.0` 为稳定版之后的功能版本。`0.1.0` 的范围是当前仓库实现；原 `0.2.0` 的属性范围拆分到 `0.1.1` 和 `0.1.3`–`0.1.5`，游戏项目外部包位于 `0.1.2`，其后版本重新规划剩余的工具、导出、动画与编辑工作。具体发布日期在版本范围确认后确定。
+下表列出 `0.1.0` 及之后的计划发布。每个版本都包含前一版本的全部能力；范围列只列该版本新增或需要完成的工作。`0.1.0` 及其 `0.1.x` 补丁、`0.2.0`、`0.3.0` 为稳定版之前的功能版本，`1.0.0` 为稳定版，`1.1.0` 为稳定版之后的功能版本。`0.1.0` 是基线实现，`0.1.1` 是当前仓库实现；原 `0.2.0` 的属性范围拆分到 `0.1.1` 和 `0.1.3`–`0.1.5`，游戏项目外部包位于 `0.1.2`，其后版本重新规划剩余的工具、导出、动画与编辑工作。具体发布日期在版本范围确认后确定。
 
 | 版本 | 优先级 | 范围 | 发布门槛 |
 | --- | --- | --- | --- |
-| 0.1.0 | P1 | **当前实现** 包括 [项目属性与引擎组成](details/project-properties.md)、[项目生命周期](details/lifecycle.md)、[首选项与快捷键](details/preferences-shortcuts.md)、[物体、属性与脚本编辑](details/object-property-script-editing.md)（含脚本多物体附着）、[预览与运行时](details/preview-runtime.md)、[管线与图像工具](details/pipeline-image-tools.md)、[图像图功能对等](details/image-graph.md)、[构建、代码生成与运行时模块](details/build-codegen-runtime.md)、[渲染与相机设置](details/rendering-camera.md)、[平台与工具](details/platform-tooling.md)、[项目结构设计](details/project-structure.md)（当前 SDK CMake 包与游戏包）、[音频系统](details/audio.md) v1 以及[文档](details/documentation.md)，并包括[属性与物品](details/properties.md)中已实现的 `sprite`、`svg`（静态文字与滤镜）、`video`、3D/2D 粒子和内置 `hidden` 属性。 | 当前实现通过自动化测试与验证清单，包括旧项目迁移和已实现属性。 |
-| 0.1.1 | P4 | [属性与物品](details/properties.md)中的普通文字属性与 `text3D`，使用共享的字体加载、Unicode 文本布局、缺字回退和字形图集基础。这些常用文字功能在首个 `0.1.x` 补丁交付。 | 普通文字与 `text3D` 使用共享布局和字体渲染；换行、自动换行、对齐、字号、行距、缺字回退和 billboard 行为正常；相关测试与验证通过。 |
+| 0.1.0 | P1 | **基线实现** 包括 [项目属性与引擎组成](details/project-properties.md)、[项目生命周期](details/lifecycle.md)、[首选项与快捷键](details/preferences-shortcuts.md)、[物体、属性与脚本编辑](details/object-property-script-editing.md)（含脚本多物体附着）、[预览与运行时](details/preview-runtime.md)、[管线与图像工具](details/pipeline-image-tools.md)、[图像图功能对等](details/image-graph.md)、[构建、代码生成与运行时模块](details/build-codegen-runtime.md)、[渲染与相机设置](details/rendering-camera.md)、[平台与工具](details/platform-tooling.md)、[项目结构设计](details/project-structure.md)（当前 SDK CMake 包与游戏包）、[音频系统](details/audio.md) v1 以及[文档](details/documentation.md)，并包括[属性与物品](details/properties.md)中已实现的 `sprite`、`svg`（静态文字与滤镜）、`video`、3D/2D 粒子和内置 `hidden` 属性。 | 当前实现通过自动化测试与验证清单，包括旧项目迁移和已实现属性。 |
+| 0.1.1 | P4 | **当前实现**：[属性与物品](details/properties.md)中的普通文字属性 `text` 与 `text3D`，使用共享的字体加载、Unicode 文本布局、缺字回退和字形图集基础。 | 普通文字与 `text3D` 使用共享布局和字体渲染；换行、自动换行、对齐、字号、行距、缺字回退和 billboard 行为正常；相关测试与验证通过。 |
 | 0.1.2 | P2 | [游戏项目外部包](details/external-packages.md)：**外部包** 面板、每项目 LibraryLoader 与包设置、受管理的 `CMakeLists.txt` 生成、Git 子模块启用/停用、包名校验、无交互包加载，以及依赖外部包的游戏/运行时构建。 | 面板可往返保存设置；启用项目可添加并复用 LibraryLoader 子模块，生成有效 CMakeLists，把包加载并链接到游戏与运行时目标，部署包 DLL；停用项目移除 LibraryLoader 使用但保留工作目录；包加载不弹出 LibraryLoader 选择框；相关测试与验证通过。 |
 | 0.1.3 | P4 | [属性与物品](details/properties.md)中的碰撞箱属性，以及 LaTeX 文字和 HTML 文字属性。 | 碰撞箱与 LaTeX/HTML 文字可用；相关测试与验证通过。 |
 | 0.1.4 | P4 | [属性与物品](details/properties.md)中的 Live2D 和 Spine 属性，包括其可选外部运行时与适配层。 | 启用可选运行时后 Live2D 与 Spine 可用；缺少运行时会报告错误且不降级显示；相关测试与验证通过。 |
@@ -153,6 +153,21 @@
 - 加载包以及配置/构建游戏时不弹出 LibraryLoader 目录选择框；失败显示在面板和构建日志中。
 - 停用 LibraryLoader 会从 CMakeLists.txt 移除其使用并解除子模块登记，同时保留 `external/libraryloader` 工作目录和 Git 元数据；再次启用即可复用，无需重新克隆。
 - 不含 `externalPackages` 的旧项目以 LibraryLoader 关闭、包列表为空打开；启用和停用不影响无关的 CMake 命令或其他子模块。
+
+### 文字属性
+
+- 在 2D 物体上添加 `text`，修改文本、字体、字号（pt）、颜色、对齐、行距和最大宽度，确认文字按 `Transform2D` 宽度自动折行、字号不随窗口或预览缩放变化，检视器往返保存和 2D 预览按字段更新；2D 主内容属性互斥仍有校验错误。
+- 在 3D 物体上添加 `text3D`，确认换行、自动换行、对齐、字体回退和 billboard 在场景预览中正常显示；修改样式后网格重建。
+- 字体路径缺失、不在 `Assets/Fonts/` 下、扩展名非 `.ttf`/`.otf` 以及字号非正数时校验报错；清空字体时使用共享默认字体。
+- 对包含文字属性的项目执行代码生成，确认生成类使用 `TextProp` / `Text3DProp` 字段；运行 `text_tests` 和 `editor_data_tests`。
+
+## 发布说明
+
+### 0.1.1
+
+- 新增 2D 普通文字属性 `text` 和 3D 文字属性 `text3D`，共用字体加载、Unicode 布局、缺字回退和字形图集。
+- 编辑器检视器、项目 JSON、校验、代码生成以及 2D/3D 预览支持文字属性。
+- 新增 `text_tests` 文字单元测试，并扩展编辑器数据与代码生成测试；文档同步更新。
 
 ## 工作备注
 

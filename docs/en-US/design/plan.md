@@ -2,7 +2,7 @@
 
 > Language: English (United States) · [简体中文](../../zh-CN/design/plan.md)
 > Updated: 2026-12-30
-> Current development version: 0.0.1
+> Current development version: 0.1.1
 > Related: [Editor User Manual](../help/use/editor-manual.md) · [Editor Design](details/editor.md) ·
 > [Project Structure Design](details/project-structure.md) · [Code Generation Specification](details/codegen-spec.md) ·
 > [Script Design](details/script.md) · [Skeletal Animation System Design (Engine Side)](details/skeletal-animation.md) ·
@@ -35,12 +35,12 @@ The current baseline has completed the following plan features:
 
 ## Release plan
 
-The table lists planned releases from `0.1.0` onward. Each version includes all capabilities of the previous version; the Scope column lists only work added or completed in that version. `0.1.0` with its `0.1.x` patches, `0.2.0`, and `0.3.0` are pre-stability feature releases; `1.0.0` is the stable release, and `1.1.0` is the feature release after stability. The `0.1.0` scope is the current repository implementation; the former `0.2.0` property scope is split across `0.1.1` and `0.1.3`–`0.1.5`, game-project external packages are in `0.1.2`, and the later versions replan the remaining tooling, export, animation, and editing work. Specific release dates are set after the version scope is confirmed.
+The table lists planned releases from `0.1.0` onward. Each version includes all capabilities of the previous version; the Scope column lists only work added or completed in that version. `0.1.0` with its `0.1.x` patches, `0.2.0`, and `0.3.0` are pre-stability feature releases; `1.0.0` is the stable release, and `1.1.0` is the feature release after stability. `0.1.0` is the baseline implementation and `0.1.1` is the current repository implementation; the former `0.2.0` property scope is split across `0.1.1` and `0.1.3`–`0.1.5`, game-project external packages are in `0.1.2`, and the later versions replan the remaining tooling, export, animation, and editing work. Specific release dates are set after the version scope is confirmed.
 
 | Version | Priority | Scope | Release gate |
 | --- | --- | --- | --- |
-| 0.1.0 | P1 | **Current implementation** includes [Project Properties and Engine Composition](details/project-properties.md), [Project Lifecycle](details/lifecycle.md), [Preferences and Shortcuts](details/preferences-shortcuts.md), [Object, Property, and Script Editing](details/object-property-script-editing.md) (including multi-object script reuse), [Previews and Runtime](details/preview-runtime.md), [Pipeline and Image Tools](details/pipeline-image-tools.md), [Image Graph Parity](details/image-graph.md), [Build, Code Generation, and Runtime Modules](details/build-codegen-runtime.md), [Rendering and Camera Settings](details/rendering-camera.md), [Platform and Tooling](details/platform-tooling.md), [Project Structure Design](details/project-structure.md) (current SDK CMake package and game package), [Audio System](details/audio.md) v1, and [Documentation](details/documentation.md), together with the implemented `sprite`, `svg` (static text and filters), `video`, 3D/2D particle, and built-in `hidden` properties from [Properties and Items](details/properties.md). | The current implementation passes its automated tests and verification checks, including existing project migration and the implemented properties. |
-| 0.1.1 | P4 | Plain text property and `text3D` from [Properties and Items](details/properties.md), using the shared font loading, Unicode text layout, missing-glyph fallback, and glyph atlas foundation. These common text features ship in the first `0.1.x` patch. | Plain text and `text3D` render with shared layout and fonts; line breaks, wrapping, alignment, size, line spacing, missing-glyph fallback, and billboard behavior work; related tests and verification pass. |
+| 0.1.0 | P1 | **Baseline implementation** includes [Project Properties and Engine Composition](details/project-properties.md), [Project Lifecycle](details/lifecycle.md), [Preferences and Shortcuts](details/preferences-shortcuts.md), [Object, Property, and Script Editing](details/object-property-script-editing.md) (including multi-object script reuse), [Previews and Runtime](details/preview-runtime.md), [Pipeline and Image Tools](details/pipeline-image-tools.md), [Image Graph Parity](details/image-graph.md), [Build, Code Generation, and Runtime Modules](details/build-codegen-runtime.md), [Rendering and Camera Settings](details/rendering-camera.md), [Platform and Tooling](details/platform-tooling.md), [Project Structure Design](details/project-structure.md) (current SDK CMake package and game package), [Audio System](details/audio.md) v1, and [Documentation](details/documentation.md), together with the implemented `sprite`, `svg` (static text and filters), `video`, 3D/2D particle, and built-in `hidden` properties from [Properties and Items](details/properties.md). | The current implementation passes its automated tests and verification checks, including existing project migration and the implemented properties. |
+| 0.1.1 | P4 | **Current implementation**: plain text property `text` and `text3D` from [Properties and Items](details/properties.md), using the shared font loading, Unicode text layout, missing-glyph fallback, and glyph atlas foundation. | Plain text and `text3D` render with shared layout and fonts; line breaks, wrapping, alignment, size, line spacing, missing-glyph fallback, and billboard behavior work; related tests and verification pass. |
 | 0.1.2 | P2 | [Game Project External Packages](details/external-packages.md): the **External Packages** panel, per-project LibraryLoader and package settings, managed `CMakeLists.txt` generation, Git submodule enable/disable, package-name validation, non-interactive package loading, and package-dependent game/runtime builds. | The panel round-trips settings; enabled projects add and reuse the LibraryLoader submodule, generate valid CMakeLists, load and link packages into the game and runtime targets, and deploy package DLLs; disabled projects remove LibraryLoader usage while keeping the working directory; package loading never opens a LibraryLoader picker; related tests and verification pass. |
 | 0.1.3 | P4 | Collision box property plus LaTeX text and HTML text properties from [Properties and Items](details/properties.md). | Collision box and LaTeX/HTML text work; related tests and verification pass. |
 | 0.1.4 | P4 | Live2D and Spine properties from [Properties and Items](details/properties.md), including their optional external runtimes and adapters. | Live2D and Spine work when their optional runtimes are enabled; missing runtimes are reported without degrading the display; related tests and verification pass. |
@@ -174,6 +174,21 @@ The checks below cover the current baseline; each later release adds checks for 
 - Loading packages and configuring/building the game never opens a LibraryLoader directory picker; failures appear in the panel and build log instead.
 - Disabling LibraryLoader removes LibraryLoader usage from CMakeLists.txt and detaches the submodule registration while keeping the `external/libraryloader` working directory and Git metadata; re-enabling reuses it without requiring a new clone.
 - Existing projects without `externalPackages` open with LibraryLoader disabled and no package list; enabling and disabling does not affect unrelated CMake commands or other submodules.
+
+### Text properties
+
+- Add `text` to a 2D object, edit text, font, size (pt), color, alignment, line spacing, and maximum width, and verify the text wraps automatically to the `Transform2D` width, the font size does not scale with the window or preview, and the Inspector round trip and 2D preview update; 2D primary-content exclusivity still reports a validation error.
+- Add `text3D` to a 3D object and verify line breaks, automatic wrapping, alignment, font fallback, and billboard rendering in the Scene preview; style edits rebuild the mesh.
+- Missing font paths, paths outside `Assets/Fonts/`, non-`.ttf`/`.otf` extensions, and non-positive font sizes fail validation; an empty font uses the shared default font.
+- Generate code for a project containing text properties and confirm generated classes use `TextProp` / `Text3DProp` fields; run `text_tests` and `editor_data_tests`.
+
+## Release notes
+
+### 0.1.1
+
+- Added the 2D plain text property `text` and the 3D text property `text3D`, sharing font loading, Unicode layout, missing-glyph fallback, and the glyph atlas.
+- Editor Inspector, project JSON, validation, code generation, and 2D/3D previews now support text properties.
+- Added the `text_tests` text unit tests and extended editor data and code-generation tests; documentation is updated.
 
 ## Working notes
 

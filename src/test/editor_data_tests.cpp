@@ -173,8 +173,8 @@ void testCreateOpenAndReopen(){
     CHECK(session.root() == fs::absolute(root).lexically_normal());
 
     for(const char* directory : {
-            "Assets/Images", "Assets/Models", "Assets/Shaders", "Scripts",
-            "Bin", "Generated", "Objects"}){
+            "Assets/Images", "Assets/Models", "Assets/Shaders",
+            "Assets/Fonts", "Scripts", "Bin", "Generated", "Objects"}){
         CHECK(fs::is_directory(root / directory));
     }
     for(const char* file : {
@@ -2096,6 +2096,164 @@ void testExtendedProperties(){
     fs::remove_all(root, removeError);
 }
 
+void testTextProperties(){
+    CHECK(TextPropData{}.fontSize == 24.0);
+    CHECK(Text3DPropData{}.fontSize == 24.0);
+    const fs::path root = makeTempRoot("text_properties");
+    ProjectSession session;
+    std::string error;
+    CHECK(session.create(root, makeOptions(), error));
+    CHECK(error.empty());
+
+    {
+        fs::create_directories(root / "Assets" / "Fonts");
+        std::ofstream font(
+            root / "Assets" / "Fonts" / "Demo.ttf", std::ios::binary
+        );
+        font << "not-a-real-font";
+    }
+
+    TextPropData text;
+    text.text = u8"\u4f60\u597d\nEngineG";
+    text.font = "Assets/Fonts/Demo.ttf";
+    text.fontSize = 0.08;
+    text.color = {0.9, 0.8, 0.7, 0.6};
+    text.hAlign = "center";
+    text.vAlign = "middle";
+    text.lineSpacing = 1.5;
+    text.maxWidth = 0.5;
+
+    Text3DPropData text3D;
+    text3D.text = u8"\u00e9\u2014\nWorld";
+    text3D.font = "Assets/Fonts/Demo.ttf";
+    text3D.fontSize = 0.25;
+    text3D.color = {0.1, 0.2, 0.3, 0.4};
+    text3D.hAlign = "right";
+    text3D.vAlign = "bottom";
+    text3D.lineSpacing = 1.3;
+    text3D.maxWidth = 2.0;
+    text3D.billboard = true;
+
+    ObjectData textObject =
+        makeObjectData(0, World::TwoD, "PlainText", "PlainText");
+    textObject.props.text = text;
+    ObjectData text3DObject =
+        makeObjectData(0, World::ThreeD, "WorldText", "WorldText");
+    text3DObject.props.text3D = text3D;
+
+    ObjectData parsedText;
+    ValidationResult parseIssues;
+    CHECK(parseObject(
+        serializeObject(textObject), parsedText, parseIssues, "Objects/text.json"
+    ));
+    CHECK(parsedText.props.text.has_value());
+    if(parsedText.props.text.has_value()){
+        const TextPropData& loaded = *parsedText.props.text;
+        CHECK(loaded.text == text.text);
+        CHECK(loaded.font == "Assets/Fonts/Demo.ttf");
+        CHECK(std::fabs(loaded.fontSize - 0.08) < 1.0e-9);
+        CHECK(loaded.hAlign == "center");
+        CHECK(loaded.vAlign == "middle");
+        CHECK(std::fabs(loaded.lineSpacing - 1.5) < 1.0e-9);
+        CHECK(std::fabs(loaded.maxWidth - 0.5) < 1.0e-9);
+    }
+
+    ObjectData parsedText3D;
+    CHECK(parseObject(
+        serializeObject(text3DObject), parsedText3D, parseIssues, "Objects/text3d.json"
+    ));
+    CHECK(parsedText3D.props.text3D.has_value());
+    if(parsedText3D.props.text3D.has_value()){
+        const Text3DPropData& loaded = *parsedText3D.props.text3D;
+        CHECK(loaded.text == text3D.text);
+        CHECK(loaded.billboard);
+        CHECK(loaded.hAlign == "right");
+        CHECK(loaded.vAlign == "bottom");
+        CHECK(std::fabs(loaded.maxWidth - 2.0) < 1.0e-9);
+    }
+
+    Project& project = session.project();
+    const int textId = addChild(project, std::move(textObject), 2).id;
+    const int text3DId = addChild(project, std::move(text3DObject), 1).id;
+    project.findObject(textId)->className = "PlainText";
+    project.findObject(text3DId)->className = "WorldText";
+
+    const ValidationResult valid = validateProject(project, root);
+    if(valid.hasErrors()){
+        std::fprintf(stderr, "text validation: %s\n", valid.summary().c_str());
+    }
+    CHECK(!valid.hasErrors());
+
+    // Plain text competes with rect for the 2D primary-content slot.
+    ObjectData conflict =
+        makeObjectData(0, World::TwoD, "TextAndRect", "TextAndRect");
+    conflict.props.text = text;
+    conflict.props.rect = Rect2DPropData{};
+    const int conflictId = addChild(project, std::move(conflict), 2).id;
+    CHECK(hasIssue(
+        validateProject(project, root),
+        Severity::Error,
+        "only one 2D primary-content property"
+    ));
+    {
+        std::vector<int>& children = project.findObject(2)->children;
+        children.erase(
+            std::remove(children.begin(), children.end(), conflictId),
+            children.end()
+        );
+        project.objects.erase(conflictId);
+    }
+
+    // Font files must be project-relative TTF/OTF paths under Assets/Fonts/.
+    project.findObject(textId)->props.text->font = "../Escape.ttf";
+    CHECK(hasIssue(
+        validateProject(project, root),
+        Severity::Error,
+        ".font: must be a project-relative TTF/OTF path"
+    ));
+    project.findObject(textId)->props.text->font = "Assets/Other/Demo.ttf";
+    CHECK(hasIssue(
+        validateProject(project, root),
+        Severity::Error,
+        ".font: must be a project-relative TTF/OTF path"
+    ));
+    project.findObject(textId)->props.text->font = "Demo.ttf";
+    CHECK(hasIssue(
+        validateProject(project, root),
+        Severity::Error,
+        ".font: must be a project-relative TTF/OTF path"
+    ));
+    project.findObject(textId)->props.text->font = "Assets/Fonts/Demo.ttf";
+    project.findObject(text3DId)->props.text3D->fontSize = 0.0;
+    CHECK(hasIssue(
+        validateProject(project, root),
+        Severity::Error,
+        "fontSize"
+    ));
+    project.findObject(text3DId)->props.text3D->fontSize = 0.25;
+
+    CHECK(CodeGenerator::generate(project, root, error));
+    const std::string textHeader =
+        readText(root / "Generated" / "Classes" / "PlainText.hpp");
+    CHECK(textHeader.find("TextProp") != std::string::npos);
+    CHECK(textHeader.find("<engine/objects/properties/TextProp.hpp>") !=
+          std::string::npos);
+    const std::string textSource =
+        readText(root / "Generated" / "Classes" / "PlainText.cpp");
+    CHECK(textSource.find("maxWidth") != std::string::npos);
+    CHECK(textSource.find("HAlign::Center") != std::string::npos);
+    CHECK(textSource.find("VAlign::Middle") != std::string::npos);
+    const std::string text3DSource =
+        readText(root / "Generated" / "Classes" / "WorldText.cpp");
+    CHECK(text3DSource.find("Text3DProp") != std::string::npos);
+    CHECK(text3DSource.find("billboard = true") != std::string::npos);
+    CHECK(text3DSource.find("HAlign::Right") != std::string::npos);
+    CHECK(text3DSource.find("VAlign::Bottom") != std::string::npos);
+
+    std::error_code removeError;
+    fs::remove_all(root, removeError);
+}
+
 } // namespace
 
 int main(){
@@ -2114,6 +2272,7 @@ int main(){
     testAudioProjectData();
     testAudioEqCurveData();
     testExtendedProperties();
+    testTextProperties();
     testGamePackaging();
     testStrings();
 

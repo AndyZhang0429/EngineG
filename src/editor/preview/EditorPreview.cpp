@@ -100,6 +100,8 @@ std::string EditorApp::gamePreviewSignature() const{
         signature += object.props.camera.has_value() ? 'c' : '-';
         signature += object.props.graphicPipeInput.has_value() ? 'g' : '-';
         signature += object.props.rect.has_value() ? 'r' : '-';
+        signature += object.props.text.has_value() ? 't' : '-';
+        signature += object.props.text3D.has_value() ? 'T' : '-';
         signature += object.props.sprite.has_value() ? 's' : '-';
         signature += object.props.svg.has_value() ? 'S' : '-';
         signature += object.props.video.has_value() ? 'V' : '-';
@@ -125,6 +127,22 @@ std::string EditorApp::gamePreviewSignature() const{
         if(object.props.svg.has_value()){
             signature += '=';
             signature += object.props.svg->source;
+        }
+        if(object.props.text.has_value()){
+            signature += '=';
+            signature += object.props.text->text;
+            signature += ':';
+            signature += object.props.text->font;
+            signature += ':';
+            signature += std::to_string(object.props.text->fontSize);
+        }
+        if(object.props.text3D.has_value()){
+            signature += '=';
+            signature += object.props.text3D->text;
+            signature += ':';
+            signature += object.props.text3D->font;
+            signature += ':';
+            signature += std::to_string(object.props.text3D->fontSize);
         }
         if(object.props.video.has_value()){
             signature += '=';

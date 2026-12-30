@@ -50,6 +50,7 @@ function(engineg_add_engine)
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/ParticleSystemProp.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/ParticleSystem2DProp.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/SvgRasterizer.cpp"
+        "${PROJECT_SOURCE_DIR}/src/engine/text/TextSystem.cpp"
         "${PROJECT_SOURCE_DIR}/src/engine/objects/properties/VideoProp.cpp"
     )
     set_target_properties(engineg PROPERTIES PREFIX "")
@@ -177,6 +178,16 @@ function(engineg_add_test_targets)
     add_test(
         NAME svg_tests
         COMMAND svg_tests
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    )
+
+    engineg_add_executable(text_tests
+        SOURCES "${PROJECT_SOURCE_DIR}/src/test/text_tests.cpp"
+        LINK engineg
+    )
+    add_test(
+        NAME text_tests
+        COMMAND text_tests
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     )
 

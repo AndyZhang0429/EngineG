@@ -663,6 +663,49 @@ bool parseRectProp(const ordered_json& object, Rect2DPropData& rect,
     return readNumberArray(object, "color", prefix, true, rect.color, ctx);
 }
 
+bool parseTextProp(const ordered_json& object, TextPropData& text,
+                   const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(
+        object,
+        {"text", "font", "fontSize", "color", "hAlign", "vAlign",
+         "lineSpacing", "maxWidth"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "text", prefix, true, text.text, ctx) && ok;
+    ok = readString(object, "font", prefix, false, text.font, ctx) && ok;
+    ok = readNumber(object, "fontSize", prefix, false, text.fontSize, ctx) && ok;
+    ok = readNumberArray(object, "color", prefix, false, text.color, ctx) && ok;
+    ok = readString(object, "hAlign", prefix, false, text.hAlign, ctx) && ok;
+    ok = readString(object, "vAlign", prefix, false, text.vAlign, ctx) && ok;
+    ok = readNumber(object, "lineSpacing", prefix, false, text.lineSpacing, ctx) && ok;
+    ok = readNumber(object, "maxWidth", prefix, false, text.maxWidth, ctx) && ok;
+    return ok;
+}
+
+bool parseText3DProp(const ordered_json& object, Text3DPropData& text,
+                     const std::string& prefix, ParseContext& ctx){
+    rejectUnknownFields(
+        object,
+        {"text", "font", "fontSize", "color", "hAlign", "vAlign",
+         "lineSpacing", "maxWidth", "billboard"},
+        prefix,
+        ctx
+    );
+    bool ok = true;
+    ok = readString(object, "text", prefix, true, text.text, ctx) && ok;
+    ok = readString(object, "font", prefix, false, text.font, ctx) && ok;
+    ok = readNumber(object, "fontSize", prefix, false, text.fontSize, ctx) && ok;
+    ok = readNumberArray(object, "color", prefix, false, text.color, ctx) && ok;
+    ok = readString(object, "hAlign", prefix, false, text.hAlign, ctx) && ok;
+    ok = readString(object, "vAlign", prefix, false, text.vAlign, ctx) && ok;
+    ok = readNumber(object, "lineSpacing", prefix, false, text.lineSpacing, ctx) && ok;
+    ok = readNumber(object, "maxWidth", prefix, false, text.maxWidth, ctx) && ok;
+    ok = readBool(object, "billboard", prefix, false, text.billboard, ctx) && ok;
+    return ok;
+}
+
 bool parseSpriteProp(const ordered_json& object, SpritePropData& sprite,
                      const std::string& prefix, ParseContext& ctx){
     rejectUnknownFields(
@@ -964,6 +1007,22 @@ bool parseProps(const ordered_json& object, PropsData& props, ParseContext& ctx)
             if(requireObject()){
                 ok = parseRectProp(value, parsed, prefix, ctx) && ok;
                 props.rect = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "text"){
+            TextPropData parsed;
+            if(requireObject()){
+                ok = parseTextProp(value, parsed, prefix, ctx) && ok;
+                props.text = parsed;
+            }else{
+                ok = false;
+            }
+        }else if(key == "text3D"){
+            Text3DPropData parsed;
+            if(requireObject()){
+                ok = parseText3DProp(value, parsed, prefix, ctx) && ok;
+                props.text3D = parsed;
             }else{
                 ok = false;
             }
@@ -1715,6 +1774,33 @@ std::string serializeObject(const ObjectData& object){
         ordered_json value;
         value["color"] = numberArray(object.props.rect->color);
         props["rect"] = std::move(value);
+    }
+    if(object.props.text.has_value()){
+        const TextPropData& text = *object.props.text;
+        ordered_json value;
+        value["text"] = text.text;
+        value["font"] = text.font;
+        value["fontSize"] = text.fontSize;
+        value["color"] = numberArray(text.color);
+        value["hAlign"] = text.hAlign;
+        value["vAlign"] = text.vAlign;
+        value["lineSpacing"] = text.lineSpacing;
+        value["maxWidth"] = text.maxWidth;
+        props["text"] = std::move(value);
+    }
+    if(object.props.text3D.has_value()){
+        const Text3DPropData& text = *object.props.text3D;
+        ordered_json value;
+        value["text"] = text.text;
+        value["font"] = text.font;
+        value["fontSize"] = text.fontSize;
+        value["color"] = numberArray(text.color);
+        value["hAlign"] = text.hAlign;
+        value["vAlign"] = text.vAlign;
+        value["lineSpacing"] = text.lineSpacing;
+        value["maxWidth"] = text.maxWidth;
+        value["billboard"] = text.billboard;
+        props["text3D"] = std::move(value);
     }
     if(object.props.sprite.has_value()){
         const SpritePropData& sprite = *object.props.sprite;

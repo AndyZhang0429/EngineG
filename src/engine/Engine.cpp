@@ -24,7 +24,10 @@
 #include "objects/properties/SpriteProp.hpp"
 #include "objects/properties/SvgProp.hpp"
 #include "objects/properties/SvgRasterizer.hpp"
+#include "objects/properties/Text3DProp.hpp"
+#include "objects/properties/TextProp.hpp"
 #include "objects/properties/VideoProp.hpp"
+#include "text/TextSystem.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1358,6 +1361,11 @@ class Engine::Impl {
             VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
         };
 
+        struct TextTextureState {
+            GpuTexture texture;
+            VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+        };
+
         struct Particle3DBatch {
             uint32_t firstVertex = 0;
             uint32_t vertexCount = 0;
@@ -1450,6 +1458,12 @@ class Engine::Impl {
             const uint8_t* pixels,
             int width,
             int height
+        );
+        VkDescriptorSet ensureTextTexture(
+            const engineg::text::TextStyle& style,
+            float pixelsPerUnit,
+            float& logicalWidth,
+            float& logicalHeight
         );
         void destroyGpuTexture(GpuTexture& texture);
         VkDescriptorSet createUiTextureDescriptor(
@@ -1847,6 +1861,7 @@ class Engine::Impl {
         std::unordered_map<std::uint64_t, VkDescriptorSet> uiTextureSets_;
         std::unordered_map<std::uint64_t, VkImageView> uiTextureViews_;
         std::unordered_map<VideoProp*, VideoTextureState> videoTextures_;
+        std::unordered_map<std::string, TextTextureState> textTextureCache_;
         std::vector<Particle3DBatch> particle3DBatches_;
         ParticleVertexBuffer particleVertexBuffers_[kFramesInFlight]{};
         int rtTriangleCount_ = 0;
@@ -4913,6 +4928,58 @@ void Engine::Impl::buildParticle3DBatches(){
     particle3DBatches_.clear();
     std::vector<Particle3DVertex> vertices;
 
+    const auto appendTextQuad = [&](
+        const glm::mat4& worldMatrix,
+        bool billboard,
+        float left,
+        float top,
+        float width,
+        float height,
+        const glm::vec4& color
+    ){
+        const float right = left + width;
+        const float bottom = top - height;
+        // Billboard ignores rotation and uses the object's position/scale.
+        const glm::vec3 origin = glm::vec3(worldMatrix[3]);
+        const float scale = billboard
+            ? std::max(
+                glm::length(glm::vec3(worldMatrix[0])),
+                std::max(
+                    glm::length(glm::vec3(worldMatrix[1])),
+                    glm::length(glm::vec3(worldMatrix[2]))
+                )
+            )
+            : 1.0f;
+        const auto makeVertex = [&](float x, float y, float u, float v){
+            Particle3DVertex vertex{};
+            vertex.color = color;
+            if(billboard){
+                vertex.center = origin;
+                vertex.corner = {x * scale, y * scale};
+                vertex.size = 1.0f;
+            }else{
+                vertex.center = glm::vec3(
+                    worldMatrix * glm::vec4(x, y, 0.0f, 1.0f)
+                );
+                vertex.corner = {0.0f, 0.0f};
+                vertex.size = 0.0f;
+            }
+            vertex.uv = {u, v};
+            return vertex;
+        };
+        const Particle3DVertex quad[6] = {
+            makeVertex(left, top, 0.0f, 1.0f),
+            makeVertex(right, top, 1.0f, 1.0f),
+            makeVertex(right, bottom, 1.0f, 0.0f),
+            makeVertex(left, top, 0.0f, 1.0f),
+            makeVertex(right, bottom, 1.0f, 0.0f),
+            makeVertex(left, bottom, 0.0f, 0.0f)
+        };
+        for(const Particle3DVertex& vertex : quad){
+            vertices.push_back(vertex);
+        }
+    };
+
     const auto appendParticle = [&](
         const Vec3& worldPosition,
         double size,
@@ -5000,6 +5067,73 @@ void Engine::Impl::buildParticle3DBatches(){
                 }
             }
         }
+        if(Text3DProp* textProp = dynamic_cast<Text3DProp*>(object)){
+            if(!textProp->text.empty()){
+                engineg::text::TextStyle style;
+                style.text = textProp->text;
+                style.font = textProp->font;
+                style.fontSize = textProp->fontSize;
+                style.maxWidth = textProp->maxWidth;
+                style.lineSpacing = textProp->lineSpacing;
+                // 3D text is laid out at a fixed point size and wraps at a
+                // fixed point width. Rasterize one em at 96 pixels so the
+                // texture resolution does not depend on Transform scale.
+                constexpr float kPixelsPerEm = 96.0f;
+                constexpr float kPointsPerWorldUnit = 96.0f;
+                const float pixelsPerPoint = textProp->fontSize > 0.0f
+                    ? kPixelsPerEm / textProp->fontSize
+                    : 1.0f;
+                float blockWidth = 0.0f;
+                float blockHeight = 0.0f;
+                const VkDescriptorSet textureSet = ensureTextTexture(
+                    style, pixelsPerPoint, blockWidth, blockHeight
+                );
+                if(textureSet != VK_NULL_HANDLE &&
+                   blockWidth > 0.0f && blockHeight > 0.0f){
+                    // blockWidth/blockHeight are in points; Transform scale
+                    // turns them into the displayed size in world space.
+                    const float worldWidth =
+                        blockWidth / kPointsPerWorldUnit;
+                    const float worldHeight =
+                        blockHeight / kPointsPerWorldUnit;
+                    const float left = textProp->hAlign ==
+                        Text3DProp::HAlign::Center
+                        ? -worldWidth * 0.5f
+                        : (textProp->hAlign == Text3DProp::HAlign::Right
+                            ? -worldWidth
+                            : 0.0f);
+                    const float top = textProp->vAlign ==
+                        Text3DProp::VAlign::Middle
+                        ? worldHeight * 0.5f
+                        : (textProp->vAlign == Text3DProp::VAlign::Bottom
+                            ? worldHeight
+                            : 0.0f);
+                    Particle3DBatch batch{};
+                    batch.firstVertex = static_cast<uint32_t>(vertices.size());
+                    batch.textureSet = textureSet;
+                    batch.additive = false;
+                    appendTextQuad(
+                        worldMatrix,
+                        textProp->billboard,
+                        left,
+                        top,
+                        worldWidth,
+                        worldHeight,
+                        glm::vec4(
+                            static_cast<float>(textProp->color.x),
+                            static_cast<float>(textProp->color.y),
+                            static_cast<float>(textProp->color.z),
+                            static_cast<float>(textProp->color.w)
+                        )
+                    );
+                    batch.vertexCount =
+                        static_cast<uint32_t>(vertices.size()) - batch.firstVertex;
+                    if(batch.vertexCount > 0){
+                        particle3DBatches_.push_back(batch);
+                    }
+                }
+            }
+        }
         for(BasicObject* child : object->const_children){
             self(self, child, worldMatrix);
         }
@@ -5045,6 +5179,67 @@ void Engine::Impl::buildParticle3DBatches(){
     if(buffer.mapped != nullptr){
         std::memcpy(buffer.mapped, vertices.data(), static_cast<std::size_t>(required));
     }
+}
+
+VkDescriptorSet Engine::Impl::ensureTextTexture(
+    const engineg::text::TextStyle& style,
+    float pixelsPerUnit,
+    float& logicalWidth,
+    float& logicalHeight
+){
+    logicalWidth = 0.0f;
+    logicalHeight = 0.0f;
+    if(style.text.empty() || style.fontSize <= 0.0f){
+        return VK_NULL_HANDLE;
+    }
+    const std::string fontRoot = projectAssetRootPath().u8string();
+    const std::string signature =
+        style.text + '\n' + style.font + '\n' +
+        std::to_string(style.fontSize) + '\n' +
+        std::to_string(style.maxWidth) + '\n' +
+        std::to_string(style.lineSpacing) + '\n' +
+        std::to_string(pixelsPerUnit);
+    TextTextureState& state = textTextureCache_[signature];
+    if(state.texture.view == VK_NULL_HANDLE){
+        const engineg::text::RenderedText rendered =
+            engineg::text::TextRenderer::render(
+                style, pixelsPerUnit, fontRoot
+            );
+        if(rendered.width <= 0 || rendered.height <= 0 ||
+           rendered.rgba.empty()){
+            return VK_NULL_HANDLE;
+        }
+        logicalWidth = rendered.layout.width;
+        logicalHeight = rendered.layout.height;
+        const std::size_t rowBytes =
+            static_cast<std::size_t>(rendered.width) * 4;
+        std::vector<uint8_t> bottomUp(rendered.rgba.size());
+        for(int y = 0; y < rendered.height; ++y){
+            std::memcpy(
+                bottomUp.data() + static_cast<std::size_t>(y) * rowBytes,
+                rendered.rgba.data() +
+                    static_cast<std::size_t>(rendered.height - 1 - y) * rowBytes,
+                rowBytes
+            );
+        }
+        vkQueueWaitIdle(graphicsQueue_);
+        state.texture = createSampledTextureFromRgba(
+            bottomUp.data(), rendered.width, rendered.height
+        );
+        if(state.texture.view != VK_NULL_HANDLE){
+            state.descriptorSet = createUiTextureDescriptor(
+                state.texture.view, false
+            );
+        }
+    }else{
+        const engineg::text::TextLayout layout =
+            engineg::text::TextRenderer::measure(
+                style, pixelsPerUnit, fontRoot
+            );
+        logicalWidth = layout.width;
+        logicalHeight = layout.height;
+    }
+    return state.descriptorSet;
 }
 
 void Engine::Impl::destroyParticle3DBuffers(){
@@ -9882,6 +10077,10 @@ void Engine::Impl::destroyOitResources(){
         destroyGpuTexture(entry.second.texture);
     }
     videoTextures_.clear();
+    for(auto& entry : textTextureCache_){
+        destroyGpuTexture(entry.second.texture);
+    }
+    textTextureCache_.clear();
 
     if(uiAdditivePipeline_ != VK_NULL_HANDLE){
         vkDestroyPipeline(device_, uiAdditivePipeline_, nullptr);
@@ -14155,6 +14354,97 @@ void Engine::Impl::collectUiRects(
             item.textureSet = uiWhiteTextureSet_;
             item.z = z;
             uiRects.push_back(item);
+        }
+
+        if(TextProp* textProp = dynamic_cast<TextProp*>(object)){
+            if(!textProp->text.empty() && textProp->fontSize > 0.0f){
+                // 2D font sizes are typographic points (1pt = 96/72 logical
+                // pixels). They stay constant when the window, the editor
+                // preview, or the content viewport is scaled.
+                constexpr float kPixelsPerPoint = 96.0f / 72.0f;
+                const float viewportWidthPx = std::max(
+                    1.0f,
+                    static_cast<float>(swapchainExtent_.width) *
+                        contentViewport_.z
+                );
+                const float viewportHeightPx = std::max(
+                    1.0f,
+                    static_cast<float>(swapchainExtent_.height) *
+                        contentViewport_.w
+                );
+                const float boxWidthPx = std::max(
+                    1.0f,
+                    targetRect.z * viewportWidthPx
+                );
+                const float boxHeightPx = std::max(
+                    1.0f,
+                    targetRect.w * viewportHeightPx
+                );
+
+                engineg::text::TextStyle style;
+                style.text = textProp->text;
+                style.font = textProp->font;
+                style.fontSize = textProp->fontSize;
+                // 2D text wraps to the Transform2D width. A positive
+                // maxWidth (also in points) can only narrow the wrap width.
+                float wrapWidthPt = boxWidthPx / kPixelsPerPoint;
+                if(textProp->maxWidth > 0.0){
+                    wrapWidthPt = std::min(
+                        wrapWidthPt,
+                        static_cast<float>(textProp->maxWidth)
+                    );
+                }
+                style.maxWidth = wrapWidthPt;
+                style.lineSpacing = textProp->lineSpacing;
+                const float pixelsPerUnit = kPixelsPerPoint;
+                float blockWidth = 0.0f;
+                float blockHeight = 0.0f;
+                const VkDescriptorSet textureSet = ensureTextTexture(
+                    style, pixelsPerUnit, blockWidth, blockHeight
+                );
+                if(textureSet != VK_NULL_HANDLE &&
+                   blockWidth > 0.0f && blockHeight > 0.0f){
+                    const engineg::text::HAlign hAlign =
+                        textProp->hAlign == TextProp::HAlign::Center
+                        ? engineg::text::HAlign::Center
+                        : (textProp->hAlign == TextProp::HAlign::Right
+                            ? engineg::text::HAlign::Right
+                            : engineg::text::HAlign::Left);
+                    const engineg::text::VAlign vAlign =
+                        textProp->vAlign == TextProp::VAlign::Middle
+                        ? engineg::text::VAlign::Middle
+                        : (textProp->vAlign == TextProp::VAlign::Bottom
+                            ? engineg::text::VAlign::Bottom
+                            : engineg::text::VAlign::Top);
+                    const float blockWidthPx = blockWidth * kPixelsPerPoint;
+                    const float blockHeightPx = blockHeight * kPixelsPerPoint;
+                    const float offsetX =
+                        engineg::text::TextRenderer::anchorOffsetX(
+                            hAlign, blockWidthPx, boxWidthPx
+                        );
+                    const float offsetY =
+                        engineg::text::TextRenderer::anchorOffsetY(
+                            vAlign, blockHeightPx, boxHeightPx
+                        );
+                    UiRect item{};
+                    item.rect = glm::vec4(
+                        targetRect.x + offsetX / viewportWidthPx,
+                        targetRect.y + offsetY / viewportHeightPx,
+                        blockWidthPx / viewportWidthPx,
+                        blockHeightPx / viewportHeightPx
+                    );
+                    item.color = glm::vec4(
+                        static_cast<float>(textProp->color.x),
+                        static_cast<float>(textProp->color.y),
+                        static_cast<float>(textProp->color.z),
+                        static_cast<float>(textProp->color.w)
+                    );
+                    item.uv = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+                    item.textureSet = textureSet;
+                    item.z = z;
+                    uiRects.push_back(item);
+                }
+            }
         }
 
         if(SpriteProp* sprite = dynamic_cast<SpriteProp*>(object)){

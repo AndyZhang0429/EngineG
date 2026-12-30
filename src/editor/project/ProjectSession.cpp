@@ -172,6 +172,7 @@ bool createTemplateDirectories(
         "Assets/Models",
         "Assets/Shaders",
         "Assets/Skyboxes",
+        "Assets/Fonts",
         "Assets/Audio",
         "Assets/Audio/Clips",
         "Assets/Audio/IR",
@@ -559,6 +560,11 @@ bool ProjectSession::open(
     std::filesystem::create_directories(
         normalized / "Assets" / "Videos",
         videoFolderError
+    );
+    std::error_code fontFolderError;
+    std::filesystem::create_directories(
+        normalized / "Assets" / "Fonts",
+        fontFolderError
     );
 
     loaded.refreshNextObjectId();

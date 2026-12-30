@@ -333,6 +333,33 @@ struct Rect2DPropData {
     std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
 };
 
+struct TextPropData {
+    std::string text = "Text";
+    std::string font;
+    // Typographic points for 2D text (1pt = 96/72 logical pixels).
+    double fontSize = 24.0;
+    std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
+    // "left", "center" or "right".
+    std::string hAlign = "left";
+    // "top", "middle" or "bottom".
+    std::string vAlign = "top";
+    double lineSpacing = 1.2;
+    double maxWidth = 0.0;
+};
+
+struct Text3DPropData {
+    std::string text = "Text";
+    std::string font;
+    // Fixed typographic point size used for 3D text layout and wrapping.
+    double fontSize = 24.0;
+    std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
+    std::string hAlign = "left";
+    std::string vAlign = "top";
+    double lineSpacing = 1.2;
+    double maxWidth = 0.0;
+    bool billboard = false;
+};
+
 struct SpritePropData {
     std::string source;
     std::array<double, 4> color = {1.0, 1.0, 1.0, 1.0};
@@ -460,6 +487,8 @@ struct PropsData {
     std::optional<GraphicPipeInputPropData> graphicPipeInput;
     std::optional<AnimatorPropData> animator;
     std::optional<Rect2DPropData> rect;
+    std::optional<TextPropData> text;
+    std::optional<Text3DPropData> text3D;
     std::optional<SpritePropData> sprite;
     std::optional<SvgPropData> svg;
     std::optional<VideoPropData> video;

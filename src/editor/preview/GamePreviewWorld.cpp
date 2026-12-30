@@ -13,6 +13,8 @@
 #include <engine/objects/properties/Shader.hpp>
 #include <engine/objects/properties/SpriteProp.hpp>
 #include <engine/objects/properties/SvgProp.hpp>
+#include <engine/objects/properties/Text3DProp.hpp>
+#include <engine/objects/properties/TextProp.hpp>
 #include <engine/objects/properties/VideoProp.hpp>
 
 #include <algorithm>
@@ -237,6 +239,33 @@ class GameParticleCanvas2D final :
     registerProperty(CanvasProp) {
 };
 
+// Property combinations are composed generically so a text property can be
+// attached to any existing preview object without enumerating every property
+// power set above.
+template<typename... Props>
+class GamePreview3DObject final : public BasicObject, registerProperty(Props)... {
+};
+
+template<typename... Props>
+class GamePreview2DObject final : public BasicObject2D, registerProperty(Props)... {
+};
+
+template<typename... Props>
+std::unique_ptr<BasicObject> makePreview3D(bool withText){
+    if(withText){
+        return std::make_unique<GamePreview3DObject<Props..., Text3DProp>>();
+    }
+    return std::make_unique<GamePreview3DObject<Props...>>();
+}
+
+template<typename... Props>
+std::unique_ptr<BasicObject2D> makePreview2D(bool withText){
+    if(withText){
+        return std::make_unique<GamePreview2DObject<Props..., TextProp>>();
+    }
+    return std::make_unique<GamePreview2DObject<Props...>>();
+}
+
 Transform toTransform(const TransformData& data){
     Transform transform;
     transform.translate = {data.translate[0], data.translate[1], data.translate[2]};
@@ -363,42 +392,65 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
         const bool hasLight = data->props.light.has_value();
         const bool hasAnimator = data->props.animator.has_value();
         const bool hasParticle = data->props.particleSystem.has_value();
+        const bool hasText = data->props.text3D.has_value();
 
         std::unique_ptr<BasicObject> preview;
         if(hasCamera){
             if(hasMesh && hasLight){
-                preview = std::make_unique<GameCameraMeshLight3D>();
+                preview = makePreview3D<
+                    CameraProp, GraphicPipeInputProp, MeshProp, ShaderProp, LightProp
+                >(hasText);
             }else if(hasMesh){
-                preview = std::make_unique<GameCameraMesh3D>();
+                preview = makePreview3D<
+                    CameraProp, GraphicPipeInputProp, MeshProp, ShaderProp
+                >(hasText);
             }else if(hasLight){
-                preview = std::make_unique<GameCameraLight3D>();
+                preview = makePreview3D<
+                    CameraProp, GraphicPipeInputProp, LightProp
+                >(hasText);
             }else{
-                preview = std::make_unique<GameCamera3D>();
+                preview = makePreview3D<CameraProp, GraphicPipeInputProp>(hasText);
             }
         }else if(hasParticle && hasMesh && hasAnimator && hasLight){
-            preview = std::make_unique<GameSkinnedMeshParticleLight3D>();
+            preview = makePreview3D<
+                MeshProp, ShaderProp, AnimatorProp, ParticleSystemProp, LightProp
+            >(hasText);
         }else if(hasParticle && hasMesh && hasAnimator){
-            preview = std::make_unique<GameSkinnedMeshParticle3D>();
+            preview = makePreview3D<
+                MeshProp, ShaderProp, AnimatorProp, ParticleSystemProp
+            >(hasText);
         }else if(hasParticle && hasMesh && hasLight){
-            preview = std::make_unique<GameMeshParticleLight3D>();
+            preview = makePreview3D<
+                MeshProp, ShaderProp, ParticleSystemProp, LightProp
+            >(hasText);
         }else if(hasParticle && hasMesh){
-            preview = std::make_unique<GameMeshParticle3D>();
+            preview = makePreview3D<
+                MeshProp, ShaderProp, ParticleSystemProp
+            >(hasText);
         }else if(hasParticle && hasLight){
-            preview = std::make_unique<GameParticleLight3D>();
+            preview = makePreview3D<
+                ParticleSystemProp, LightProp
+            >(hasText);
         }else if(hasParticle){
-            preview = std::make_unique<GameParticle3D>();
+            preview = makePreview3D<ParticleSystemProp>(hasText);
         }else if(hasMesh && hasAnimator && hasLight){
-            preview = std::make_unique<GameSkinnedMeshLight3D>();
+            preview = makePreview3D<
+                MeshProp, ShaderProp, AnimatorProp, LightProp
+            >(hasText);
         }else if(hasMesh && hasAnimator){
-            preview = std::make_unique<GameSkinnedMesh3D>();
+            preview = makePreview3D<
+                MeshProp, ShaderProp, AnimatorProp
+            >(hasText);
         }else if(hasMesh && hasLight){
-            preview = std::make_unique<GameMeshLight3D>();
+            preview = makePreview3D<
+                MeshProp, ShaderProp, LightProp
+            >(hasText);
         }else if(hasMesh){
-            preview = std::make_unique<GameMesh3D>();
+            preview = makePreview3D<MeshProp, ShaderProp>(hasText);
         }else if(hasLight){
-            preview = std::make_unique<GameLight3D>();
+            preview = makePreview3D<LightProp>(hasText);
         }else{
-            preview = std::make_unique<GameGroup3D>();
+            preview = makePreview3D<>(hasText);
         }
 
         BasicObject* raw = preview.get();
@@ -469,6 +521,30 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
                 particles->seed = source.seed;
             }
         }
+        if(data->props.text3D.has_value()){
+            if(Text3DProp* text = dynamic_cast<Text3DProp*>(raw)){
+                const Text3DPropData& source = *data->props.text3D;
+                text->text = source.text;
+                text->font = source.font;
+                text->fontSize = source.fontSize;
+                text->color = {
+                    source.color[0], source.color[1], source.color[2], source.color[3]
+                };
+                text->hAlign = source.hAlign == "center"
+                    ? Text3DProp::HAlign::Center
+                    : (source.hAlign == "right"
+                        ? Text3DProp::HAlign::Right
+                        : Text3DProp::HAlign::Left);
+                text->vAlign = source.vAlign == "middle"
+                    ? Text3DProp::VAlign::Middle
+                    : (source.vAlign == "bottom"
+                        ? Text3DProp::VAlign::Bottom
+                        : Text3DProp::VAlign::Top);
+                text->lineSpacing = source.lineSpacing;
+                text->maxWidth = source.maxWidth;
+                text->billboard = source.billboard;
+            }
+        }
 
         objects3D_.push_back(std::move(preview));
         byId3D_[id] = raw;
@@ -500,47 +576,56 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
         const bool hasSvg = data->props.svg.has_value();
         const bool hasVideo = data->props.video.has_value();
         const bool hasParticle = data->props.particleSystem2D.has_value();
+        const bool hasText = data->props.text.has_value();
         std::unique_ptr<BasicObject2D> preview;
         if(hasSvg && hasParticle && hasCanvas){
-            preview = std::make_unique<GameSvgParticleCanvas2D>();
+            preview = makePreview2D<
+                SvgProp, ParticleSystem2DProp, CanvasProp
+            >(hasText);
         }else if(hasSvg && hasParticle){
-            preview = std::make_unique<GameSvgParticle2D>();
+            preview = makePreview2D<SvgProp, ParticleSystem2DProp>(hasText);
         }else if(hasSvg && hasCanvas){
-            preview = std::make_unique<GameSvgCanvas2D>();
+            preview = makePreview2D<SvgProp, CanvasProp>(hasText);
         }else if(hasSvg){
-            preview = std::make_unique<GameSvg2D>();
+            preview = makePreview2D<SvgProp>(hasText);
         }else if(hasSprite && hasParticle && hasCanvas){
-            preview = std::make_unique<GameSpriteParticleCanvas2D>();
+            preview = makePreview2D<
+                SpriteProp, ParticleSystem2DProp, CanvasProp
+            >(hasText);
         }else if(hasSprite && hasParticle){
-            preview = std::make_unique<GameSpriteParticle2D>();
+            preview = makePreview2D<SpriteProp, ParticleSystem2DProp>(hasText);
         }else if(hasSprite && hasCanvas){
-            preview = std::make_unique<GameSpriteCanvas2D>();
+            preview = makePreview2D<SpriteProp, CanvasProp>(hasText);
         }else if(hasSprite){
-            preview = std::make_unique<GameSprite2D>();
+            preview = makePreview2D<SpriteProp>(hasText);
         }else if(hasVideo && hasParticle && hasCanvas){
-            preview = std::make_unique<GameVideoParticleCanvas2D>();
+            preview = makePreview2D<
+                VideoProp, ParticleSystem2DProp, CanvasProp
+            >(hasText);
         }else if(hasVideo && hasParticle){
-            preview = std::make_unique<GameVideoParticle2D>();
+            preview = makePreview2D<VideoProp, ParticleSystem2DProp>(hasText);
         }else if(hasVideo && hasCanvas){
-            preview = std::make_unique<GameVideoCanvas2D>();
+            preview = makePreview2D<VideoProp, CanvasProp>(hasText);
         }else if(hasVideo){
-            preview = std::make_unique<GameVideo2D>();
+            preview = makePreview2D<VideoProp>(hasText);
         }else if(hasRect && hasParticle && hasCanvas){
-            preview = std::make_unique<GameRectParticleCanvas2D>();
+            preview = makePreview2D<
+                Rect2DProp, ParticleSystem2DProp, CanvasProp
+            >(hasText);
         }else if(hasRect && hasParticle){
-            preview = std::make_unique<GameRectParticle2D>();
+            preview = makePreview2D<Rect2DProp, ParticleSystem2DProp>(hasText);
         }else if(hasRect && hasCanvas){
-            preview = std::make_unique<GameRectCanvas2D>();
+            preview = makePreview2D<Rect2DProp, CanvasProp>(hasText);
         }else if(hasRect){
-            preview = std::make_unique<GameRect2D>();
+            preview = makePreview2D<Rect2DProp>(hasText);
         }else if(hasParticle && hasCanvas){
-            preview = std::make_unique<GameParticleCanvas2D>();
+            preview = makePreview2D<ParticleSystem2DProp, CanvasProp>(hasText);
         }else if(hasCanvas){
-            preview = std::make_unique<GameCanvas2D>();
+            preview = makePreview2D<CanvasProp>(hasText);
         }else if(hasParticle){
-            preview = std::make_unique<GameParticle2D>();
+            preview = makePreview2D<ParticleSystem2DProp>(hasText);
         }else{
-            preview = std::make_unique<GameGroup2D>();
+            preview = makePreview2D<>(hasText);
         }
 
         BasicObject2D* raw = preview.get();
@@ -647,6 +732,29 @@ void GamePreviewWorld::rebuild(const Project& project, const std::filesystem::pa
                     ? ParticleSystem2DProp::BlendMode::Additive
                     : ParticleSystem2DProp::BlendMode::Alpha;
                 particles->seed = source.seed;
+            }
+        }
+        if(data->props.text.has_value()){
+            if(TextProp* text = dynamic_cast<TextProp*>(raw)){
+                const TextPropData& source = *data->props.text;
+                text->text = source.text;
+                text->font = source.font;
+                text->fontSize = source.fontSize;
+                text->color = {
+                    source.color[0], source.color[1], source.color[2], source.color[3]
+                };
+                text->hAlign = source.hAlign == "center"
+                    ? TextProp::HAlign::Center
+                    : (source.hAlign == "right"
+                        ? TextProp::HAlign::Right
+                        : TextProp::HAlign::Left);
+                text->vAlign = source.vAlign == "middle"
+                    ? TextProp::VAlign::Middle
+                    : (source.vAlign == "bottom"
+                        ? TextProp::VAlign::Bottom
+                        : TextProp::VAlign::Top);
+                text->lineSpacing = source.lineSpacing;
+                text->maxWidth = source.maxWidth;
             }
         }
 

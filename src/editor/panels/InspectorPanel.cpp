@@ -805,6 +805,105 @@ void EditorApp::drawInspectorPanel(){
         }
     };
 
+    const auto drawTextFields = [&](auto& value, bool* billboard){
+        char textBuffer[2048];
+        std::snprintf(textBuffer, sizeof(textBuffer), "%s", value.text.c_str());
+        if(ImGui::InputTextMultiline(
+               Strings::getString("engineg.inspector.text.content").c_str(),
+               textBuffer,
+               sizeof(textBuffer),
+               ImVec2(-1.0f, ImGui::GetTextLineHeight() * 4.0f)
+           )){
+            value.text = textBuffer;
+            changed = true;
+        }
+        char fontBuffer[1024];
+        std::snprintf(fontBuffer, sizeof(fontBuffer), "%s", value.font.c_str());
+        if(ImGui::InputText(
+               Strings::getString("engineg.inspector.text.font").c_str(),
+               fontBuffer,
+               sizeof(fontBuffer)
+           )){
+            value.font = fontBuffer;
+            changed = true;
+        }
+        std::string droppedFont;
+        if(acceptFilePathDrop("Assets/Fonts/", droppedFont)){
+            const std::string extension = lowerAscii(
+                std::filesystem::u8path(droppedFont).extension().u8string()
+            );
+            if(extension == ".ttf" || extension == ".otf"){
+                value.font = "Assets/Fonts/" + droppedFont;
+                changed = true;
+            }
+        }
+        changed |= ImGui::DragScalar(
+            Strings::getString("engineg.inspector.text.font_size_pt").c_str(),
+            ImGuiDataType_Double,
+            &value.fontSize,
+            0.5f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::DragScalarN(
+            Strings::getString("engineg.common.color").c_str(),
+            ImGuiDataType_Double,
+            value.color.data(),
+            4,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        int hAlignIndex = value.hAlign == "center" ? 1
+            : (value.hAlign == "right" ? 2 : 0);
+        if(ImGui::Combo(
+               Strings::getString("engineg.inspector.text.h_align").c_str(),
+               &hAlignIndex,
+               "left\0center\0right\0"
+           )){
+            value.hAlign = hAlignIndex == 1 ? "center"
+                : (hAlignIndex == 2 ? "right" : "left");
+            changed = true;
+        }
+        int vAlignIndex = value.vAlign == "middle" ? 1
+            : (value.vAlign == "bottom" ? 2 : 0);
+        if(ImGui::Combo(
+               Strings::getString("engineg.inspector.text.v_align").c_str(),
+               &vAlignIndex,
+               "top\0middle\0bottom\0"
+           )){
+            value.vAlign = vAlignIndex == 1 ? "middle"
+                : (vAlignIndex == 2 ? "bottom" : "top");
+            changed = true;
+        }
+        changed |= ImGui::DragScalar(
+            Strings::getString("engineg.inspector.text.line_spacing").c_str(),
+            ImGuiDataType_Double,
+            &value.lineSpacing,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        changed |= ImGui::DragScalar(
+            Strings::getString("engineg.inspector.text.max_width").c_str(),
+            ImGuiDataType_Double,
+            &value.maxWidth,
+            0.01f,
+            nullptr,
+            nullptr,
+            "%.3f"
+        );
+        if(billboard != nullptr){
+            changed |= ImGui::Checkbox(
+                Strings::getString("engineg.inspector.text.billboard").c_str(),
+                billboard
+            );
+        }
+    };
+
     if(object->props.rect.has_value()){
         ImGui::PushID("rect");
         if(ImGui::CollapsingHeader(
@@ -829,6 +928,42 @@ void EditorApp::drawInspectorPanel(){
                    ).c_str()
                )){
                 removeProperty = "rect";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.text.has_value()){
+        ImGui::PushID("text");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.text").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            drawTextFields(*object->props.text, nullptr);
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.text.remove").c_str()
+               )){
+                removeProperty = "text";
+            }
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+
+    if(object->props.text3D.has_value()){
+        ImGui::PushID("text3D");
+        if(ImGui::CollapsingHeader(
+               Strings::getString("engineg.property.text3d").c_str(),
+               ImGuiTreeNodeFlags_DefaultOpen
+           )){
+            ImGui::Indent();
+            drawTextFields(*object->props.text3D, &object->props.text3D->billboard);
+            if(ImGui::Button(
+                   Strings::getString("engineg.inspector.text.remove").c_str()
+               )){
+                removeProperty = "text3D";
             }
             ImGui::Unindent();
         }
@@ -1341,6 +1476,10 @@ void EditorApp::drawInspectorPanel(){
             object->props.animator.reset();
         }else if(removeProperty == "rect"){
             object->props.rect.reset();
+        }else if(removeProperty == "text"){
+            object->props.text.reset();
+        }else if(removeProperty == "text3D"){
+            object->props.text3D.reset();
         }else if(removeProperty == "sprite"){
             object->props.sprite.reset();
         }else if(removeProperty == "svg"){
@@ -1476,8 +1615,17 @@ void EditorApp::drawInspectorPanel(){
                     }
                 );
             }
+            if(!object->props.text3D.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.text3d").c_str(),
+                    [&](){
+                    object->props.text3D = Text3DPropData{};
+                    }
+                );
+            }
         }else{
             if(!object->props.rect.has_value() &&
+               !object->props.text.has_value() &&
                !object->props.sprite.has_value() &&
                !object->props.svg.has_value() &&
                !object->props.video.has_value()){
@@ -1490,6 +1638,7 @@ void EditorApp::drawInspectorPanel(){
             }
             if(!object->props.sprite.has_value() &&
                !object->props.rect.has_value() &&
+               !object->props.text.has_value() &&
                !object->props.svg.has_value() &&
                !object->props.video.has_value()){
                 addEntry(
@@ -1501,6 +1650,7 @@ void EditorApp::drawInspectorPanel(){
             }
             if(!object->props.svg.has_value() &&
                !object->props.rect.has_value() &&
+               !object->props.text.has_value() &&
                !object->props.sprite.has_value() &&
                !object->props.video.has_value()){
                 addEntry(
@@ -1512,12 +1662,25 @@ void EditorApp::drawInspectorPanel(){
             }
             if(!object->props.video.has_value() &&
                !object->props.rect.has_value() &&
+               !object->props.text.has_value() &&
                !object->props.sprite.has_value() &&
                !object->props.svg.has_value()){
                 addEntry(
                     Strings::getString("engineg.property.video").c_str(),
                     [&](){
                     object->props.video = VideoPropData{};
+                    }
+                );
+            }
+            if(!object->props.text.has_value() &&
+               !object->props.rect.has_value() &&
+               !object->props.sprite.has_value() &&
+               !object->props.svg.has_value() &&
+               !object->props.video.has_value()){
+                addEntry(
+                    Strings::getString("engineg.property.text").c_str(),
+                    [&](){
+                    object->props.text = TextPropData{};
                     }
                 );
             }

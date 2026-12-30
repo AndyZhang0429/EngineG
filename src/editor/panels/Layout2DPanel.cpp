@@ -205,6 +205,7 @@ void Layout2DPanel::draw(
                         Layout2DItem item;
                         item.id = id;
                         item.hasRect = object->props.rect.has_value() ||
+                            object->props.text.has_value() ||
                             object->props.sprite.has_value() ||
                             object->props.svg.has_value() ||
                             object->props.video.has_value();
@@ -220,6 +221,10 @@ void Layout2DPanel::draw(
                         if(object->props.rect.has_value()){
                             item.color = toColor(
                                 object->props.rect->color
+                            );
+                        }else if(object->props.text.has_value()){
+                            item.color = toColor(
+                                object->props.text->color
                             );
                         }else if(object->props.sprite.has_value()){
                             item.color = toColor(
